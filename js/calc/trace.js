@@ -13,7 +13,7 @@ const MAX_STEPS = 60;
 const pick = (rand, list) => list[Math.floor(rand() * list.length)];
 const between = (rand, a, b) => a + Math.floor(rand() * (b - a + 1));
 
-const sayMath = (e) => (Array.isArray(e) ? (e[0] === 'div' ? `parte inteira de ${sayMath(e[1])} ÷ ${sayMath(e[2])}` : e[0] === 'mod' ? `resto de ${sayMath(e[1])} ÷ ${sayMath(e[2])}` : `${sayMath(e[1])} ${e[0]} ${sayMath(e[2])}`) : String(e));
+const sayMath = (e) => (Array.isArray(e) ? (e[0] === 'div' ? `${sayMath(e[1])} ÷ ${sayMath(e[2])} (sem o resto)` : e[0] === 'mod' ? `resto de ${sayMath(e[1])} ÷ ${sayMath(e[2])}` : `${sayMath(e[1])} ${e[0]} ${sayMath(e[2])}`) : String(e));
 const sayTest = (t) => (t[0] === 'mod' ? `o resto de ${t[1]} ÷ ${t[2]} é ${t[3]}` : `${sayMath(t[1])} ${t[0]} ${sayMath(t[2])}`);
 
 /** O programa como texto, com recuo de quatro espaços. */
@@ -106,7 +106,7 @@ const LEVELS = {
     const add = between(r, 1, 6);
     return pick(r, [
       () => ({ program: [['set', 'total', 0], ['for', 'i', from, b, [['if', ['mod', 'i', k, rest], [['set', 'total', ['+', 'total', 'i']]]]]]], ask: 'total', idea: `Só entram os números que deixam resto ${rest} na divisão por ${k}` }),
-      () => ({ program: [['set', 'conta', add], ['for', 'i', from, b, [['if', ['mod', 'i', k, rest], [['set', 'conta', ['+', 'conta', 1]]]]]]], ask: 'conta', idea: 'O programa conta quantas vezes a condição vale' }),
+      () => ({ program: [['set', 'achados', add], ['for', 'i', from, b, [['if', ['mod', 'i', k, rest], [['set', 'achados', ['+', 'achados', 1]]]]]]], ask: 'achados', idea: 'Entra 1 a cada vez que a condição vale' }),
       () => ({ program: [['set', 'x', add * 3], ['for', 'i', 1, from + 4, [['if', ['>', 'x', 10], [['set', 'x', ['−', 'x', k + 1]]], [['set', 'x', ['+', 'x', add]]]]]]], ask: 'x' }),
     ])();
   },

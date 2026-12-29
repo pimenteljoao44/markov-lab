@@ -46,6 +46,9 @@ export class Drill {
   questionHtml() {
     const q = this.question;
     const n = this.set.indexOf(q) + 1;
+    // A última linha é a pergunta; o que vem antes é a regra ou o programa, que não se confunde com ela.
+    const cut = q.prompt.lastIndexOf('\n') + 1;
+    const context = cut ? `<span class="dr-context ${q.kind === 'codigo' ? 'code' : ''}">${escapeHtml(q.prompt.slice(0, cut))}</span>` : '';
     const body = q.options
       ? `<div class="dr-options" role="group" aria-label="Respostas">${q.options.map((o, i) => `<button type="button" class="btn ${this.verdict && i === q.answer ? 'right' : ''} ${this.verdict && !this.verdict.ok && i === this.verdict.given ? 'wrong' : ''}" data-option="${i}" ${this.verdict ? 'disabled' : ''}>${escapeHtml(o)}</button>`).join('')}</div>`
       : `<form class="tool-row"><input class="field" name="answer" inputmode="numeric" autocomplete="off" maxlength="14" aria-label="Sua resposta" ${this.verdict ? `disabled value="${this.verdict.given ?? ''}"` : ''}>${this.verdict ? '' : '<button type="submit" class="btn btn-primary btn-flat">Conferir</button>'}</form>`;
@@ -54,7 +57,7 @@ export class Drill {
         <div class="ch-progress" role="progressbar" aria-valuemin="0" aria-valuemax="${this.set.length}" aria-valuenow="${this.results.length}" aria-label="Andamento do treino"><div class="ch-fill" style="width:${(this.results.length / this.set.length) * 100}%"></div></div></div>
       <article class="rv-card" aria-labelledby="dr-q">
         <p class="rv-kind"><span class="kind">${KIND[q.kind]} · nível ${q.level}</span></p>
-        <h2 class="dr-q ${q.kind === 'codigo' ? 'code' : ''}" id="dr-q" tabindex="-1">${escapeHtml(q.prompt)}</h2>
+        <h2 class="dr-q" id="dr-q" tabindex="-1">${context}${escapeHtml(q.prompt.slice(cut))}</h2>
         ${body}
         <div role="status">${this.note ? `<p class="dr-note">${this.note}</p>` : ''}${this.verdict ? this.verdictHtml(q) : ''}</div>
       </article>
@@ -67,7 +70,7 @@ export class Drill {
 
   verdictHtml(q) {
     const right = q.options ? q.options[q.answer] : String(q.answer).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-    return `<div class="rv-a ${this.verdict.ok ? 'ok' : ''}"><p class="rv-a-label">${this.verdict.ok ? 'Certo' : `A resposta é ${escapeHtml(right)}`}</p><p class="rv-a-text">${escapeHtml(q.how)}</p></div>`;
+    return `<div class="rv-a ${this.verdict.ok ? 'ok' : ''}"><p class="rv-a-label">${this.verdict.ok ? 'Certo' : `A resposta é: ${escapeHtml(right)}`}</p><p class="rv-a-text">${escapeHtml(q.how)}</p></div>`;
   }
 
   endHtml() {

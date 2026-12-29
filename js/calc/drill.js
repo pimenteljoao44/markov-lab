@@ -6,10 +6,10 @@
 //   how      o caminho de cabeça: é o que se treina, mais do que o resultado
 //   paper    a mesma conta para abrir na folha, quando a pessoa quer ver por quê
 
+import { MAX_LEVEL } from './state.js';
 import { logicQuestion } from './logic.js';
 import { traceQuestion } from './trace.js';
 
-export const MAX_LEVEL = 5;
 /** Uma sessão: três contas, uma de lógica e uma de código. Curta de propósito: cabe antes de qualquer outra coisa. */
 export const SET = ['conta', 'conta', 'conta', 'logica', 'codigo'];
 

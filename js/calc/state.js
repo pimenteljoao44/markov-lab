@@ -1,8 +1,9 @@
 // O que o laboratório "Conta e lógica" guarda: níveis, dias de treino e as metas que contam na trilha.
 import { isDay } from '../platform/review.js';
-import { MAX_LEVEL } from './drill.js';
 
 export const CALC_KEY = 'raciocinio:v1';
+/** Fica aqui, e não no treino, porque a página Hoje lê este arquivo e não precisa baixar os geradores. */
+export const MAX_LEVEL = 5;
 
 /** Metas do laboratório: os três jeitos de fazer uma conta, do papel até a cabeça, e o primeiro treino. */
 export const GOALS = [

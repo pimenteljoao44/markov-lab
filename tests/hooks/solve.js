@@ -77,7 +77,7 @@ export function solveTrace(prompt) {
     let m;
     if ((m = t.match(/^(.+) \+ (.+)$/))) return value(m[1]) + value(m[2]);
     if ((m = t.match(/^(.+) − (.+)$/))) return value(m[1]) - value(m[2]);
-    if ((m = t.match(/^parte inteira de (.+) ÷ (.+)$/))) return Math.floor(value(m[1]) / value(m[2]));
+    if ((m = t.match(/^(.+) ÷ (.+) \(sem o resto\)$/))) return Math.floor(value(m[1]) / value(m[2]));
     if ((m = t.match(/^resto de (.+) ÷ (.+)$/))) return value(m[1]) % value(m[2]);
     if ((m = t.match(/^(.+) × (.+)$/))) return value(m[1]) * value(m[2]);
     return /^\d+$/.test(t) ? Number(t) : env[t];

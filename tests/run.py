@@ -54,7 +54,9 @@ def serve(reports):
             pass
 
         def end_headers(self):
-            self.send_header("Cache-Control", "no-store")
+            # Cada fluxo abre uma página inteira. Com o cache a suíte leva um terço do tempo, e não há risco de
+            # arquivo velho: cada execução usa outra porta e um perfil novo do navegador.
+            self.send_header("Cache-Control", "max-age=600")
             super().end_headers()
 
         def do_GET(self):

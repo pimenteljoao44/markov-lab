@@ -1733,6 +1733,12 @@ const TESTS = [
     $('[data-tab="papel"]').click();
     assert($('.fg'), 'e continua lá depois de trocar de parte');
   }],
+  ['Hoje: a página inicial não baixa os geradores do treino nem bibliotecas', async () => {
+    await boot('index.html');
+    await ready();
+    const extra = win().performance.getEntriesByType('resource').map((r) => new URL(r.name).pathname).filter((p) => /\/js\/calc\/(?!state\.js)|\/vendor\/(?!fonts)/.test(p));
+    same(extra.join(', '), '', 'só o que a página usa');
+  }],
   ['conta: o que não dá para fazer é explicado, sem apagar a folha nem virar HTML', async () => {
     await boot('raciocinio.html', { hash: '#papel' });
     await ready();
