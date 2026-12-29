@@ -34,6 +34,9 @@ export function howSub(a, b) {
 /** Multiplicar: quebra um dos números em dezenas e unidades, faz as duas partes e soma. */
 export function howMul(a, b) {
   const [big, small] = a >= b ? [a, b] : [b, a];
+  // Tabuada: apoiar no vizinho que se sabe de cor. Repetir "7 × 8 = 56" não ensina caminho nenhum.
+  if (big === 9) return `10 × ${small} = ${10 * small}, menos ${small}: ${9 * small}.`;
+  if (big < 10 && small > 1) return `${big} × ${small - 1} = ${big * (small - 1)}, mais ${big}: ${big * small}.`;
   const parts = String(big).split('').map((d, i, all) => Number(d) * 10 ** (all.length - 1 - i)).filter(Boolean);
   if (parts.length < 2) return `${fmt(big)} × ${fmt(small)} = ${fmt(big * small)}.`;
   return `Quebro o ${fmt(big)}: ${parts.map((p) => `${fmt(p)} × ${fmt(small)} = ${fmt(p * small)}`).join('; ')}. Somando: ${fmt(big * small)}.`;

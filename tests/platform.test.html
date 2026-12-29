@@ -1285,6 +1285,7 @@ t('treino: em cinco mil perguntas, a resposta é única, digitável e a conta ab
     }
     assert(Number.isInteger(q.answer) && q.answer >= 0 && isRight(q, readAnswer(String(q.answer))), `${q.prompt} → ${q.answer}`);
     assert(q.how.replace(/\./g, '').includes(String(q.answer)), `o caminho chega na resposta: ${q.how}`);
+    if (q.kind === 'conta' && q.level < 3) assert(!q.how.startsWith(`${q.prompt} = `) || /0$/.test(q.how.split(' = ')[0]) || q.prompt.includes('0'), `só repete a resposta: ${q.prompt} → ${q.how}`);
     for (const [all, left, right] of q.how.replace(/\./g, '').matchAll(/(?<![+−×÷] )\b(\d+ [+−×÷] \d+) = (\d+)/g)) {
       const [m, sign, n] = left.split(' ');
       same({ '+': +m + +n, '−': m - n, '×': m * n, '÷': m / n }[sign], Number(right), `conta errada na explicação: ${all}`);
