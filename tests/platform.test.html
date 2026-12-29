@@ -26,6 +26,7 @@ import { TEMPLATES, docProgress, docMarkdown } from '../js/platform/templates.js
 import { CALC_KEY, GOALS, loadCalc, updateCalc } from '../js/calc/state.js';
 import { build, visibleCells, parseNumber } from '../js/calc/paper.js';
 import { SET, question, buildSet, nextLevels, readAnswer, isRight } from '../js/calc/drill.js';
+import { solveLogic, solveTrace } from './hooks/solve.js';
 import { WORK_KEY, loadWork, updateWork, isChecked } from '../js/platform/work.js';
 import { tokenize, train, nextCounts, windowOf, contextsSeen, copiedFraction, BOS, EOS, MAX_ORDER } from '../js/llm/ngram.js';
 import { distribution, entropy, effectiveChoices, sample, step, generate } from '../js/llm/sampling.js';
@@ -1293,6 +1294,27 @@ t('treino: em cinco mil perguntas, a resposta é única, digitável e a conta ab
     // "= 87, menos 2 que pus a mais: 85": o acerto dito em palavras também é conta.
     for (const [all, from, word, n, to] of q.how.replace(/\./g, '').matchAll(/= (\d+), (mais|menos) (?:os )?(\d+)[^:=]*: (\d+)/g)) same(word === 'mais' ? +from + +n : from - n, Number(to), `acerto errado na explicação: ${all}`);
     if (q.paper) same(build(q.paper[0], String(q.paper[1]), String(q.paper[2])).result, String(q.answer), q.prompt);
+  }
+});
+t('treino: em dez mil perguntas de lógica e de código, quem lê só o texto chega à mesma resposta', () => {
+  for (let i = 0; i < 10000; i++) {
+    const q = question(i % 2 ? 'logica' : 'codigo', 1 + (Math.floor(i / 2) % 5), calcRand);
+    if (q.kind === 'codigo') {
+      same(q.answer, solveTrace(q.prompt), q.prompt);
+      assert(q.answer >= 0 && q.answer <= 999, `resposta fora do que se faz de cabeça: ${q.answer}\n${q.prompt}`);
+      assert(q.how.replace(/\./g, '').endsWith(` ${q.answer}`) || q.how.includes(`recebe ${q.answer} e não muda`), `o rastro termina na resposta: ${q.how}`);
+    } else same(q.answer, solveLogic(q.prompt, q.options), `${q.prompt}\n${q.options.join(' | ')}`);
+    assert(!/undefined|null|NaN|\[object/.test(q.prompt + q.how + (q.options || '')), `${q.prompt}\n${q.how}`);
+    assert(/^[A-ZÀ-Úa-z“]/.test(q.how) && q.how.endsWith('.'), q.how);
+  }
+});
+t('treino: não vira decoreba: pelo menos 500 perguntas diferentes por nível', () => {
+  for (const kind of ['conta', 'logica', 'codigo']) {
+    for (let level = 1; level <= 5; level++) {
+      const seen = new Set();
+      for (let i = 0; i < 4000; i++) seen.add(question(kind, level, calcRand).prompt);
+      assert(seen.size >= 500, `${kind}, nível ${level}: só ${seen.size}`);
+    }
   }
 });
 t('treino: a posição da resposta certa não entrega a resposta', () => {

@@ -30,6 +30,7 @@ import { LLM_CHALLENGES } from '../js/llm/challenges.js';
 import { TERMS } from '../js/platform/cards.js';
 import { WORK_KEY } from '../js/platform/work.js';
 import { CALC_KEY, GOALS } from '../js/calc/state.js';
+import { solveLogic, solveTrace, solveSum } from './hooks/solve.js';
 import { RUBRICS } from '../js/platform/rubrics.js';
 import { EOS } from '../js/llm/ngram.js';
 import { CHALLENGES } from '../js/challenges/definitions.js';
@@ -1637,18 +1638,9 @@ const TESTS = [
     /** Resolve as perguntas do nível 1 lendo só o que está na tela, como a pessoa. */
     const solve = () => {
       const q = $('#dr-q').textContent;
-      if (/^O pedido só sai/.test(q)) {
-        const [a, b] = [/Agora: o crédito está/.test(q), !/não há estoque/.test(q)];
-        return $$('[data-option]')[(/ OU /.test(q) ? a || b : a && b) ? 0 : 1].click();
-      }
-      const lines = q.split('\n');
-      let value;
-      if (lines.length > 1) value = (Number(lines[0].split('= ')[1]) + Number(lines[1].split('+ ')[1])) * Number(lines[2].split('× ')[1]);
-      else {
-        const [a, sign, b] = q.split(' ');
-        value = { '+': +a + +b, '−': a - b, '×': a * b }[sign];
-      }
-      $('#drill input').value = String(value);
+      const kind = text('#drill .kind');
+      if (/^Lógica/.test(kind)) return $$('[data-option]')[solveLogic(q, $$('[data-option]').map((b) => b.textContent))].click();
+      $('#drill input').value = String(/código/.test(kind) ? solveTrace(q) : solveSum(q));
       $('#drill form').requestSubmit();
     };
     for (let i = 0; i < 5; i++) {

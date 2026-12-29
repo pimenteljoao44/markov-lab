@@ -5,7 +5,7 @@
 .calc-main .review-sheet { width: 100%; }
 
 /* ───────── Treino ───────── */
-.dr-q { margin: 0 0 14px; font-size: 21px; line-height: 1.35; outline: none; }
+.dr-q { margin: 0 0 14px; font-size: 20px; line-height: 1.4; white-space: pre-line; outline: none; }
 .dr-q.code { font-family: var(--mono); font-size: 16px; font-weight: 600; white-space: pre-wrap; padding: 12px 14px; border-radius: 10px; background: var(--line-soft); }
 .calc-main .field { width: 140px; min-height: 42px; font-family: var(--mono); font-size: 17px; }
 .dr-options { display: flex; flex-wrap: wrap; gap: 8px; }

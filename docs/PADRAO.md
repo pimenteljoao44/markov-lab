@@ -113,7 +113,7 @@ O `success` de cada desafio é onde a lição fica escrita: diz o que a pessoa a
 
 ### Conta e lógica: o que muda
 
-É usado todo dia (`daily` em `labs.js`), então abrir o treino não conta como começar o módulo dele. O motor escreve a folha inteira e diz em que passo cada algarismo aparece: a tela nunca faz conta. Pergunta nova no treino traz sempre o caminho de cabeça (`how`), e o teste refaz cada igualdade escrita nele. No jeito "de cabeça", a pergunta (`blind`) não pode entregar um número do caminho.
+É usado todo dia (`daily` em `labs.js`), então abrir o treino não conta como começar o módulo dele. O motor escreve a folha inteira e diz em que passo cada algarismo aparece: a tela nunca faz conta. As perguntas de lógica e de código são árvores (`logic.js`, `trace.js`): texto, resposta e explicação saem da mesma árvore, e o teste resolve pelo texto com outro programa (`tests/hooks/solve.js`). Cada nível precisa de pelo menos 500 perguntas diferentes, porque menos que isso se decora. Pergunta nova no treino traz sempre o caminho de cabeça (`how`), e o teste refaz cada igualdade escrita nele. No jeito "de cabeça", a pergunta (`blind`) não pode entregar um número do caminho.
 
 ### Quando não criar um laboratório
 

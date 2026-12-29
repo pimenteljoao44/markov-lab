@@ -6,7 +6,10 @@ desktop.ini
 # Editores e ferramentas locais
 .vscode/
 .idea/
-.claude/
+# O que é da equipe entra no repositório; preferências de quem usa, não.
+.claude/*
+!.claude/skills/
+!.claude/agents/
 
 # Python
 __pycache__/

@@ -46,7 +46,6 @@ export class Drill {
   questionHtml() {
     const q = this.question;
     const n = this.set.indexOf(q) + 1;
-    const code = q.prompt.includes('\n');
     const body = q.options
       ? `<div class="dr-options" role="group" aria-label="Respostas">${q.options.map((o, i) => `<button type="button" class="btn ${this.verdict && i === q.answer ? 'right' : ''} ${this.verdict && !this.verdict.ok && i === this.verdict.given ? 'wrong' : ''}" data-option="${i}" ${this.verdict ? 'disabled' : ''}>${escapeHtml(o)}</button>`).join('')}</div>`
       : `<form class="tool-row"><input class="field" name="answer" inputmode="numeric" autocomplete="off" maxlength="14" aria-label="Sua resposta" ${this.verdict ? `disabled value="${this.verdict.given ?? ''}"` : ''}>${this.verdict ? '' : '<button type="submit" class="btn btn-primary btn-flat">Conferir</button>'}</form>`;
@@ -55,7 +54,7 @@ export class Drill {
         <div class="ch-progress" role="progressbar" aria-valuemin="0" aria-valuemax="${this.set.length}" aria-valuenow="${this.results.length}" aria-label="Andamento do treino"><div class="ch-fill" style="width:${(this.results.length / this.set.length) * 100}%"></div></div></div>
       <article class="rv-card" aria-labelledby="dr-q">
         <p class="rv-kind"><span class="kind">${KIND[q.kind]} · nível ${q.level}</span></p>
-        <h2 class="dr-q ${code ? 'code' : ''}" id="dr-q" tabindex="-1">${escapeHtml(q.prompt)}</h2>
+        <h2 class="dr-q ${q.kind === 'codigo' ? 'code' : ''}" id="dr-q" tabindex="-1">${escapeHtml(q.prompt)}</h2>
         ${body}
         <div role="status">${this.note ? `<p class="dr-note">${this.note}</p>` : ''}${this.verdict ? this.verdictHtml(q) : ''}</div>
       </article>
