@@ -101,13 +101,17 @@ function sumWith(columns, forgets) {
 const CARRY = 'o “vai um” ficou para trás';
 /** A habilidade que cada causa treina. Causa sem par (somou em vez de subtrair) é distração: não vira treino. */
 const SKILL_OF = [
-  [/“vai um”|soma inteira da coluna/, 'vai-um'],
-  [/emprestado/, 'emprestado'],
-  [/^zero vezes/, 'tabuada'],
-  [/linhas? .*(andou|andaram|lugar errado)/, 'vezes'],
-  [/0 no quociente/, 'zero-quociente'],
+  [/“vai um”|soma inteira da coluna/, { add: 'vai-um', mul: 'vezes' }],
+  [/emprestado/, { sub: 'emprestado' }],
+  [/^zero vezes/, { mul: 'tabuada' }],
+  [/linhas? .*(andou|andaram|lugar errado)/, { mul: 'vezes' }],
+  [/0 no quociente/, { div: 'zero-quociente' }],
 ];
-const skillsOf = (why) => [...new Set(why.map((w) => SKILL_OF.find(([rx]) => rx.test(w))?.[1] ?? null))];
+/** Só há habilidade quando todas as hipóteses apontam para a mesma: na dúvida, o treino não guarda nada. */
+function skillFor(why, op) {
+  const skills = new Set(why.map((w) => SKILL_OF.find(([rx]) => rx.test(w))?.[1][op] ?? null));
+  return skills.size === 1 ? [...skills][0] : null;
+}
 
 function addGuesses(A, B, places) {
   const n = Math.max(String(A).length, String(B).length, places + 1);
@@ -166,11 +170,8 @@ function lineGuesses(A, y) {
 /** As hipóteses que reproduzem o que está escrito, sem repetir e sem acusar quem acertou. */
 const matching = (guesses, written, right) => (written === right ? [] : [...new Set(guesses.filter(([, results]) => results.includes(written)).map(([why]) => why))]);
 
-/** `skill` só vem quando todas as hipóteses apontam para a mesma: na dúvida, o treino não guarda nada. */
-const wrong = (at, step, where, why = []) => {
-  const skills = skillsOf(why);
-  return { state: 'wrong', at, step, where, why, skill: skills.length === 1 ? skills[0] : null };
-};
+const wrong = (at, step, where, why = []) => ({ state: 'wrong', at, step, where, why });
+
 /** O passo em que a vírgula do resultado é posta; na multiplicação, é o último. */
 const commaStep = (sheet) => sheet.cells.find((x) => x.kind === 'result' && x.commaAt !== undefined)?.commaAt ?? sheet.steps.length - 1;
 const stepAt = (sheet, r, c) => sheet.cells.find((x) => x.r === r && x.c === c && ['result', 'work'].includes(x.kind))?.at ?? sheet.steps.length - 1;
@@ -298,7 +299,8 @@ function checkProduct(sheet, page, cells) {
     const width = String(total).length;
     const columns = Array.from({ length: width }, (_, i) => expected.map((e) => digits(String(e.value), width)[i]));
     const why = full ? matching([[CARRY, everywhereOrOnce(width + 1, (f) => sumWith(columns, f))]], join(answer.d), BigInt(total)) : [];
-    return wrong(spot, stepAt(sheet, rowOfSum, spot.c - page.off), `As linhas estão certas; o desvio é na soma delas. ${whereText(nth(off), off, answer.d[off] ?? null, off >= right.length)}`, why);
+    // O tropeço foi na soma das linhas, não na multiplicação.
+    return { op: 'add', ...wrong(spot, stepAt(sheet, rowOfSum, spot.c - page.off), `As linhas estão certas; o desvio é na soma delas. ${whereText(nth(off), off, answer.d[off] ?? null, off >= right.length)}`, why) };
   }
   const flat = expected.reduce((sum, e) => sum + BigInt(A * e.y), 0n);
   const why = full ? matching([['as linhas não andaram uma casa para a esquerda', [flat]], ['você somou em vez de multiplicar', [BigInt(A + B)]], [`só entrou a linha do ${expected[0].y}`, [expected[0].value]]], join(answer.d), BigInt(total)) : [];
@@ -370,7 +372,6 @@ const placesText = (n) => (n === 1 ? 'com uma casa' : `com ${n} casas`);
  * Devolve { state: 'empty' | 'right' | 'wrong', where?, why?, at?, step?, note? }. `step` é o passo da folha que trata do lugar.
  */
 export function diagnose(sheet, page, cells) {
-  if (sheet.op === 'div') return checkQuotient(sheet, page, cells);
-  if (sheet.op === 'mul') return checkProduct(sheet, page, cells);
-  return checkColumns(sheet, page, cells);
+  const v = { div: checkQuotient, mul: checkProduct }[sheet.op]?.(sheet, page, cells) ?? checkColumns(sheet, page, cells);
+  return v.state === 'wrong' ? { ...v, skill: skillFor(v.why, v.op ?? sheet.op) } : v;
 }

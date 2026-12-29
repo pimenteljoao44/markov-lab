@@ -41,7 +41,7 @@ export class Paper {
    * onSlip(habilidade) → frase de quando ela volta no treino; guess: { on(), set(ligado), add(distância) }, o diário de palpites.
    */
   constructor(el, { rand, onGoal, next, onSlip, guess }) {
-    Object.assign(this, { el, rand, onGoal, next, onSlip, guess, bet: { key: '' }, slip: { key: '' }, op: 'div', a: '816', b: '8', decimals: true, mode: 'ver', way: 'papel', error: '', walked: { key: '', ways: new Set() } });
+    Object.assign(this, { el, rand, onGoal, next, onSlip, guess, bets: new Map(), seen: new Set(), slip: { key: '' }, op: 'div', a: '816', b: '8', decimals: true, mode: 'ver', way: 'papel', error: '', walked: { key: '', ways: new Set() } });
     this.scratch = new Scratch(el);
     // Fora da parte que é refeita a cada passo: uma região de aviso recriada junto com o texto não é lida em voz alta.
     this.live = Object.assign(document.createElement('div'), { className: 'sr' });
@@ -65,7 +65,7 @@ export class Paper {
     });
     document.addEventListener('keydown', (e) => this.onKey(e));
     el.addEventListener('keydown', (e) => {
-      if (this.mode !== 'folha' || !e.target.closest?.('[data-cell]')) return;
+      if (this.mode !== 'folha' || this.betting || !e.target.closest?.('[data-cell]')) return;
       if (e.key === 'Enter') this.correct();
       else if (!this.scratch.onKey(e)) return;
       e.preventDefault();
@@ -79,10 +79,12 @@ export class Paper {
     }).observe(el);
   }
 
-  /** Abre uma conta pronta (vinda do treino). */
+  /** Abre uma conta pronta (vinda do treino, que já mostrou o resultado). */
   open(op, a, b, mode = 'ver') {
     Object.assign(this, { op, a: String(a), b: String(b), mode, way: 'papel' });
     this.load();
+    this.seen.add(titleOf(this.sheet));
+    this.render();
   }
 
   setup(form) {
@@ -189,7 +191,7 @@ export class Paper {
           <div class="pp-say">${mode === 'folha' ? this.verdictHtml() : `${this.message ? `<b>${escapeHtml(this.message)}</b> ` : ''}${escapeHtml(say)}`}</div>
           ${this.actionHtml()}
         </div>${this.hidden || !this.route.picture || (mode === 'folha' && !this.finished) ? '' : '<div class="pp-figure"></div>'}</div>
-        <div class="pp-left"><div class="pp-scroll">${mode === 'folha' ? this.scratch.html() : this.onPaper ? this.sheetHtml() : this.trackHtml()}</div>${mode === 'folha' ? this.scratch.padHtml() : ''}</div>
+        <div class="pp-left"><div class="pp-scroll">${mode === 'folha' ? this.scratch.html() : this.onPaper ? this.sheetHtml() : this.trackHtml()}</div>${mode === 'folha' && !this.betting ? this.scratch.padHtml() : ''}</div>
       </div>${this.finished && !this.visit ? this.waysHtml() : ''}`;
     const spoken = this.el.querySelector('.pp-say').innerText.trim();
     if (this.live.textContent !== spoken) this.live.textContent = spoken;
@@ -241,13 +243,14 @@ export class Paper {
     return Number(this.sheet.result.replace('−', '-').replace(',', '.'));
   }
 
-  /** A aposta desta conta: { key, value } depois de feita, { key, skip } se a pessoa pulou ou já viu o resultado. */
+  /** A aposta desta conta, se houve: { value } ou { skip }. */
   get myBet() {
-    return this.bet.key === titleOf(this.sheet) ? this.bet : null;
+    return this.bets.get(titleOf(this.sheet)) ?? null;
   }
 
+  /** Só pergunta por uma conta de que a pessoa ainda não viu nada: palpite dado depois de saber não mede intuição. */
   get betting() {
-    return this.guess.on() && this.real !== 0 && !this.myBet && !this.finished && (this.mode === 'folha' ? this.scratch.empty : this.step === 0);
+    return this.guess.on() && this.real !== 0 && !this.myBet && !this.seen.has(titleOf(this.sheet)) && !this.finished && (this.mode === 'folha' ? this.scratch.empty : this.step === 0);
   }
 
   takeBet(text) {
@@ -258,19 +261,18 @@ export class Paper {
       return this.el.querySelector('[data-bet] input').focus();
     }
     this.betNote = '';
-    this.bet = value === null ? { key: titleOf(this.sheet), skip: true } : { key: titleOf(this.sheet), value };
+    this.bets.set(titleOf(this.sheet), value === null ? { skip: true } : { value });
     this.render();
     this.focusAction();
   }
 
-  /** Conta pronta: o palpite vai para o diário, uma vez. Sem palpite, ela fica marcada: já se sabe quanto dá. */
+  /** Conta pronta: o palpite vai para o diário, uma vez. */
   settleBet() {
+    this.seen.add(titleOf(this.sheet));
     const bet = this.myBet;
-    if (!bet) this.bet = { key: titleOf(this.sheet), skip: true };
-    else if (bet.value !== undefined && !bet.done) {
-      bet.done = true;
-      this.guess.add(offBy(bet.value, this.real));
-    }
+    if (bet?.value === undefined || bet.done) return;
+    bet.done = true;
+    this.guess.add(offBy(bet.value, this.real));
   }
 
   betHtml() {
@@ -285,7 +287,7 @@ export class Paper {
       // A folha armou a conta de outro jeito? Diz por quê, como em Aprender.
       const { op, nums, steps } = this.sheet;
       const turned = (op === 'sub' && nums.A < nums.B) || (op === 'div' && nums.pa > 0);
-      return `<p>${turned ? `${escapeHtml(steps[0].say)} ` : ''}Comece pelo quadrado marcado.</p>`;
+      return `<p>${turned ? `${escapeHtml(steps[0].say)} ` : ''}${this.betting ? '' : 'Comece pelo quadrado marcado.'}</p>`;
     }
     if (v.state === 'right') return `<p><b>Certo.</b> ${escapeHtml(`${titleOf(this.sheet)} = ${this.scratchResult}.`)} ${escapeHtml(v.note || '')}</p>`;
     const why = v.why?.length ? `<p class="pp-why">${escapeHtml(v.why.length > 1 ? `Pode ser que ${v.why.join('; ou que ')}.` : `Parece que ${v.why[0]}.`)}</p>` : '';
@@ -365,6 +367,7 @@ export class Paper {
       return this.el.querySelector(`[data-alone="${this.mode}"]`).focus({ preventScroll: true });
     }
     const cell = e.target.closest('[data-cell]');
+    if (this.betting && (cell || e.target.closest('[data-pad]'))) return; // primeiro o palpite, depois a folha
     if (cell) return this.scratch.select(...cell.dataset.cell.split(',').map(Number));
     const pad = e.target.closest('[data-pad]');
     if (pad) return this.scratch.onPad(pad.dataset.pad);
@@ -425,6 +428,7 @@ export class Paper {
   }
 
   go(step, message = '') {
+    if (step) this.seen.add(titleOf(this.sheet));
     this.step = step;
     this.tries = 0;
     this.message = message;
@@ -446,6 +450,7 @@ export class Paper {
 
   /** Confere a folha escrita à mão. Certa, a conta acabou; errada, o cursor já fica no lugar do desvio. */
   correct() {
+    this.seen.add(titleOf(this.sheet));
     const v = diagnose(this.sheet, this.scratch.page, this.scratch.cells);
     this.verdict = v;
     this.scratch.mark = null;

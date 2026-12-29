@@ -36,8 +36,9 @@ import { SET, question, skillQuestion, focusSet, buildSet, nextLevels, readAnswe
 import { SCENARIOS, CHAINS } from '../js/calc/logic.js';
 import { waysOf } from '../js/calc/strategies.js';
 import { diagnose, pageOf } from '../js/calc/diagnose.js';
+import { divHints } from '../js/calc/hints.js';
 import { SKILLS, noteSkill, dueSkills, skillOf } from '../js/calc/skills.js';
-import { describeGuess, offBy, typical, guessStory } from '../js/calc/guess.js';
+import { describeGuess, offBy, typical, guessStory, shift } from '../js/calc/guess.js';
 import { solveSum, solveLogic, solveTrace, solveExpr } from './hooks/solve.js';
 import { WORK_KEY, loadWork, updateWork, isChecked } from '../js/platform/work.js';
 import { tokenize, train, nextCounts, windowOf, contextsSeen, copiedFraction, BOS, EOS, MAX_ORDER } from '../js/llm/ngram.js';
@@ -1872,6 +1873,35 @@ t('dicas: vão da mais leve à mais forte, são contas certas e nenhuma diz a re
   }
   assert(count[3] > 9000, `quase toda pergunta tem as três: ${JSON.stringify(count)}`);
 });
+t('dicas: em “se… então”, nenhuma põe a negativa no começo ou na ponta da seta', () => {
+  const seen = { pSim: 0, pNao: 0, qSim: 0, qNao: 0 };
+  for (let i = 0; i < 4000; i++) {
+    const q = skillQuestion('se-entao', 5, calcRand);
+    if (/^Regras:/.test(q.prompt)) continue;
+    const rule = q.prompt.match(/^Regra: (.+)\.\nAgora/)[1];
+    const [p, c] = rule.includes(' só se ') ? rule.split(' só se ') : rule.match(/^se (.+), então (.+)$/).slice(1);
+    const now = q.prompt.match(/Agora: (.+)\.\n/)[1];
+    const third = q.hints.at(-1);
+    const where = now === p ? 'pSim' : now === c ? 'qSim' : now.replace(/(^|\s)não /, '$1') === p ? 'pNao' : 'qNao';
+    seen[where]++;
+    // "Está no começo da seta: ande" só vale quando o que se sabe é a própria primeira parte.
+    same(/ande para a frente/.test(third), where === 'pSim', `${q.prompt}\n${third}`);
+    same(/é o contrário disso/.test(third), where === 'pNao', `${q.prompt}\n${third}`);
+    same(/voltar por ela sem negar/.test(third), where === 'qSim', `${q.prompt}\n${third}`);
+    same(/voltando e negando/.test(third), where === 'qNao', `${q.prompt}\n${third}`);
+    assert(!/não.*é (o começo|a ponta) da seta/.test(third), third);
+  }
+  assert(Object.values(seen).every((n) => n > 300), JSON.stringify(seen));
+});
+t('dicas: quociente redondo não vira uma conta pior que a original', () => {
+  same(divHints(720, 18).join(' '), 'Deixe o zero do fim do 720 para depois. Faça 72 ÷ 18. 18 × 4 = 72. Falta devolver o zero.');
+  same(divHints(4000, 8).at(-1), '8 × 5 = 40. Falta devolver os zeros.');
+  for (let i = 0; i < 3000; i++) {
+    const q = question('conta', 2 + (i % 4), calcRand);
+    if (q.paper?.[0] !== 'div' || !/^[1-9]0+$/.test(String(q.answer))) continue;
+    assert(/^Faça [\d.]+ ÷/.test(q.hints[1]) && /devolver os? zeros?/.test(q.hints.at(-1)), `${q.prompt} = ${q.answer}: ${q.hints}`);
+  }
+});
 t('habilidades: cada uma tem perguntas em que ela aparece de verdade, em todos os níveis', () => {
   for (const { id, kind } of SKILLS) {
     const seen = new Set();
@@ -1923,6 +1953,12 @@ t('habilidades: errar traz de volta amanhã; lembrar na hora certa espaça; acer
   const due = s.emprestado.due;
   same(R.daysBetween(due, noteSkill(s, 'emprestado', { ok: true, hints: 1 }, due).emprestado.due), 18, 'com dica, metade do prazo');
   same(noteSkill(s, 'emprestado', { ok: false }, today).emprestado.lapses, 2, 'errar conta mesmo fora de hora');
+  const twice = noteSkill(noteSkill({}, 'vezes', { ok: false }, day), 'vezes', { ok: false }, day);
+  same(twice.vezes.lapses, 1, 'errar cinco vezes no mesmo treino é ter escapado uma vez');
+  // Cinco lembranças na hora marcada, até o prazo de 35 dias: firmou, e a lista não cresce para sempre.
+  same(JSON.stringify(noteSkill(s, 'emprestado', { ok: true }, s.emprestado.due)), '{}', 'firmou');
+  assert(noteSkill(s, 'emprestado', { ok: true, hints: 1 }, s.emprestado.due).emprestado, 'com dica, ainda não');
+  same(dueSkills({ vezes: { box: 0, due: '2031-01-01', last: day, reps: 1, lapses: 1 } }, day).join(), 'vezes', 'data absurda (relógio errado) não a esconde por anos');
   assert(noteSkill(s, 'inventada', { ok: false }, day) === s, 'habilidade que não existe é ignorada');
   same(dueSkills({ vezes: { box: 0, due: '2026-03-09', last: null, reps: 1, lapses: 1 }, 'vai-um': { box: 0, due: day, last: null, reps: 1, lapses: 1 }, nao: { box: 0, due: day, last: null, reps: 3, lapses: 3 }, tempo: { box: 1, due: '2026-03-12', last: null, reps: 1, lapses: 1 } }, day).join(), 'vezes,nao,vai-um', 'a mais atrasada, depois a que mais escapa');
   same(new Set(SKILLS.map((x) => x.id)).size, SKILLS.length);
@@ -1942,6 +1978,9 @@ t('habilidades: entram no treino do dia sem tomar conta dele', () => {
   const clean = Array.from({ length: 5 }, (_, i) => ({ kind: SET[i], ok: true, hints: 0 }));
   same(JSON.stringify(nextLevels({ conta: 2, logica: 2 }, clean)), '{"conta":3,"logica":3}');
   same(JSON.stringify(nextLevels({ conta: 2, logica: 2 }, clean.map((r, i) => ({ ...r, hints: i === 1 ? 1 : 0 })))), '{"conta":2,"logica":3}', 'com dica, o nível de conta espera');
+  same(JSON.stringify(nextLevels({ conta: 2, logica: 2 }, clean.map((r, i) => ({ ...r, back: i === 1 || i === 2 || i === 3 })))), '{"conta":2,"logica":2}', 'acertar o que voltou não basta para subir');
+  same(JSON.stringify(nextLevels({ conta: 2, logica: 2 }, clean.map((r, i) => ({ ...r, back: i === 1 })))), '{"conta":3,"logica":3}', 'com a maioria nova, sobe');
+  for (const id of ['tabuada', 'vai-um', 'zero-quociente']) assert(skillQuestion(id, 5, calcRand).level < 4, 'a etiqueta diz o nível de verdade');
 });
 t('habilidades: o erro da folha só vai para o treino quando a causa não deixa dúvida', () => {
   const skill = (op, a, b, rows) => verdict(build(op, a, b), rows).skill;
@@ -1952,6 +1991,8 @@ t('habilidades: o erro da folha só vai para o treino quando a causa não deixa 
     ['sub', '52', '37', [[3, '25']], 'emprestado'], // duas causas, a mesma habilidade
     ['mul', '64', '28', [[3, '512'], [4, '128']], 'vezes'],
     ['mul', '204', '3', [[3, '642']], 'tabuada'],
+    ['mul', '47', '6', [[3, '242']], 'vezes'], // o “vai um” da multiplicação não se treina somando
+    ['mul', '48', '25', [[3, '240'], [4, '96', 1], [5, '1100']], 'vai-um'], // e o da soma das linhas, sim
     ['div', '816', '8', [[1, '12']], 'zero-quociente'],
     ['add', '478', '356', [[3, '122']], null], // subtraiu: distração
     ['add', '478', '356', [[3, '833']], null], // lugar certo, causa desconhecida
@@ -1968,9 +2009,14 @@ t('palpites: a distância é dita como numa conversa, e o diário não comemora 
   same([typical([0.1, 9, 0.2]), typical([1, 3]), typical([])].join(), '0.2,2,', 'a do meio: um chute dez vezes errado não estraga a conta');
   same(guessStory([]), '');
   assert(/^1 palpite guardado/.test(guessStory([0.2])), guessStory([0.2]));
-  assert(/últimos 7 palpites.*20%/.test(guessStory(Array(7).fill(0.2))) && !/primeiros/.test(guessStory(Array(7).fill(0.2))));
-  const story = (a, b) => guessStory([...Array(10).fill(a), ...Array(10).fill(b)]);
-  assert(/está mais certeira/.test(story(0.6, 0.2)) && /está mais solta/.test(story(0.2, 0.6)) && /continua parecida/.test(story(0.22, 0.2)), 'diferença pequena não é progresso');
+  assert(/últimos 7 palpites.*20%.*Com 40 dá para dizer/.test(guessStory(Array(7).fill(0.2))), guessStory(Array(7).fill(0.2)));
+  // Conferência com sorteio: mesma pontaria do começo ao fim quase nunca vira notícia; melhora de verdade quase sempre.
+  const noise = (sigma) => Math.abs(Math.sqrt(-2 * Math.log(1 - calcRand())) * Math.cos(2 * Math.PI * calcRand())) * sigma;
+  const draw = (from, to) => Array.from({ length: 40 }, (_, k) => noise(k < 20 ? from : to));
+  const rate = (from, to, rx) => Array.from({ length: 1500 }).filter(() => rx.test(guessStory(draw(from, to)))).length / 1500;
+  for (const sigma of [0.2, 0.3, 0.5]) assert(rate(sigma, sigma, /mais certeira|mais solta/) < 0.08, `com pontaria igual (${sigma}), anunciou mudança em ${rate(sigma, sigma, /mais certeira|mais solta/)}`);
+  assert(rate(0.6, 0.15, /mais certeira/) > 0.95 && rate(0.15, 0.6, /mais solta/) > 0.95, 'mudança grande é percebida');
+  same(shift([1, 2], [1, 2]), 0, 'empates');
 });
 t('revisão: conta de que caixa saiu cada resposta, e desfazer desconta', () => {
   const day = '2026-03-10';
@@ -1995,6 +2041,8 @@ t('treino: salvamento de antes das habilidades abre igual, e lixo não entra', (
   same(JSON.stringify([got.completed, got.level, got.days, got.skills, got.guess, got.guesses]), JSON.stringify([['ver'], old.level, old.days, {}, false, []]));
   const junk = loadCalc(memory({ [CALC_KEY]: { skills: { 'vai-um': { box: 99, due: 'ontem' }, constructor: { box: 0, due: '2026-01-01' }, vezes: { box: 2, due: '2026-01-01', last: '2025-12-01', reps: 2, lapses: 1 } }, guess: 'sim', guesses: [0.1, -1, 'x', null, 0.5] } }));
   same(JSON.stringify([Object.keys(junk.skills), junk.guess, junk.guesses]), '[["vezes"],false,[0.1,0.5]]');
+  const many = loadCalc(memory({ [CALC_KEY]: { guesses: Array.from({ length: 500 }, (_, i) => i / 1000) } })).guesses;
+  same([many.length, many[0], many[19], many.at(-1)].join(), '300,0,0.019,0.499', 'os primeiros palpites ficam, para a comparação');
 });
 t('treino: a posição da resposta certa não entrega a resposta', () => {
   const seen = {};

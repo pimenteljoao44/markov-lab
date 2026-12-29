@@ -10,11 +10,11 @@ const KIND = { conta: 'Conta', logica: 'Lógica', codigo: 'Seguir o código' };
 export class Drill {
   /**
    * load() → { level, days }; due() → habilidades que voltam hoje; onAnswer(pergunta, { ok, hints }) guarda cada resposta;
-   * onDone(results, levels) grava o treino; onPaper(op, a, b) abre a folha; next() → { href, label };
+   * onDone(results, levels) grava o treino do dia; onFocus() avisa o fim do treino pedido; doneToday() diz se o do dia já foi; onPaper(op, a, b) abre a folha; next() → { href, label };
    * whenBack(id) → "amanhã", para dizer quando a habilidade volta.
    */
-  constructor(el, { rand, load, due, onAnswer, onDone, onPaper, next, whenBack }) {
-    Object.assign(this, { el, rand, load, due, onAnswer, onDone, onPaper, next, whenBack });
+  constructor(el, { rand, load, due, onAnswer, onDone, onFocus, doneToday, onPaper, next, whenBack }) {
+    Object.assign(this, { el, rand, load, due, onAnswer, onDone, onFocus, doneToday, onPaper, next, whenBack, parked: null });
     this.start();
     el.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -23,13 +23,13 @@ export class Drill {
     el.addEventListener('click', (e) => this.onClick(e));
   }
 
-  /** Com `focus`, as cinco são de uma habilidade só: treino pedido, que não mexe no nível. */
+  /** Com `focus`, as cinco são de uma habilidade só: treino pedido, que não mexe no nível nem vale pelo do dia. */
   start(focus = null) {
     this.levels = this.load().level;
     this.focus = focus;
     this.set = focus ? focusSet(focus, this.levels, this.rand) : buildSet(this.levels, this.rand, this.due());
     this.results = [];
-    Object.assign(this, { shown: 0, missed: false });
+    Object.assign(this, { shown: 0, missed: false, kept: '' });
     this.verdict = null; // a resposta dada à pergunta atual, ou null enquanto ela espera
     this.note = '';
     this.render();
@@ -73,7 +73,7 @@ export class Drill {
       ${
         this.verdict
           ? `<div class="rv-grades single"><button type="button" class="btn btn-primary btn-flat" data-next>${this.results.length === this.set.length ? 'Ver como fui' : 'Próxima'}</button>${q.paper ? '<button type="button" class="btn" data-paper>Ver no papel</button>' : ''}</div>`
-          : `<div class="rv-grades single">${this.shown < q.hints.length ? `<button type="button" class="btn" data-hint>${this.shown ? 'Mais uma dica' : 'Uma dica'}</button>` : ''}<button type="button" class="btn btn-quiet" data-skip>Não sei, mostrar o caminho</button></div>`
+          : `<div class="rv-grades single">${this.shown < q.hints.length ? `<button type="button" class="btn" data-hint>${this.shown ? 'Mais uma dica' : 'Uma dica'}</button>` : ''}<button type="button" class="btn btn-quiet" data-skip>Não sei, mostrar o caminho</button>${this.focus ? '<button type="button" class="btn btn-quiet" data-resume>Voltar ao treino de hoje</button>' : ''}</div>`
       }`;
   }
 
@@ -91,7 +91,7 @@ export class Drill {
     const right = this.results.filter((r) => r.ok).length;
     const helped = this.results.some((r) => r.hints);
     const lead = this.focus
-      ? right === this.results.length ? 'Tudo certo. Ela ainda volta no dia marcado: lembrar depois é o que firma.' : 'É para isso que serve o treino de uma coisa só. Ela volta amanhã.'
+      ? right < this.results.length ? 'É para isso que serve o treino de uma coisa só.' : this.whenBack(this.focus) ? `Tudo certo. Ela ainda volta ${this.whenBack(this.focus)}: lembrar depois é o que firma.` : 'Tudo certo.'
       : right === this.results.length ? (helped ? 'Tudo certo, com ajuda das dicas. O nível fica onde está até sair sem elas.' : 'Tudo certo. Amanhã fica um pouco mais difícil.') : right * 2 >= this.results.length ? 'É neste ponto que se aprende: acertando a maior parte, errando um pouco.' : 'Hoje foi difícil, e tudo bem: amanhã o treino volta um passo.';
     const change = (key, name) => {
       const [a, b] = [this.levels[key], this.after[key]];
@@ -99,10 +99,10 @@ export class Drill {
     };
     const go = this.next();
     return `
-      <h2 class="rv-done" tabindex="-1">${right} de ${this.results.length}<span class="dr-first"> de primeira</span></h2>
+      <h2 class="rv-done" tabindex="-1">${right} de ${this.results.length}<span class="dr-first">${helped ? ', com dicas' : ' de primeira'}</span></h2>
       <p class="rv-lead">${lead}</p>
       ${this.focus ? '' : `<ul class="rv-stats">${change('conta', 'Conta')}${change('logica', 'Lógica e código')}</ul>`}
-      <div class="rv-grades single"><a class="btn btn-primary btn-flat" href="${escapeHtml(go.href)}" data-onward>${escapeHtml(go.label)}</a><button type="button" class="btn btn-quiet" data-again>Mais cinco</button></div>`;
+      <div class="rv-grades single">${this.focus && (this.parked || !this.doneToday()) ? '<button type="button" class="btn btn-primary btn-flat" data-resume>Voltar ao treino de hoje</button>' : `<a class="btn btn-primary btn-flat" href="${escapeHtml(go.href)}" data-onward>${escapeHtml(go.label)}</a>`}<button type="button" class="btn btn-quiet" data-again>Mais cinco</button></div>`;
   }
 
   answer(given) {
@@ -129,8 +129,9 @@ export class Drill {
   keep(ok) {
     const { skill } = this.question;
     if (!skill) return '';
-    const was = this.onAnswer(skill, { ok, hints: this.shown });
-    return was ? `${skillOf(skill).title}: volta ${this.whenBack(skill)}.` : '';
+    if (!this.onAnswer(skill, { ok, hints: this.shown })) return '';
+    const when = this.whenBack(skill);
+    return when ? `${skillOf(skill).title}: volta ${when}.` : `${skillOf(skill).title}: firmou, e saiu da lista.`;
   }
 
   close(given, right) {
@@ -138,31 +139,50 @@ export class Drill {
     this.note = '';
     const ok = right && !this.missed;
     const kept = this.missed ? this.kept : this.keep(ok);
-    this.results.push({ kind: q.kind, ok, hints: this.shown });
+    this.results.push({ kind: q.kind, ok, hints: this.shown, back: q.back });
     this.verdict = { given, ok: right, second: right && this.missed, kept };
     Object.assign(this, { missed: false, shown: 0 });
     if (this.results.length === this.set.length) {
       // Grava ao responder a última, não ao ver o resultado: fechar a página aqui não pode perder o treino.
       this.after = this.focus ? this.levels : nextLevels(this.levels, this.results);
-      this.onDone(this.results, this.after);
+      if (this.focus) this.onFocus();
+      else this.onDone(this.results, this.after);
     }
     this.render();
     this.el.querySelector('[data-next]').focus({ preventScroll: true });
   }
 
-  /** Treinar uma habilidade agora, a pedido. */
+  /** Treinar uma habilidade agora, a pedido. O treino do dia que estava no meio espera, com o que já foi respondido. */
   train(id) {
+    if (this.running && !this.focus) {
+      const { levels, set, results, verdict, note, shown, missed, kept } = this;
+      this.parked = { levels, set, results, verdict, note, shown, missed, kept, focus: null };
+    }
     this.start(id);
-    (this.el.querySelector('input') || this.el.querySelector('h2')).focus({ preventScroll: true });
+    this.toStart();
+  }
+
+  resume() {
+    if (this.parked) {
+      Object.assign(this, this.parked, { parked: null });
+      this.render();
+    } else this.start();
+    this.toStart();
+  }
+
+  toStart() {
+    (this.el.querySelector('[data-next]') || this.el.querySelector('input') || this.el.querySelector('h2')).focus({ preventScroll: true });
   }
 
   onClick(e) {
     const option = e.target.closest('[data-option]');
     if (option) return this.answer(Number(option.dataset.option));
     if (e.target.closest('[data-hint]')) {
+      const typed = this.el.querySelector('input')?.value;
       this.shown++;
       this.note = '';
       this.render();
+      if (typed) this.el.querySelector('input').value = typed;
       return (this.el.querySelector('[data-hint]') || this.el.querySelector('input') || this.el.querySelector('[data-option]')).focus({ preventScroll: true });
     }
     if (e.target.closest('[data-skip]')) return this.close(null, false);
@@ -172,8 +192,9 @@ export class Drill {
       this.render();
       (this.el.querySelector('input') || this.el.querySelector('h2')).focus({ preventScroll: true });
     }
+    if (e.target.closest('[data-resume]')) return this.resume();
     if (e.target.closest('[data-again]')) {
-      this.start();
+      this.start(this.focus);
       (this.el.querySelector('input') || this.el.querySelector('h2')).focus({ preventScroll: true });
     }
   }

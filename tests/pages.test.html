@@ -2062,12 +2062,75 @@ const TESTS = [
       $('[data-next]').click();
     }
     assert(/0 de 5/.test(text('#drill h2')) && !/nível/.test(text('#drill .rv-lead')) && !$('#drill .rv-stats'), 'o fim não fala de nível');
+    same(saved(CALC_KEY).skills[id].lapses, 1, 'cinco tropeços no mesmo treino contam como um');
     same(JSON.stringify(saved(CALC_KEY).level), '{"conta":1,"logica":1}', 'e ele não caiu');
     // Tirar da lista, e voltar atrás.
     $(`[data-forget="${id}"]`).click();
     assert(!saved(CALC_KEY).skills[id] && !text('#memory').includes(title), 'saiu');
     $('.toast-action').click();
     assert(saved(CALC_KEY).skills[id] && text('#memory').includes(title), 'voltou');
+  }],
+  ['conta: treinar uma coisa só não apaga o treino do dia nem vale por ele', async () => {
+    const state = { box: 0, due: addDays(todayKey(), 2), last: todayKey(), reps: 1, lapses: 1 };
+    await boot('raciocinio.html', { storage: { [CALC_KEY]: { completed: [], level: { conta: 1, logica: 1 }, days: {}, skills: { tabuada: state } } } });
+    await ready();
+    for (let i = 0; i < 2; i++) {
+      $('[data-skip]').click();
+      $('[data-next]').click();
+    }
+    const waiting = $('#dr-q').textContent;
+    $('[data-train="tabuada"]').click();
+    same(text('#drill .rv-count'), 'Pergunta 1 de 5');
+    $('[data-resume]').click();
+    same([text('#drill .rv-count'), $('#dr-q').textContent].join(), ['Pergunta 3 de 5', waiting].join(), 'dá para voltar no meio');
+    $('[data-train="tabuada"]').click();
+    for (let i = 0; i < 5; i++) {
+      $('#drill input').value = String(solveSum($('#dr-q').textContent));
+      $('#drill form').requestSubmit();
+      $('[data-next]').click();
+    }
+    const calc = saved(CALC_KEY);
+    assert(!calc.days[todayKey()] && !calc.completed.includes('treino'), 'o treino do dia continua por fazer');
+    assert(/Ela ainda volta em 2 dias/.test(text('#drill .rv-lead')), text('#drill .rv-lead'));
+    same(text('#drill .btn-primary'), 'Voltar ao treino de hoje');
+    $('#drill .btn-primary').click();
+    same([text('#drill .rv-count'), $('#dr-q').textContent].join(), ['Pergunta 3 de 5', waiting].join(), 'com o que já tinha sido respondido');
+  }],
+  ['conta: com o armazenamento cheio, a tela não diz que guardou', async () => {
+    await boot('raciocinio.html', { hash: '#papel' });
+    await ready();
+    win().Storage.prototype.setItem = () => {
+      throw new (win().DOMException)('cheio', 'QuotaExceededError');
+    };
+    $('#paper [name=a]').value = '816';
+    $('[data-setup]').requestSubmit();
+    $('[data-mode="sozinho"]').click();
+    for (const k of ['1', '2', 'Enter']) pressKey(doc().activeElement, k);
+    assert(/faltou um 0/.test(text('.pp-why')) && !/Guardei|volta \./.test(text('#paper')), text('.pp-talk'));
+    assert(/Não consegui guardar/.test(text('.toasts')), 'e avisa');
+  }],
+  ['conta: página aberta de ontem refaz o treino com o que venceu', async () => {
+    const state = { box: 0, due: addDays(todayKey(), 1), last: todayKey(), reps: 1, lapses: 1 };
+    await boot('raciocinio.html', { storage: { [CALC_KEY]: { completed: [], level: { conta: 1, logica: 1 }, days: {}, skills: { tabuada: state } } } });
+    await ready();
+    assert(/volta amanhã/.test(text('#memory')), text('#memory'));
+    travel(1);
+    win().dispatchEvent(new (win().Event)('focus'));
+    assert(/volta hoje/.test(text('#memory')), text('#memory'));
+    $('[data-skip]').click();
+    $('[data-next]').click();
+    same(text('.kind.back'), 'voltou: Tabuada', 'o treino, que não tinha começado, já traz a que venceu');
+  }],
+  ['conta: a dica não apaga o que estava digitado, e lista comprida fica recolhida', async () => {
+    const state = { box: 0, due: addDays(todayKey(), 1), last: todayKey(), reps: 1, lapses: 1 };
+    const skills = Object.fromEntries(['vai-um', 'emprestado', 'tabuada', 'vezes', 'dividir', 'tempo'].map((id) => [id, state]));
+    await boot('raciocinio.html', { storage: { [CALC_KEY]: { completed: [], level: { conta: 1, logica: 1 }, days: {}, skills } } });
+    await ready();
+    $('#drill input').value = '47';
+    $('[data-hint]').click();
+    same($('#drill input').value, '47');
+    same($$('#memory > .mm-list > li').length, 4);
+    assert(/Mais 2/.test(text('#memory summary')) && !$('#memory details').open, text('#memory'));
   }],
   ['conta: o que venceu entra no treino de hoje, com etiqueta, e acertar espaça', async () => {
     const today = todayKey();
@@ -2137,6 +2200,35 @@ const TESTS = [
     $('[data-nobet]').click();
     while ($('#paper [data-next]')) $('#paper [data-next]').click();
     assert(!$('.pp-bet') && saved(CALC_KEY).guesses.length === 1, 'pular não deixa marca');
+    const mount = (a, b) => {
+      $('#paper [name=a]').value = a;
+      $('#paper [name=b]').value = b;
+      $('[data-setup]').requestSubmit();
+    };
+    // Conta já vista não pergunta de novo, nem depois de outra, nem ao trocar de postura no meio.
+    $('[data-op="div"]').click();
+    mount('816', '8');
+    assert(!$('[data-bet]'), 'já se sabe quanto dá 816 ÷ 8');
+    mount('95', '4');
+    $('[data-nobet]').click();
+    mount('96', '4');
+    assert($('[data-bet]'), 'conta nova pergunta');
+    $('[name=guess]').click();
+    $('#paper [data-next]').click();
+    $('#paper [data-next]').click();
+    $('[name=guess]').click();
+    $('[data-mode="prever"]').click();
+    assert(!$('[data-bet]'), 'quem já viu passos não aposta mais');
+    // Na folha, o palpite vem antes de escrever.
+    mount('84', '7');
+    $('[data-mode="sozinho"]').click();
+    assert($('[data-bet]') && !$('.sc-pad') && $$('#paper .btn-primary').filter((x) => x.getClientRects().length).length === 1, 'um botão principal só, e nenhum teclado concorrente');
+    assert(!/Comece pelo quadrado/.test(text('.pp-say')), 'uma instrução de cada vez');
+    $('.sc-cell').click();
+    pressKey($('.sc-cell'), '1');
+    same($$('.sc-cell').map((x) => x.textContent).join(''), '', 'a folha espera');
+    bet('10');
+    assert($('.sc-pad') && doc().activeElement.matches('.sc-cell.here'), 'depois do palpite, a folha');
     await reload();
     assert($('[name=guess]').checked && $('[data-bet]'), 'a escolha fica');
     noOverflow();

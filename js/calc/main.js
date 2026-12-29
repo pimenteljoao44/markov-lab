@@ -9,7 +9,7 @@ import { daysBetween, whenText } from '../platform/review.js';
 import { initSiteNav } from '../platform/SiteNav.js';
 import { initShortcuts } from '../platform/Shortcuts.js';
 import { nextToday } from '../platform/session.js';
-import { currentDay, studiedToday, watchLab } from '../platform/studyDay.js';
+import { currentDay, onNewDay, studiedToday, watchLab } from '../platform/studyDay.js';
 import { toast } from '../components/Toast.js';
 import { escapeHtml } from '../util.js';
 
@@ -17,8 +17,9 @@ const $ = (id) => document.getElementById(id);
 const rand = mulberry32(randomSeed());
 
 function save(change) {
-  if (updateCalc(change)) return;
-  toast('Não consegui guardar o treino', { type: 'warn', sub: 'O navegador bloqueou o armazenamento. Você pode continuar, mas o nível não fica salvo.' });
+  if (updateCalc(change)) return true;
+  toast('Não consegui guardar o treino', { type: 'warn', sub: 'O navegador bloqueou o armazenamento. Você pode continuar, mas o que fizer agora não fica salvo.' });
+  return false;
 }
 
 // ── metas: contam na trilha
@@ -32,17 +33,20 @@ const whenBack = (id) => {
   const state = loadCalc().skills[id];
   return state ? whenText(daysBetween(currentDay(), state.due)) : '';
 };
-/** Guarda uma resposta. Devolve true quando a habilidade mudou de prazo. */
+/** Guarda uma resposta. Devolve true quando há o que contar à pessoa: gravou, e a habilidade tem prazo novo ou firmou. */
 function note(id, result) {
   let changed = false;
-  save((calc) => {
+  const kept = save((calc) => {
     const skills = noteSkill(calc.skills, id, result, currentDay());
     changed = skills !== calc.skills;
     calc.skills = skills;
   });
+  if (!kept) return false;
   if (changed) renderMemory();
-  return changed;
+  return changed || !result.ok;
 }
+/** Mais que isso à vista e a lista vira cobrança: o resto fica recolhido. */
+const SHOWN = 4;
 function renderMemory() {
   const { skills, guesses } = loadCalc();
   const rows = SKILLS.filter((s) => skills[s.id])
@@ -54,8 +58,8 @@ function renderMemory() {
   const tall = (off) => Math.max(3, Math.round(Math.min(1, off) * 40));
   const bars = guesses.slice(-30).map((off, i) => `<rect x="${i * 9}" y="${42 - tall(off)}" width="7" height="${tall(off)}" rx="1.5"/>`).join('');
   $('memory').innerHTML = `<h2>O que o treino lembra</h2>
-    ${rows.length ? `<ul class="mm-list">${rows.join('')}</ul>` : '<p>Nada escapou ainda. Quando uma conta ou uma regra escapar, ela aparece aqui e volta no treino, em dias cada vez mais espaçados.</p>'}
-    ${guesses.length ? `<h3>Seus palpites</h3><p>${escapeHtml(guessStory(guesses))}</p>${guesses.length >= 5 ? `<svg class="mm-bars" width="270" height="44" viewBox="0 0 270 44" aria-hidden="true">${bars}</svg><p class="fg-note">Cada barra é um palpite; quanto mais baixa, mais perto do resultado.</p>` : ''}` : ''}`;
+    ${rows.length ? `<ul class="mm-list">${rows.slice(0, SHOWN).join('')}</ul>${rows.length > SHOWN ? `<details><summary>Mais ${rows.length - SHOWN}</summary><ul class="mm-list">${rows.slice(SHOWN).join('')}</ul></details>` : ''}` : '<p>Nada escapou ainda. Quando uma conta ou uma regra escapar, ela aparece aqui e volta no treino, em dias cada vez mais espaçados.</p>'}
+    ${guesses.length ? `<h3>Seus palpites</h3><p>${escapeHtml(guessStory(guesses))}</p>${guesses.length >= 5 ? `<svg class="mm-bars" width="270" height="44" viewBox="0 0 270 44" aria-hidden="true">${bars}</svg><p class="fg-note">Cada barra é um palpite; quanto mais baixa, mais perto do resultado. Somas e divisões entram juntas.</p>` : ''}` : ''}`;
 }
 $('memory').addEventListener('click', (e) => {
   const train = e.target.closest('[data-train]');
@@ -124,6 +128,8 @@ const drill = new Drill($('drill'), {
   load: loadCalc,
   due: () => dueSkills(loadCalc().skills, currentDay()),
   onAnswer: note,
+  onFocus: studiedToday,
+  doneToday: () => Boolean(loadCalc().days[currentDay()]),
   whenBack,
   onDone(results, levels) {
     const day = currentDay();
@@ -159,5 +165,10 @@ initShortcuts(
   $('btn-shortcuts')
 );
 watchLab();
+// Página aberta de ontem: "volta amanhã" virou hoje, e o treino ainda não começado é refeito com o que venceu.
+onNewDay(() => {
+  renderMemory();
+  if (!drill.running && !drill.over && !drill.shown && !drill.missed) drill.start();
+});
 
 document.documentElement.dataset.ready = '1';

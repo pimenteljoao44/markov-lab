@@ -24,15 +24,34 @@ export function typical(list) {
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
-/** O que o diário conta: a distância típica dos últimos dez e, com vinte ou mais, a dos dez primeiros para comparar. */
+/**
+ * Compara duas listas pela posição dos valores (soma de postos): quanto a segunda está abaixo da primeira, em desvios.
+ * Dois ou mais é diferença que o acaso raramente faz; menos que isso, com vinte palpites de cada lado, é ruído.
+ */
+export function shift(first, last) {
+  const all = [...first.map((v) => [v, 0]), ...last.map((v) => [v, 1])].sort((a, b) => a[0] - b[0]);
+  let ranks = 0; // soma dos postos da primeira lista; empate divide o posto
+  for (let i = 0; i < all.length; ) {
+    let j = i;
+    while (j < all.length && all[j][0] === all[i][0]) j++;
+    for (let k = i; k < j; k++) if (!all[k][1]) ranks += (i + j + 1) / 2;
+    i = j;
+  }
+  const [n, m] = [first.length, last.length];
+  return (ranks - (n * (n + m + 1)) / 2) / Math.sqrt((n * m * (n + m + 1)) / 12);
+}
+
+/** Quantos palpites de cada ponta entram na comparação. */
+export const SIDE = 20;
+
+/** O que o diário conta: a distância típica dos mais recentes e, com palpites que bastem, se ela mudou de verdade. */
 export function guessStory(offs) {
   if (!offs.length) return '';
   if (offs.length < 5) return `${offs.length} ${offs.length === 1 ? 'palpite guardado' : 'palpites guardados'}. Com 5 já dá para ver a sua distância típica.`;
-  const now = typical(offs.slice(-10));
-  const recent = `Nos últimos ${Math.min(10, offs.length)} palpites, a distância típica até o resultado foi de ${percent(now)}.`;
-  if (offs.length < 20) return recent;
-  const first = typical(offs.slice(0, 10));
-  const gap = first - now;
-  // Diferença pequena é acaso, não progresso: não se comemora ruído.
-  return `${recent} Nos 10 primeiros era ${percent(first)}: ${Math.abs(gap) < 0.05 ? 'continua parecida' : gap > 0 ? 'está mais certeira' : 'está mais solta'}.`;
+  const last = offs.slice(-SIDE);
+  const recent = `Nos últimos ${last.length} palpites, a distância típica até o resultado foi de ${percent(typical(last))}.`;
+  if (offs.length < 2 * SIDE) return `${recent} Com ${2 * SIDE} dá para dizer se ela mudou.`;
+  const first = offs.slice(0, SIDE);
+  const z = shift(first, last);
+  return `${recent} Nos ${SIDE} primeiros era ${percent(typical(first))}. ${z >= 2 ? 'Sua intuição está mais certeira.' : z <= -2 ? 'Ela está mais solta que no começo.' : 'Por enquanto, a diferença cabe no acaso.'}`;
 }

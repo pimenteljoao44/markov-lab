@@ -191,10 +191,16 @@ function ifThen(rand) {
   const straight = coin(rand);
   const ask = (i) => `É verdade que ${say2(i, straight)}?`;
   const sure = (v) => (v === straight ? 0 : 1);
-  const hints = (p, q, now, start) => [
+  // A terceira dica diz onde o "agora" está em relação à seta. A negativa não está nem no começo nem na ponta: dizer que
+  // está seria empurrar para o erro que este nível quer curar.
+  const spot = (p, q, side, yes) => {
+    if (side === 'p') return yes ? `“${say2(p, true)}” é o começo da seta: ande para a frente.` : `A seta sai de “${say2(p, true)}”, e agora é o contrário disso. Ela diz alguma coisa sobre esse caso?`;
+    return yes ? `“${say2(q, true)}” é a ponta da seta. Dá para voltar por ela sem negar nada?` : `A seta chega em “${say2(q, true)}”, e isso não aconteceu. O que se conclui voltando e negando?`;
+  };
+  const hints = (p, q, side, yes) => [
     `Desenhe uma seta: de “${say2(p, true)}” para “${say2(q, true)}”.${only ? ' No “só se”, ela sai da primeira parte.' : ''}`,
     'Para a frente a seta sempre vale. Para trás, só se você negar as duas partes.',
-    `“${now}” está ${start ? 'no começo' : 'na ponta'} da seta. Dali, dá para andar?`,
+    spot(p, q, side, yes),
   ];
   if (rand() < 0.3) {
     const rules = `Regras: ${link(0, 1)}; ${link(1, 2)}.`;
@@ -205,10 +211,10 @@ function ifThen(rand) {
   const [p, q] = pick(rand, [[0, 1], [1, 2], [0, 2]]);
   const base = `Regra: ${link(p, q)}.\nAgora: `;
   return [
-    { prompt: `${base}${say2(p, true)}.\n${ask(q)}`, options: THREE, answer: sure(true), how: `É a regra lida para a frente: ${say2(q, true)}.${same}`, hints: hints(p, q, say2(p, true), true) },
-    { prompt: `${base}${say2(q, false)}.\n${ask(p)}`, options: THREE, answer: sure(false), how: `Pela regra, sempre que ${say2(p, true)}, ${say2(q, true)}. Como ${say2(q, false)}, ${say2(p, false)}.${same}`, hints: hints(p, q, say2(q, false), false) },
-    { prompt: `${base}${say2(q, true)}.\n${ask(p)}`, options: THREE, answer: 2, how: `A regra não anda para trás. Esta situação também a respeita: ${say2(q, true)}; ${say2(p, false)}. Ler ao contrário é o erro mais comum.${same}`, hints: hints(p, q, say2(q, true), false) },
-    { prompt: `${base}${say2(p, false)}.\n${ask(q)}`, options: THREE, answer: 2, how: `A regra só fala dos casos em que ${say2(p, true)}. Fora deles, a outra parte pode valer ou não.${same}`, hints: hints(p, q, say2(p, false), true) },
+    { prompt: `${base}${say2(p, true)}.\n${ask(q)}`, options: THREE, answer: sure(true), how: `É a regra lida para a frente: ${say2(q, true)}.${same}`, hints: hints(p, q, 'p', true) },
+    { prompt: `${base}${say2(q, false)}.\n${ask(p)}`, options: THREE, answer: sure(false), how: `Pela regra, sempre que ${say2(p, true)}, ${say2(q, true)}. Como ${say2(q, false)}, ${say2(p, false)}.${same}`, hints: hints(p, q, 'q', false) },
+    { prompt: `${base}${say2(q, true)}.\n${ask(p)}`, options: THREE, answer: 2, how: `A regra não anda para trás. Esta situação também a respeita: ${say2(q, true)}; ${say2(p, false)}. Ler ao contrário é o erro mais comum.${same}`, hints: hints(p, q, 'q', true) },
+    { prompt: `${base}${say2(p, false)}.\n${ask(q)}`, options: THREE, answer: 2, how: `A regra só fala dos casos em que ${say2(p, true)}. Fora deles, a outra parte pode valer ou não.${same}`, hints: hints(p, q, 'p', false) },
   ][Math.floor(rand() * 4)];
 }
 

@@ -18,6 +18,8 @@ export const GOALS = [
 ];
 const MAX_DAYS = 120;
 const MAX_GUESSES = 300;
+/** Os primeiros palpites ficam para sempre: é com eles que os de agora são comparados. */
+const KEEP_FIRST = 20;
 const level = (v) => (Number.isInteger(v) && v >= 1 && v <= MAX_LEVEL ? v : 1);
 
 /**
@@ -50,7 +52,7 @@ export function loadCalc(storage = localStorage) {
     skills,
     guess: saved.guess === true,
     // Só a distância de cada palpite: 0,16 é 16% longe do resultado.
-    guesses: (Array.isArray(saved.guesses) ? saved.guesses : []).filter((x) => typeof x === 'number' && x >= 0 && x < 1e9).slice(-MAX_GUESSES),
+    guesses: (Array.isArray(saved.guesses) ? saved.guesses : []).filter((x) => typeof x === 'number' && x >= 0 && x < 1e9).filter((_, i, all) => i < KEEP_FIRST || i >= all.length - (MAX_GUESSES - KEEP_FIRST)),
   };
 }
 

@@ -122,8 +122,8 @@ const BY_SKILL = {
   tempo: (r) => minutes(between(r, 2, 6), between(r, 2, 11) * 5),
   grandeza: (r) => estimate(r),
 };
-/** A partir de que nível o assunto aparece: é o que a etiqueta da pergunta mostra. */
-const FROM = { porcentagem: 3, tempo: 4, grandeza: 5, 'zero-quociente': 2, dividir: 2 };
+/** O nível de verdade da pergunta: 5 × 5 é nível 1, mesmo para quem está no 5. */
+const levelOf = (id, lv) => ({ 'vai-um': lv >= 3 ? 3 : 1, emprestado: lv >= 3 ? 3 : 1, tabuada: 1, vezes: lv >= 4 ? 4 : 2, dividir: lv >= 4 ? 4 : 2, 'zero-quociente': 2, porcentagem: 3, tempo: 4, grandeza: 5 })[id];
 
 const clean = (q) => {
   // A dica pode, por acaso, trazer o número da resposta ("faltam 12", e dá 12): aí ela sai.
@@ -150,7 +150,7 @@ export function question(kind, level, rand, avoid = [], skip = []) {
 export function skillQuestion(id, level, rand, avoid = []) {
   const { kind } = skillOf(id);
   const make = {
-    conta: () => ({ level: Math.max(level, FROM[id] || 1), ...BY_SKILL[id](rand, level), skill: id }),
+    conta: () => ({ level: levelOf(id, level), ...BY_SKILL[id](rand, level), skill: id }),
     logica: () => logicSkill(id, level, rand),
     codigo: () => traceSkill(id, level, rand),
   }[kind];
@@ -200,7 +200,8 @@ export const isRight = (q, given) => given !== null && given === q.answer;
 
 /**
  * O nível depois da sessão, por assunto: tudo certo, e sem dica, sobe um; metade ou menos desce um.
- * No meio fica igual: é onde se aprende. results: [{ kind, ok, hints }].
+ * No meio fica igual: é onde se aprende. O que voltou de outro dia pode ser mais fácil que o nível: sozinho não faz subir,
+ * é preciso que a maioria seja de perguntas novas. results: [{ kind, ok, hints, back }].
  */
 export function nextLevels(levels, results) {
   const next = { ...levels };
@@ -208,7 +209,7 @@ export function nextLevels(levels, results) {
     const own = results.filter((r) => kinds.includes(r.kind));
     if (!own.length) continue;
     const right = own.filter((r) => r.ok).length;
-    if (right === own.length && own.every((r) => !r.hints)) next[key] = Math.min(MAX_LEVEL, levels[key] + 1);
+    if (right === own.length && own.every((r) => !r.hints) && own.filter((r) => !r.back).length * 2 > own.length) next[key] = Math.min(MAX_LEVEL, levels[key] + 1);
     else if (right * 2 < own.length) next[key] = Math.max(1, levels[key] - 1);
   }
   return next;

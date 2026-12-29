@@ -1,7 +1,7 @@
 // O que o treino lembra: as habilidades que escaparam voltam depois de alguns dias, no mesmo motor dos cartões de revisão.
 // Só entra aqui o que a pessoa errou. Quem acerta de primeira não ganha uma lista de tarefas.
 // Este arquivo é leve de propósito: a página Hoje também o lê.
-import { schedule, freshState, isDue } from '../platform/review.js';
+import { schedule, freshState, isDue, daysBetween, INTERVALS } from '../platform/review.js';
 
 /** Os ids ficam gravados no navegador das pessoas: não mudam. `kind` diz em que lugar do treino a habilidade entra. */
 export const SKILLS = [
@@ -26,22 +26,35 @@ export const SKILLS = [
 ];
 export const skillOf = (id) => SKILLS.find((s) => s.id === id);
 
+/** A caixa em que lembrar mais uma vez quer dizer que firmou. */
+const FIRM = INTERVALS.length - 2;
+/** Vencida, ou com uma data que nenhum prazo daria: o relógio do aparelho já esteve errado, e ela não pode sumir por anos. */
+const ready = (state, today) => isDue(state, today) || daysBetween(today, state.due) > INTERVALS.at(-1);
+
 /**
  * O que uma resposta muda na memória. Errou: volta amanhã, sempre. Acertou: só conta se estava na hora de voltar,
  * porque acertar cinco vezes no mesmo dia não é lembrar. Com dica, o prazo não cresce tanto.
+ * Errar de novo no mesmo dia não conta outra vez. Quem lembra depois do penúltimo prazo (35 dias) firmou: ela sai da lista.
  * Devolve o mesmo objeto quando nada muda.
  */
 export function noteSkill(skills, id, { ok, hints = 0 }, today) {
   if (!skillOf(id)) return skills;
   const before = skills[id];
-  if (!ok) return { ...skills, [id]: schedule(before ?? freshState(today), 'again', today) };
-  if (!before || !isDue(before, today)) return skills;
+  if (!ok) {
+    if (before?.last === today && before.box === 0) return skills;
+    return { ...skills, [id]: schedule(before ?? freshState(today), 'again', today) };
+  }
+  if (!before || !ready(before, today)) return skills;
+  if (!hints && before.box >= FIRM) {
+    const { [id]: _, ...others } = skills;
+    return others;
+  }
   return { ...skills, [id]: schedule(before, hints ? 'hard' : 'good', today) };
 }
 
 /** As habilidades que voltam hoje: primeiro as mais atrasadas, depois as que mais escaparam. */
 export const dueSkills = (skills, today) =>
   Object.entries(skills)
-    .filter(([, state]) => isDue(state, today))
+    .filter(([, state]) => ready(state, today))
     .sort(([a, x], [b, y]) => x.due.localeCompare(y.due) || y.lapses - x.lapses || a.localeCompare(b))
     .map(([id]) => id);

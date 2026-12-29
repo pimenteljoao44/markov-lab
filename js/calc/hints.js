@@ -32,6 +32,11 @@ export function mulHints(a, b) {
 export function divHints(a, b) {
   const q = a / b;
   const [first, ...more] = places(q);
+  if (!more.length && q >= 10) {
+    const tens = 10 ** (String(q).length - 1);
+    const zero = tens === 10 ? 'o zero' : 'os zeros';
+    return [`Deixe ${zero} do fim do ${fmt(a)} para depois.`, `Faça ${fmt(a / tens)} ÷ ${fmt(b)}.`, `${fmt(b)} × ${q / tens} = ${fmt(a / tens)}. Falta devolver ${zero}.`];
+  }
   if (!more.length) return ['Pense na multiplicação ao contrário.', `${fmt(b)} vezes quanto dá ${fmt(a)}?`, q > 1 ? `${fmt(b)} × ${fmt(q - 1)} = ${fmt(b * (q - 1))}. Falta mais um ${fmt(b)}.` : 'Os dois números são iguais.'];
   return [`Quebre o ${fmt(a)} em pedaços que o ${fmt(b)} divide bem.`, `Comece pelo pedaço de ${fmt(first * b)}.`, `${fmt(first * b)} ÷ ${fmt(b)} = ${fmt(first)}. Falta dividir ${fmt(a - first * b)}.`];
 }
