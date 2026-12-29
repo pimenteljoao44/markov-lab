@@ -204,7 +204,7 @@ function multiplication(A, B, pa, pb) {
         const last = i === da.length - 1;
         const next = Math.floor(p / 10);
         const expr = `${y} × ${x}${carry ? ` + ${carry}` : ''}`;
-        s.step(`${expr} = ${p}. ${next && !last ? `Escrevo ${p % 10} e vai ${next}.` : `Escrevo ${p}.`}`, { ask: { q: `${expr} = ?`, blind: `${y} vezes o ${nth(i, 'º')} algarismo de cima, da direita, contando o que tiver vindo: quanto dá?`, answer: p }, focus: { c: n - i, r: 1, with: { r: 2, c: end } }, part: { i, j } });
+        s.step(`${expr} = ${p}. ${next && !last ? `Escrevo ${p % 10} e vai ${next}.` : `Escrevo ${p}.`}`, { ask: { q: `${expr} = ?`, blind: `${y} vezes o ${nth(i, 'º')} algarismo de cima, da direita, contando o que tiver vindo: quanto dá?`, answer: p }, focus: { c: n - i, r: 1, with: { r: 2, c: end } }, part: { i, j, carry } });
         s.put(row, end - i, p % 10, single ? 'result' : 'work');
         if (next && last) s.put(row, end - i - 1, next, single ? 'result' : 'work');
         if (next && !last) carries.push(s.put(0, n - i - 1, next, 'carry'));

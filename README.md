@@ -36,7 +36,7 @@ Ao lado ficam a semana de estudo (de segunda a domingo, com meta de 4 dias) e a 
 
 ### Conta e lógica
 
-Nasceu de um laboratório de divisão passo a passo, feito para relembrar como a conta é feita no papel. Hoje faz as quatro contas, em três posturas, sempre com os mesmos números na mesa:
+Nasceu de um laboratório de divisão passo a passo, feito para relembrar como a conta é feita no papel. Hoje faz as quatro contas, em três posturas. Trocar de postura mantém os números; no fim de cada conta, o botão propõe outros:
 
 - **Aprender**: cada algarismo aparece no seu quadrado, com a razão ao lado, e acende o pedaço da figura que ele representa. Dá para ir e voltar.
 - **Praticar**: antes de cada passo, você diz o que vai aparecer.

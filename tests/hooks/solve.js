@@ -52,7 +52,7 @@ export function solveLogic(prompt, options) {
     return seen.size === 2 ? 2 : seen.has(true) ? 0 : 1;
   }
   const rule = parseRule(line('Regra:').match(/^.+? se (.+); senão, não$/)[1]);
-  if (/^Quando /m.test(prompt)) {
+  if (/^Qual frase diz o mesmo que “.+ NÃO .+”\?$/m.test(prompt)) {
     const all = worlds([...new Set(rule.keys)]);
     const right = options.map((o) => parseRule(o[0].toLowerCase() + o.slice(1))).map((o) => all.every((w) => o(w) !== rule(w)));
     return right.filter(Boolean).length === 1 ? right.indexOf(true) : -1;
@@ -114,15 +114,34 @@ export function solveTrace(prompt) {
           if (!ok) run(start, end);
         }
       } else {
-        const [names, values] = text.split(' = ').map((s) => s.split(', '));
-        const got = values.map(value);
-        names.forEach((n, k) => (env[n] = got[k]));
+        const [name, sum] = text.split(' = ');
+        env[name] = value(sum);
       }
       i = end;
     }
   };
   run(0, lines.length);
   return env[asked];
+}
+
+/** Valor de uma conta escrita por extenso, com parênteses e precedência: "(3 + 7) × 5 ÷ 2". */
+export function solveExpr(text) {
+  const t = text.match(/\d+|[()+−×÷]/g);
+  let i = 0;
+  const atom = () => {
+    if (t[i++] !== '(') return Number(t[i - 1]);
+    const v = sum();
+    i++;
+    return v;
+  };
+  const chain = (next, ops) => () => {
+    let v = next();
+    while (ops[t[i]]) v = ops[t[i++]](v, next());
+    return v;
+  };
+  const product = chain(atom, { '×': (a, b) => a * b, '÷': (a, b) => a / b });
+  const sum = chain(product, { '+': (a, b) => a + b, '−': (a, b) => a - b });
+  return sum();
 }
 
 /** Conta simples escrita na pergunta ("47 + 38"). Só para os níveis que mostram a conta inteira. */

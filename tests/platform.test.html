@@ -25,9 +25,10 @@ import { RUBRICS } from '../js/platform/rubrics.js';
 import { TEMPLATES, docProgress, docMarkdown } from '../js/platform/templates.js';
 import { CALC_KEY, GOALS, loadCalc, updateCalc } from '../js/calc/state.js';
 import { build, visibleCells, parseNumber } from '../js/calc/paper.js';
-import { figureOf, caption, layout, pieceState } from '../js/calc/figure.js';
+import { figureOf, shown, layout, pieceState } from '../js/calc/figure.js';
 import { SET, question, buildSet, nextLevels, readAnswer, isRight } from '../js/calc/drill.js';
-import { solveLogic, solveTrace } from './hooks/solve.js';
+import { SCENARIOS, CHAINS } from '../js/calc/logic.js';
+import { solveLogic, solveTrace, solveExpr } from './hooks/solve.js';
 import { WORK_KEY, loadWork, updateWork, isChecked } from '../js/platform/work.js';
 import { tokenize, train, nextCounts, windowOf, contextsSeen, copiedFraction, BOS, EOS, MAX_ORDER } from '../js/llm/ngram.js';
 import { distribution, entropy, effectiveChoices, sample, step, generate } from '../js/llm/sampling.js';
@@ -1298,15 +1299,21 @@ t('figura: os pedaços somam a conta, e cada frase dela é uma conta certa', () 
     }
     if (op === 'mul') same(sum(figure.pieces.map((p) => p.text)), (x * y) / U, `${name}: a área`);
     else if (op === 'div') {
-      const scale = big(figure.whole) * y === x * big(figure.down[0].text) ? 1n : 0n;
-      same(scale, 1n, `${name}: área e altura na mesma proporção da conta`);
-      same(sum(figure.pieces.map((p) => p.text)) + (figure.rest ? big(figure.rest) : 0n), big(figure.whole), `${name}: faixas e sobra`);
+      same(big(figure.whole) * y, x * big(figure.down[0].text), `${name}: área e altura na mesma proporção da conta`);
+      // No fim, a figura e a folha têm de contar a mesma história: mesmo quociente, mesma sobra.
+      const end = shown(figure, sheet, sheet.steps.length - 1);
+      same(sum(end.across), big(sheet.result), `${name}: a largura é o quociente`);
+      const rest = big(figure.whole) - (big(sheet.result) * big(figure.down[0].text)) / U;
+      same(end.left ? big(end.left.text) : 0n, rest, `${name}: a sobra é a da conta`);
+      same(end.left === null, sheet.exact, `${name}: só há sobra quando a conta não fecha`);
+      if (sheet.rest) same(end.left.text.replace(/\./g, ''), String(sheet.rest), `${name}: o resto escrito na folha`);
+      same(/aproximada/.test(end.say), !sheet.exact && sheet.rest === null, `${name}: ${end.say}`);
     } else {
       const last = figure.pieces.at(-1)?.land.text ?? figure.start.text;
       same(big(last), op === 'add' ? x + y : x > y ? x - y : y - x, `${name}: onde para`);
     }
     for (let step = 0; step < sheet.steps.length; step++) {
-      const say = caption(figure, sheet, step);
+      const { say } = shown(figure, sheet, step);
       assert(/[.?]$/.test(say) && !/undefined|NaN|null/.test(say), `${name}, passo ${step}: “${say}”`);
       const now = figure.pieces.filter((p) => pieceState(p, step) === 'now');
       assert(now.length <= 1, `${name}: um pedaço por vez`);
@@ -1317,10 +1324,53 @@ t('figura: os pedaços somam a conta, e cada frase dela é uma conta certa', () 
       if (op === 'mul') assert(sheet.steps[step].say.startsWith(`${lead(l)} × ${lead(r)}`), `${name}: folha “${sheet.steps[step].say}”, figura “${now[0].say}”`);
       if (op === 'div' && step === now[0].from) assert(sheet.steps[step].say.includes(` cabe ${lead(r)} vez`), `${name}: folha “${sheet.steps[step].say}”, figura “${now[0].say}”`);
       if (op === 'add') assert(new RegExp(`\\b${lead(r)}\\b`).test(sheet.steps[step].say), `${name}: folha “${sheet.steps[step].say}”, figura “${now[0].say}”`);
-      assert(!/Falta/.test(caption(figure, sheet, step, { quiet: true })), `${name}: prevendo, a figura não entrega o que falta`);
+    }
+    // Somar o que a folha já escreveu nas linhas parciais dá o que a figura já mostrou.
+    if (op === 'div') {
+      let taken = 0n;
+      for (const p of figure.pieces) {
+        taken += big(p.say.split(' = ')[1]);
+        const now = shown(figure, sheet, p.to);
+        same(sum(now.cells.map((c) => c.text)), taken, `${name}: faixas até ${p.say}`);
+        if (now.left) same(big(now.left.text), big(figure.whole) - taken, `${name}: o que falta depois de ${p.say}`);
+      }
     }
   }
   same([...kinds].sort().join(), 'add,div,mul,sub');
+});
+t('figura: praticando, ela não mostra o que a pergunta seguinte quer saber', () => {
+  const see = (now) => [now.say, now.start, ...(now.jumps || []).flatMap((j) => [j.text, j.land]), ...(now.across || []), ...(now.cells || []).map((c) => c.text), now.left?.text].filter(Boolean).join(' | ');
+  const at = (op, a, b, rx, options) => {
+    const sheet = build(op, a, b, options);
+    const step = sheet.steps.findIndex((s, k) => rx.test(sheet.steps[k + 1]?.ask?.q || ''));
+    assert(step >= 0, `${a} ${op} ${b}: não achei a pergunta ${rx}`);
+    return see(shown(figureOf(sheet), sheet, step, { quiet: true }));
+  };
+  // Cada caso é um vazamento que existiu: o número que não pode aparecer antes da pergunta.
+  for (const [op, a, b, ask, leak, options] of [
+    ['add', '347', '85', /^3 \+ 1 = /, /432/],
+    ['add', '95', '7', /^9 \+ 1 = /, /102/],
+    ['sub', '3,2', '0,75', /^2 − 0 = /, /2,45/],
+    ['div', '243', '8', /^Desce o 3/, /\b3\b/, { decimals: false }],
+    ['div', '816', '8', /^Desce o 6/, /\b16\b/],
+    ['mul', '35', '0', /^35 × 0/, /zero|\b0\b/],
+    ['div', '5', '8', /^Quantas vezes 8 cabe em 5/, /não cabe|nenhuma/, { decimals: false }],
+  ]) {
+    const text = at(op, a, b, ask, options);
+    assert(!leak.test(text), `${a} ${op} ${b}: “${text}”`);
+  }
+  for (let i = 0; i < 2000; i++) {
+    const { a, b } = calcPair();
+    const sheet = build(['add', 'sub', 'div'][i % 3], a, b, { decimals: i % 2 === 0 });
+    const figure = sheet.error ? { none: 1 } : figureOf(sheet);
+    if (figure.none) continue;
+    for (let step = 0; step < sheet.steps.length - 1; step++) {
+      const now = shown(figure, sheet, step, { quiet: true });
+      const name = `${a} ${sheet.op} ${b}, passo ${step}: ${see(now)}`;
+      if (figure.type === 'line') assert(now.jumps.every((j) => !j.land) && (!step || !now.say.includes('=')), name);
+      else assert(!/Falta/.test(now.say) && (!now.left?.text || now.left.text === figure.whole), name);
+    }
+  }
 });
 t('figura: em qualquer largura os números cabem nos pedaços, ou ela diz que não cabe', () => {
   let [drawn, tight] = [0, 0];
@@ -1344,8 +1394,16 @@ t('figura: em qualquer largura os números cabem nos pedaços, ou ela diz que n�
       assert(marks[0].l >= -1 && marks.at(-1).r <= width + 1, `${name}: sai da tela`);
       marks.slice(1).forEach((m, k) => assert(m.l >= marks[k].r, `${name}: números encostados na reta`));
     } else {
-      for (const p of figure.pieces) assert(size(p.text) <= g.w[p.col] - 2, `${name}: ${p.text} não cabe em ${g.w[p.col]}px`);
-      assert(Math.abs(g.x[0] + g.w.reduce((s, w) => s + w, 0) + g.extra - (width - 2)) < 1, `${name}: usa a largura toda`);
+      for (let step = 0; step < sheet.steps.length; step++) {
+        const now = shown(figure, sheet, step);
+        for (const c of now.cells) assert(size(c.text) <= g.w[c.col] - 2 && size(now.across[c.col]) <= g.w[c.col], `${name}: ${c.text} não cabe em ${g.w[c.col]}px`);
+      }
+      assert(Math.abs(g.x[0] + g.w.reduce((s, w) => s + w, 0) - (width - 2)) < 1, `${name}: usa a largura toda`);
+      // Quem olha compara larguras: se elas não estão na proporção dos valores, a tela tem de avisar.
+      const values = [...figure.across.map((c) => c.units), ...(figure.rest ? [figure.restWidth] : [])];
+      const all = [[values, g.w], [figure.down.map((r) => r.units), g.h]];
+      const off = all.some(([v, w]) => v.some((u, k) => Math.abs(u / v.reduce((s, z) => s + z, 0) - w[k] / w.reduce((s, z) => s + z, 0)) > 0.01));
+      if (off) assert(g.stretched, `${name}: fora de escala sem aviso`);
     }
   }
   assert(drawn > 1200 && tight < drawn / 3, `${drawn} desenhadas, ${tight} sem espaço`);
@@ -1384,10 +1442,24 @@ t('treino: em dez mil perguntas de lógica e de código, quem lê só o texto ch
     if (q.kind === 'codigo') {
       same(q.answer, solveTrace(q.prompt), q.prompt);
       assert(q.answer >= 0 && q.answer <= 999, `resposta fora do que se faz de cabeça: ${q.answer}\n${q.prompt}`);
-      assert(q.how.replace(/\./g, '').endsWith(` ${q.answer}`) || q.how.includes(`recebe ${q.answer} e não muda`), `o rastro termina na resposta: ${q.how}`);
+const lines = q.how.split('\n');
+      const names = new Set(q.prompt.split('\n').slice(0, -1).filter((l) => l.includes(' = ')).map((l) => l.trim().split(' = ')[0]));
+      const trail = lines.slice(-names.size).map((l) => l.match(/^(\S+): ([\d → ]+)\.$/));
+      assert(trail.every((m) => m && names.has(m[1])), `todas as variáveis aparecem no caminho: ${q.how}`);
+      same(trail.at(-1)[2].split(' → ').at(-1), String(q.answer), `o rastro termina na resposta: ${q.how}`);
+      assert(trail.every((m) => m[2].split(' → ').length <= 10), `caminho comprido demais: ${q.how}`);
     } else same(q.answer, solveLogic(q.prompt, q.options), `${q.prompt}\n${q.options.join(' | ')}`);
+    for (const [, l, r] of q.how.matchAll(/([\d(][\d+−×÷() ]*[\d)]) = (\d+)/g)) same(solveExpr(l), Number(r), `${q.prompt}\n${q.how}`);
     assert(!/undefined|null|NaN|\[object/.test(q.prompt + q.how + (q.options || '')), `${q.prompt}\n${q.how}`);
     assert(/^[A-ZÀ-Úa-z“]/.test(q.how) && q.how.endsWith('.'), q.how);
+  }
+});
+t('treino: a negativa de cada fato nega mesmo o fato', () => {
+  const facts = [...SCENARIOS.flatMap((s) => [...s.facts, ...s.against]), ...CHAINS.flat()];
+  for (const [yes, no] of facts) {
+    same(no.replace(/(^|\s)não /, '$1'), yes, `${yes} / ${no}`);
+    // "Uma pessoa não confirmou" convive com "uma pessoa confirmou": só sujeito definido vira negação ao receber um "não".
+    assert(!/^(um|uma|alguns?|algumas?|alguém|todos?|todas?|cada|ninguém|nenhuma?) /i.test(yes), `sujeito indefinido: ${yes}`);
   }
 });
 t('treino: não vira decoreba: pelo menos 500 perguntas diferentes por nível', () => {

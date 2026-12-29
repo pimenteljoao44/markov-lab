@@ -28,11 +28,11 @@
 .pp-modes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 14px; }
 .pp-modes p { flex: 1 1 260px; margin: 0; font-size: 13.5px; color: var(--ink-2); }
 /* A fala vem antes da folha no código: no celular ela e o botão ficam no alto, sem rolar a cada passo. */
-.pp-desk { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 360px); grid-template-rows: auto 1fr; gap: 14px 22px; margin-top: 14px; align-items: start; }
+.pp-desk { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 360px); gap: 14px 22px; margin-top: 14px; align-items: start; scroll-margin: 10px; }
 
 /* Cada algarismo tem o seu quadrado, como no caderno quadriculado: é isso que mantém a conta alinhada. */
-.pp-talk { grid-column: 2; grid-row: 1; }
-.pp-scroll { grid-column: 1; grid-row: 1 / span 2; container-type: inline-size; overflow-x: auto; }
+.pp-side { grid-column: 2; grid-row: 1; position: sticky; top: 10px; display: grid; gap: 14px; }
+.pp-scroll { grid-column: 1; grid-row: 1; container-type: inline-size; overflow-x: auto; }
 .pp-sheet {
   --u: clamp(18px, calc((100cqw - 24px) / (var(--cols) + 2)), 40px);
   display: grid; width: max-content; min-width: 100%;
@@ -47,7 +47,7 @@
 .pp-d.bring { color: var(--ph2-ink, #1f4fd1); }
 .pp-d.result { color: var(--ok-ink); }
 .pp-d.lit { background: var(--marker-soft); }
-.pp-d.new { background: var(--marker); }
+.pp-d.new { background: var(--marker); scroll-margin: 48px; }
 .pp-d.secret { margin: 3px; border: 1.5px dashed var(--line); }
 .pp-comma { position: absolute; right: -.16em; bottom: -.02em; font-style: normal; }
 .pp-rule { align-self: end; height: 0; border-bottom: 2.5px solid var(--ink); }
@@ -55,7 +55,7 @@
 .pp-key { border-left: 3px solid var(--ink); background: linear-gradient(var(--ink), var(--ink)) left calc(50% + 1px) / 100% 2.5px no-repeat; }
 
 /* A mesma conta como figura: quanto vale cada algarismo. As cores são as da folha: amarelo é o passo de agora. */
-.pp-figure { grid-column: 2; grid-row: 2; min-width: 0; min-height: 190px; padding-top: 12px; border-top: 1.5px solid var(--line-soft); }
+.pp-figure { min-width: 0; min-height: 190px; padding-top: 12px; border-top: 1.5px solid var(--line-soft); }
 .fg { display: block; max-width: 100%; }
 .fg text { font-family: var(--mono); font-weight: 600; fill: var(--ink); }
 .fg .fg-side { fill: var(--ink-2); }
@@ -87,10 +87,13 @@
 @media (max-width: 720px) {
   .calc-main { padding: 0 10px 18px; }
   .pp-desk { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  /* Uma coluna só: fala, folha e figura, nesta ordem. */
+  .pp-side { display: contents; }
   .pp-talk, .pp-scroll, .pp-figure { grid-column: 1; grid-row: auto; }
+  .pp-scroll { order: 1; }
+  .pp-figure { order: 2; }
   .pp-figure { min-height: 0; }
   .pp-say { min-height: 3.1em; margin-bottom: 6px; }
-  .pp-desk { scroll-margin: 8px; }
   .dr-context.code { font-size: 14px; padding: 12px; }
   .pp-setup { gap: 8px; }
   .pp-setup .field { width: 88px; font-size: 16px; }

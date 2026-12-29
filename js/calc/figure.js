@@ -41,8 +41,9 @@ function area(sheet) {
     across: across.map((a) => ({ units: a.units, text: label(a.units, pa) })),
     down: down.map((d) => ({ units: d.units, text: label(d.units, pb) })),
     pieces: down.flatMap((d, row) =>
-      across.map((a, col) => ({ col, row, units: a.units * d.units, text: label(a.units * d.units, p), say: `${label(d.units, pb)} × ${label(a.units, pa)} = ${label(a.units * d.units, p)}`, ...when(sheet, (q) => q.i === a.i && q.j === d.i) }))
+      across.map((a, col) => ({ col, row, place: a.i + d.i, units: a.units * d.units, text: label(a.units * d.units, p), say: `${label(d.units, pb)} × ${label(a.units, pa)} = ${label(a.units * d.units, p)}`, ...when(sheet, (q) => q.i === a.i && q.j === d.i) }))
     ),
+    places: p,
     empty: 'Vezes zero não ocupa área: neste passo não entra pedaço novo.',
     intro: `O retângulo inteiro é ${label(A, pa)} × ${label(B, pb)}. Cada pedaço é um algarismo de cima vezes um de baixo, com o valor que ele tem.`,
     join: 'Todos os pedaços estão no lugar. Falta juntar.',
@@ -50,38 +51,42 @@ function area(sheet) {
   };
 }
 
-/** Dividir é achar a largura de um retângulo de que se conhecem a área e a altura. */
+/**
+ * Dividir é achar a largura de um retângulo de que se conhecem a área e a altura.
+ * Cada algarismo do quociente é uma faixa. Da quarta em diante elas dividem a mesma coluna, que vai somando: assim a
+ * figura termina com o mesmo quociente e a mesma sobra da folha, por mais algarismos que haja.
+ */
 function quotient(sheet) {
   const { A: D, B: d } = sheet.nums;
   const [whole, frac = ''] = sheet.result.split(',');
   const places = frac.length;
-  const all = (whole + frac)
+  const digits = (whole + frac)
     .split('')
     .map((k, t) => ({ t, units: Number(k) * 10 ** (whole.length + places - 1 - t) }))
     .filter((b) => b.units);
-  if (!all.length) return { none: D ? `${label(d)} não cabe nenhuma vez em ${label(D)}: não há faixa inteira para desenhar.` : 'Sem área não há retângulo para desenhar.' };
-  const strips = all.slice(0, MAX_ACROSS);
+  if (!digits.length) return { none: D ? `${label(d)} não cabe nenhuma vez em ${label(D)}: não há faixa inteira para desenhar.` : 'Sem área não há retângulo para desenhar.' };
   let left = D * 10 ** places;
-  const pieces = strips.map((b, col) => {
+  const across = [];
+  const pieces = digits.map((b, k) => {
+    const col = Math.min(k, MAX_ACROSS - 1);
     left -= b.units * d;
-    return { col, row: 0, units: b.units * d, text: label(b.units * d, places), say: `${label(d)} × ${label(b.units, places)} = ${label(b.units * d, places)}`, left: { units: left, text: label(left, places) }, ...when(sheet, (q) => q.t === b.t) };
+    const units = (across[col]?.units || 0) + b.units; // a coluna até aqui
+    across[col] = { units, text: label(units, places) };
+    return { col, row: 0, units: b.units * d, side: across[col].text, text: label(units * d, places), say: `${label(d)} × ${label(b.units, places)} = ${label(b.units * d, places)}`, left: { units: left, text: label(left, places) }, ...when(sheet, (q) => q.t === b.t) };
   });
-  const width = strips.reduce((sum, b) => sum + b.units, 0);
-  const cut = strips.length < all.length;
+  const width = label(digits.reduce((sum, b) => sum + b.units, 0), places);
   const rest = left ? label(left, places) : '';
   return {
     type: 'area',
     grow: true,
-    across: strips.map((b) => ({ units: b.units, text: label(b.units, places) })),
+    across,
     down: [{ units: d, text: label(d) }],
     pieces,
     whole: label(D),
     rest,
-    empty: 'Faixa fina demais para desenhar: daqui em diante a conta só afina a medida.',
+    restWidth: left / d,
     intro: `Um retângulo de área ${label(D)} e altura ${label(d)}. Quanto ele mede de largura? Tiro faixas, da maior para a menor.`,
-    end: cut
-      ? `As faixas desenhadas já dão ${label(width, places)} de largura. As casas seguintes só afinam a medida.`
-      : `A largura toda é ${label(width, places)}.${rest ? ` Fica de fora uma sobra de ${rest}.` : ''}`,
+    end: !rest ? `A largura toda é ${width}.` : sheet.rest === null ? `As faixas somam ${width} de largura e ainda sobra ${rest} de área: a medida é aproximada.` : `As faixas somam ${width} de largura. A área que sobra, ${rest}, é o resto.`,
   };
 }
 
@@ -95,15 +100,15 @@ function line(sheet) {
   const pieces = parts.map((p) => {
     const from = at;
     at += back ? -p.units : p.units;
-    return { units: p.units, land: { units: at, text: label(at, places) }, text: `${back ? '−' : '+'}${label(p.units, places)}`, say: `${label(from, places)} ${back ? '−' : '+'} ${label(p.units, places)} = ${label(at, places)}`, ...when(sheet, (q) => q.i === p.i) };
+    return { units: p.units, land: { units: at, text: label(at, places) }, text: `${back ? '−' : '+'}${label(p.units, places)}`, hush: `Salto de ${label(p.units, places)} para a ${back ? 'esquerda' : 'direita'}.`, say: `${label(from, places)} ${back ? '−' : '+'} ${label(p.units, places)} = ${label(at, places)}`, ...when(sheet, (q) => q.i === p.i) };
   });
   return {
     type: 'line',
     back,
     start: { units: start, text: label(start, places) },
     pieces,
-    empty: 'Nesta casa não há o que andar: fico onde estou.',
-    intro: pieces.length ? `Começo em ${label(start, places)} e ando ${label(move, places)} para a ${back ? 'esquerda' : 'direita'}, uma casa de cada vez.` : `Andar zero: fico em ${label(start, places)}.`,
+    empty: 'Nesta coluna não há salto: fico onde estou.',
+    intro: pieces.length ? `Começo em ${label(start, places)} e ando ${label(move, places)} para a ${back ? 'esquerda' : 'direita'}: ${pieces.length > 1 ? 'um salto por algarismo, do menor para o maior' : 'um salto só'}.` : `Andar zero: fico em ${label(start, places)}.`,
     join: '',
     end: `Paro em ${label(at, places)}.${back && A < B ? ' Como o segundo número era o maior, o resultado leva sinal de menos.' : ''}`,
   };
@@ -119,27 +124,50 @@ export function figureOf(sheet) {
 /** 'later' (ainda não apareceu), 'now' (é deste passo) ou 'done'. */
 export const pieceState = (piece, step) => (step < piece.from ? 'later' : step <= piece.to ? 'now' : 'done');
 
-/** O que ainda falta dividir, quando já dá para dizer: no meio de uma faixa a pessoa ainda está fazendo a conta. */
-export function remaining(figure, step) {
-  const drawn = figure.pieces.filter((p) => step >= p.from);
-  if (!drawn.length) return figure.whole;
-  return step >= drawn.at(-1).to ? drawn.at(-1).left.text : null;
+const missing = (left) => (left.units ? `${Number(left.text.replace(/\./g, '').replace(',', '.')) < 2 ? 'Falta' : 'Faltam'} ${left.text}.` : 'Não falta nada.');
+
+function say(figure, sheet, step, quiet) {
+  if (step >= sheet.steps.length - 1) return figure.end;
+  const now = figure.pieces.find((p) => pieceState(p, step) === 'now');
+  const { part } = sheet.steps[step];
+  if (figure.type === 'line') return now ? (quiet ? now.hush : `${now.say}.`) : step ? figure.empty : figure.intro;
+  if (figure.grow) {
+    const last = figure.pieces.findLast((p) => step >= p.from);
+    if (!last) return figure.intro;
+    // No meio de uma faixa a pessoa ainda está fazendo a conta do que sobra.
+    const left = quiet || step < last.to ? '' : missing(last.left);
+    return now ? `${now.say}. ${left}`.trim() : left || 'Procuro a faixa seguinte, mais fina.';
+  }
+  // Na folha o "vai um" entra na conta do algarismo seguinte; na figura ele já está no pedaço de onde saiu.
+  if (now) return `${now.say}.${part.carry ? ` O ${part.carry} que veio junto vale ${label(part.carry * 10 ** now.place, figure.places)} e já está nos pedaços anteriores.` : ''}`;
+  if (part) return part.carry ? `Vezes zero não ocupa área. O ${part.carry} que você escreve veio dos pedaços anteriores.` : figure.empty;
+  if (!figure.pieces.some((p) => step >= p.from)) return figure.intro;
+  return figure.pieces.every((p) => step > p.to) ? figure.join : figure.empty;
 }
 
 /**
- * O que a figura diz neste passo. `quiet` cala o que falta dividir: quando a pessoa está prevendo os passos,
- * esse número é a resposta da pergunta seguinte.
+ * Tudo o que se lê na figura num passo; quem desenha não decide nada. `quiet` é para quando a pessoa está prevendo os
+ * passos: o que falta dividir e onde o salto para são justamente a resposta das perguntas seguintes, e só aparecem no fim.
  */
-export function caption(figure, sheet, step, { quiet = false } = {}) {
-  if (step >= sheet.steps.length - 1) return figure.end;
-  const now = figure.pieces.find((p) => pieceState(p, step) === 'now');
-  const left = figure.grow && !quiet ? remaining(figure, step) : null;
-  const missing = left === null ? '' : left === '0' ? 'Não falta nada.' : `Faltam ${left}.`;
-  if (now) return `${now.say}. ${missing}`.trim();
-  if (sheet.steps[step].part) return figure.empty;
-  if (!figure.pieces.some((p) => step >= p.from)) return figure.intro;
-  if (figure.grow) return missing || 'Procuro a faixa seguinte, mais fina.';
-  return figure.pieces.every((p) => step > p.to) ? figure.join : figure.empty;
+export function shown(figure, sheet, step, { quiet = false } = {}) {
+  const over = step >= sheet.steps.length - 1;
+  const hush = quiet && !over;
+  if (figure.none) return { say: hush ? 'Esta conta não tem figura. No fim eu digo por quê.' : figure.none };
+  const text = say(figure, sheet, step, hush);
+  const states = figure.pieces.map((p) => pieceState(p, step));
+  if (figure.type === 'line') {
+    return { say: text, start: figure.start.text, jumps: figure.pieces.map((p, k) => ({ state: states[k], text: states[k] === 'later' ? '' : p.text, land: states[k] === 'later' || hush ? '' : p.land.text })) };
+  }
+  if (!figure.grow) return { say: text, across: figure.across.map((a) => a.text), cells: figure.pieces.map((p, k) => ({ col: p.col, row: p.row, state: states[k], text: states[k] === 'later' ? '' : p.text })) };
+  // Na divisão a largura é a resposta: a faixa só existe depois de tirada.
+  const cells = figure.across.flatMap((_, col) => {
+    const last = figure.pieces.findLast((p) => p.col === col && step >= p.from);
+    return last ? [{ col, row: 0, state: pieceState(last, step), text: last.text, side: last.side }] : [];
+  });
+  const last = figure.pieces.findLast((p) => step >= p.from);
+  const open = cells.length < figure.across.length;
+  const left = !last ? figure.whole : hush || step < last.to ? '' : last.left.text;
+  return { say: text, across: figure.across.map((_, col) => cells[col]?.side ?? ''), cells, left: open || figure.rest ? { col: cells.length, open, text: left, rest: over } : null };
 }
 
 // ── posições na tela
@@ -185,12 +213,18 @@ export function layout(figure, width) {
   }
   const gutter = Math.max(...figure.down.map((d) => wide(d.text))) + 14;
   const top = 28;
-  const extra = figure.rest ? Math.max(wide(figure.rest), wide('sobra')) + 14 : 0;
-  const mins = figure.across.map((a, col) => Math.max(wide(a.text), ...figure.pieces.filter((p) => p.col === col).map((p) => wide(p.text))) + 10);
-  const cols = share(figure.across.map((a) => a.units), width - gutter - extra - 2, mins);
+  // Onde faixas dividem a coluna, o texto muda a cada passo: vale o mais largo deles.
+  const mins = figure.across.map((a, col) => Math.max(wide(a.text), ...figure.pieces.filter((p) => p.col === col).flatMap((p) => [wide(p.text), wide(p.side || '')])) + 10);
+  const values = figure.across.map((a) => a.units);
+  if (figure.rest) {
+    // A sobra também é um pedaço, na mesma escala dos outros.
+    values.push(figure.restWidth);
+    mins.push(Math.max(wide(figure.rest), wide('sobra')) + 12);
+  }
+  const cols = share(values, width - gutter - 2, mins);
   const font = FONT * cols.scale;
   if (font < MIN_FONT) return null;
   const inner = figure.down.length === 1 ? 92 : 58 * figure.down.length;
   const rows = share(figure.down.map((d) => d.units), inner, figure.down.map(() => 40));
-  return { width, height: top + inner + 4, font, x: starts(cols.sizes, gutter), w: cols.sizes, y: starts(rows.sizes, top), h: rows.sizes, extra, stretched: cols.stretched || rows.stretched };
+  return { width, height: top + inner + 4, font, x: starts(cols.sizes, gutter), w: cols.sizes, y: starts(rows.sizes, top), h: rows.sizes, stretched: cols.stretched || rows.stretched };
 }

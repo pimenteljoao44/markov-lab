@@ -97,13 +97,12 @@ export class Paper {
       <div class="pp-modes"><div class="seg" role="group" aria-label="Quanto apoio você quer">${MODES.map((m) => `<button type="button" data-mode="${m.id}" class="${m.id === mode ? 'active' : ''}" aria-pressed="${m.id === mode}">${m.label}</button>`).join('')}</div>
         <p>${MODES.find((m) => m.id === mode).tip}</p></div>
       <div class="pp-desk">
-        <div class="pp-talk">
+        <div class="pp-side"><div class="pp-talk">
           <p class="pp-count">${this.finished ? 'Conta pronta' : `Passo ${step + 1} de ${sheet.steps.length}`}</p>
           <p class="pp-say" role="status">${this.message ? `<b>${escapeHtml(this.message)}</b> ` : ''}${escapeHtml(say)}</p>
           ${this.actionHtml()}
-        </div>
+        </div>${this.hidden ? '' : '<div class="pp-figure"></div>'}</div>
         <div class="pp-scroll">${this.sheetHtml()}</div>
-        ${this.hidden ? '' : '<div class="pp-figure"></div>'}
       </div>`;
     this.figure();
   }
@@ -199,6 +198,8 @@ export class Paper {
     this.focusAction();
     // Fala, folha e figura só se explicam juntas: no começo da conta, a mesa inteira entra na tela.
     if (step === 1) this.el.querySelector('.pp-desk').scrollIntoView({ block: 'nearest' });
+    // Folha mais alta que a tela: ao lado da fala, que fica parada, a folha acompanha o algarismo novo.
+    else if (matchMedia('(min-width: 721px)').matches) this.el.querySelector('.pp-d.new')?.scrollIntoView({ block: 'nearest' });
   }
 
   check(text) {

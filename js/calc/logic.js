@@ -2,14 +2,18 @@
 // explicação saem todos dela. Com seis situações de trabalho e regras compostas na hora, a pergunta de hoje não é a
 // de ontem: quem decora a frase não acerta, quem lê a regra acerta.
 
-/** Cada fato tem a frase afirmativa e a negativa. `thing` é do que se fala; `does`, o que acontece quando a regra vale. */
+/**
+ * Cada fato tem a frase afirmativa e a negativa. `thing` é do que se fala; `does`, o que acontece quando a regra vale.
+ * `facts` são razões a favor; `against`, impedimentos: só eles entram negados, para a regra soar como as do trabalho.
+ * O sujeito é sempre definido: "uma pessoa não confirmou" não nega "uma pessoa confirmou", porque outra pode ter confirmado.
+ */
 export const SCENARIOS = [
-  { thing: 'o pedido', does: 'sai', ask: 'O pedido sai?', facts: [['o crédito está aprovado', 'o crédito não está aprovado'], ['há estoque', 'não há estoque'], ['o diretor autorizou', 'o diretor não autorizou'], ['o cadastro está completo', 'o cadastro não está completo']] },
-  { thing: 'a versão', does: 'vai para produção', ask: 'A versão vai para produção?', facts: [['os testes passaram', 'os testes não passaram'], ['a revisão foi feita', 'a revisão não foi feita'], ['existe plano de volta', 'não existe plano de volta'], ['a janela está aberta', 'a janela não está aberta']] },
-  { thing: 'o acesso', does: 'é liberado', ask: 'O acesso é liberado?', facts: [['a senha confere', 'a senha não confere'], ['o segundo fator foi confirmado', 'o segundo fator não foi confirmado'], ['o usuário está ativo', 'o usuário não está ativo'], ['a rede é conhecida', 'a rede não é conhecida']] },
-  { thing: 'o alerta', does: 'dispara', ask: 'O alerta dispara?', facts: [['o disco está cheio', 'o disco não está cheio'], ['o serviço parou', 'o serviço não parou'], ['a fila está crescendo', 'a fila não está crescendo'], ['a falha se repetiu', 'a falha não se repetiu']] },
-  { thing: 'a nota', does: 'é paga', ask: 'A nota é paga?', facts: [['o pedido de compra existe', 'o pedido de compra não existe'], ['a mercadoria chegou', 'a mercadoria não chegou'], ['o valor confere', 'o valor não confere'], ['o gestor aprovou', 'o gestor não aprovou']] },
-  { thing: 'o agente', does: 'age sozinho', ask: 'O agente age sozinho?', facts: [['a ação pode ser desfeita', 'a ação não pode ser desfeita'], ['o valor está no limite permitido', 'o valor não está no limite permitido'], ['a fonte é confiável', 'a fonte não é confiável'], ['uma pessoa confirmou', 'uma pessoa não confirmou']] },
+  { thing: 'o pedido', does: 'sai', ask: 'O pedido sai?', facts: [['o crédito está aprovado', 'o crédito não está aprovado'], ['há estoque', 'não há estoque'], ['o diretor autorizou', 'o diretor não autorizou'], ['o cadastro está completo', 'o cadastro não está completo']], against: [['o cliente está bloqueado', 'o cliente não está bloqueado'], ['há nota vencida', 'não há nota vencida']] },
+  { thing: 'a versão', does: 'vai para produção', ask: 'A versão vai para produção?', facts: [['os testes passaram', 'os testes não passaram'], ['a revisão foi feita', 'a revisão não foi feita'], ['existe plano de volta', 'não existe plano de volta'], ['a janela está aberta', 'a janela não está aberta']], against: [['há erro grave aberto', 'não há erro grave aberto'], ['o sistema está congelado', 'o sistema não está congelado']] },
+  { thing: 'o acesso', does: 'é liberado', ask: 'O acesso é liberado?', facts: [['a senha confere', 'a senha não confere'], ['o segundo fator foi confirmado', 'o segundo fator não foi confirmado'], ['o usuário está ativo', 'o usuário não está ativo'], ['a rede é conhecida', 'a rede não é conhecida']], against: [['a conta está suspensa', 'a conta não está suspensa'], ['a senha venceu', 'a senha não venceu']] },
+  { thing: 'o alerta', does: 'dispara', ask: 'O alerta dispara?', facts: [['o disco está cheio', 'o disco não está cheio'], ['o serviço parou', 'o serviço não parou'], ['a fila está crescendo', 'a fila não está crescendo'], ['a falha se repetiu', 'a falha não se repetiu']], against: [['há manutenção marcada', 'não há manutenção marcada'], ['o servidor é de teste', 'o servidor não é de teste']] },
+  { thing: 'a nota', does: 'é paga', ask: 'A nota é paga?', facts: [['o pedido de compra existe', 'o pedido de compra não existe'], ['a mercadoria chegou', 'a mercadoria não chegou'], ['o valor confere', 'o valor não confere'], ['o gestor aprovou', 'o gestor não aprovou']], against: [['há divergência aberta', 'não há divergência aberta'], ['a nota é repetida', 'a nota não é repetida']] },
+  { thing: 'o agente', does: 'executa a ação', ask: 'O agente executa a ação?', facts: [['a ação pode ser desfeita', 'a ação não pode ser desfeita'], ['o valor está dentro do limite', 'o valor não está dentro do limite'], ['a fonte é confiável', 'a fonte não é confiável'], ['o responsável confirmou', 'o responsável não confirmou']], against: [['o pedido é suspeito', 'o pedido não é suspeito'], ['o modo de teste está ligado', 'o modo de teste não está ligado']] },
 ];
 
 /** Para o "se… então": cada linha vai do que exige para o que é exigido, para a regra fazer sentido no trabalho. */
@@ -18,7 +22,7 @@ export const CHAINS = [
   [['a versão está em produção', 'a versão não está em produção'], ['os testes passaram', 'os testes não passaram'], ['o código foi revisado', 'o código não foi revisado']],
   [['a nota foi paga', 'a nota não foi paga'], ['o gestor aprovou', 'o gestor não aprovou'], ['a mercadoria chegou', 'a mercadoria não chegou']],
   [['o acesso foi liberado', 'o acesso não foi liberado'], ['a senha conferiu', 'a senha não conferiu'], ['o usuário está ativo', 'o usuário não está ativo']],
-  [['o agente apagou o registro', 'o agente não apagou o registro'], ['uma pessoa confirmou', 'uma pessoa não confirmou'], ['a ação foi registrada', 'a ação não foi registrada']],
+  [['o agente apagou o registro', 'o agente não apagou o registro'], ['o responsável confirmou', 'o responsável não confirmou'], ['a ação foi registrada', 'a ação não foi registrada']],
   [['o alerta disparou', 'o alerta não disparou'], ['o limite foi passado', 'o limite não foi passado'], ['a medição chegou', 'a medição não chegou']],
   [['o contrato foi assinado', 'o contrato não foi assinado'], ['o jurídico revisou', 'o jurídico não revisou'], ['a proposta foi aceita', 'a proposta não foi aceita']],
   [['o relatório foi enviado', 'o relatório não foi enviado'], ['o fechamento terminou', 'o fechamento não terminou'], ['os lançamentos foram conferidos', 'os lançamentos não foram conferidos']],
@@ -76,20 +80,23 @@ const ruleText = (s, node) => `Regra: ${s.thing} ${s.does} se ${say(node, s.fact
 
 const tf = (v) => (v ? 'verdadeiro' : 'falso');
 
-/** O caminho: de dentro para fora, dizendo o que decide em cada nível. */
+/** O caminho: de dentro para fora, dizendo o que decide em cada nível. Parte que ainda não se sabe fica de fora. */
 function explain(node, values, facts, end) {
   const lines = [];
   const visit = (n) => {
-    if (n.op === 'fact') return;
+    const v = evaluate(n, values);
+    if (n.op === 'fact' || v === null) return;
     if (n.op === 'not') {
-      lines.push(`“${say(n, facts)}” é ${tf(evaluate(n, values))}`);
+      lines.push(`“${say(n, facts)}” é ${tf(v)}`);
       return;
     }
     visit(n.a);
     visit(n.b);
-    const v = evaluate(n, values);
-    const why = n.op === 'and' ? (v ? 'no E os dois lados valem' : 'no E basta um lado falso') : v ? 'no OU basta um lado verdadeiro' : 'no OU nenhum lado vale';
-    lines.push(n === node ? `${why}: ${end(v)}` : `“${say(n, facts)}” é ${tf(v)}, porque ${why}`);
+    // Um lado só já decide: dizer qual é o que ensina a ler a regra seguinte.
+    const side = [n.a, n.b].find((x) => x.op === 'fact' && evaluate(x, values) === v);
+    const which = side ? `, e “${say(side, facts)}” é ${tf(v)}` : '';
+    const why = n.op === 'and' ? (v ? 'no E os dois lados precisam valer, e valem' : `no E basta um lado falso${which}`) : v ? `no OU basta um lado verdadeiro${which}` : 'no OU algum lado precisa valer, e nenhum vale';
+    lines.push(n === node ? `${why}: ${end(v)}` : `“${say(n, facts)}” é ${tf(v)}: ${why}`);
   };
   visit(node);
   return `${cap(lines.join('. Depois, '))}.`;
@@ -101,18 +108,22 @@ const YES = ['Sim', 'Não'];
 /** Escolhe a situação e quantos fatos dela entram, em ordem sorteada. */
 function setup(rand, n) {
   const s = pick(rand, SCENARIOS);
-  return { ...s, used: shuffle(rand, [0, 1, 2, 3]).slice(0, n) };
+  return { ...s, facts: [...s.facts, ...s.against], used: shuffle(rand, [0, 1, 2, 3]).slice(0, n) };
+}
+
+/** Troca um dos fatos por um impedimento, que entra na regra negado. */
+function block(rand, s, chance) {
+  if (rand() < chance) s.used[Math.floor(rand() * s.used.length)] = 4 + Math.floor(rand() * 2);
+  return s.used.map((i) => (i > 3 ? not(fact(i)) : fact(i)));
 }
 
 const verdict = (s) => (v) => `${s.thing} ${v ? '' : 'não '}${s.does}`;
 
 function direct(rand, s, rule) {
-  const values = [0, 1, 2, 3].map(() => coin(rand));
+  const values = s.facts.map(() => coin(rand));
   const v = evaluate(rule, values);
   return { prompt: `${ruleText(s, rule)}\nAgora: ${know(values, s.facts, s.used)}.\n${s.ask}`, options: YES, answer: v ? 0 : 1, how: explain(rule, values, s.facts, verdict(s)) };
 }
-
-const maybeNot = (rand, node, chance) => (rand() < chance ? not(node) : node);
 
 /** Falta uma informação: dá para decidir assim mesmo? É o que um sistema faz quando para no meio de uma condição. */
 function partial(rand) {
@@ -120,7 +131,7 @@ function partial(rand) {
   const [a, b, c] = s.used.map(fact);
   const op = coin(rand) ? 'and' : 'or';
   const rule = coin(rand) ? bin(flip(op), bin(op, a, b), c) : bin(op, a, bin(flip(op), b, c));
-  const values = [null, null, null, null];
+  const values = s.facts.map(() => null);
   const hidden = pick(rand, s.used);
   for (const i of s.used) if (i !== hidden) values[i] = coin(rand);
   const v = evaluate(rule, values);
@@ -128,20 +139,20 @@ function partial(rand) {
   const how =
     v === null
       ? `Se “${shown}” for verdadeiro, ${verdict(s)(evaluate(rule, values.map((x, i) => (i === hidden ? true : x))))}; se for falso, ${verdict(s)(evaluate(rule, values.map((x, i) => (i === hidden ? false : x))))}. É essa informação que decide.`
-      : `Tanto faz se “${shown}” é verdadeiro ou falso: nos dois casos ${verdict(s)(v)}. O que já se sabe basta.`;
+      : `Tanto faz se “${shown}” é verdadeiro ou falso. ${explain(rule, values, s.facts, verdict(s))}`;
   return { prompt: `${ruleText(s, rule)}\nJá se sabe: ${know(values, s.facts, s.used)}.\nAinda não se sabe se ${shown}. Dá para decidir?`, options: [`Sim: ${verdict(s)(true)}`, `Sim: ${verdict(s)(false)}`, 'Ainda não'], answer: v === null ? 2 : v ? 0 : 1, how };
 }
 
 /** Negar uma regra composta: o E vira OU, o OU vira E, e cada parte é negada. */
 function negation(rand) {
   const s = setup(rand, 2);
-  const [a, b] = s.used.map((i) => maybeNot(rand, fact(i), 0.35));
+  const [a, b] = block(rand, s, 0.5);
   const op = coin(rand) ? 'and' : 'or';
   const neg = (n) => (n.op === 'not' ? n.a : not(n));
   const right = bin(flip(op), neg(a), neg(b));
   const wrong = [bin(op, neg(a), neg(b)), bin(flip(op), a, b)];
   const options = shuffle(rand, [right, ...wrong]);
-  return { prompt: `${ruleText(s, bin(op, a, b))}\nQuando ${s.thing} NÃO ${s.does}?`, options: options.map((n) => cap(say(n, s.facts))), answer: options.indexOf(right), how: `Negar troca o ${WORD[op]} por ${WORD[flip(op)]} e nega cada parte. ${op === 'and' ? 'Basta uma das duas falhar para a regra cair.' : 'A regra só cai quando as duas falham.'}` };
+  return { prompt: `${ruleText(s, bin(op, a, b))}\nQual frase diz o mesmo que “${s.thing} NÃO ${s.does}”?`, options: options.map((n) => cap(say(n, s.facts))), answer: options.indexOf(right), how: `Negar troca o ${WORD[op]} por ${WORD[flip(op)]} e nega cada parte. ${op === 'and' ? 'Basta uma das duas falhar, não precisam ser as duas.' : 'A regra só cai quando as duas falham.'}` };
 }
 
 const THREE = ['Sim', 'Não', 'Não dá para saber'];
@@ -168,9 +179,9 @@ function conditional(rand) {
   const base = `Regra: ${link(p, q)}.\nAgora: `;
   return [
     { prompt: `${base}${say2(p, true)}.\n${ask(q)}`, options: THREE, answer: sure(true), how: `É a regra lida para a frente: ${say2(q, true)}.${same}` },
-    { prompt: `${base}${say2(q, false)}.\n${ask(p)}`, options: THREE, answer: sure(false), how: `Se ${say2(p, true)}, a segunda parte também valeria. Como ela não vale, ${say2(p, false)}.${same}` },
-    { prompt: `${base}${say2(q, true)}.\n${ask(p)}`, options: THREE, answer: 2, how: `A regra não anda para trás: isso pode ter acontecido por outro motivo. É o erro mais comum.${same}` },
-    { prompt: `${base}${say2(p, false)}.\n${ask(q)}`, options: THREE, answer: 2, how: `A regra só fala do que acontece quando a primeira parte vale. Sem ela, a segunda pode valer ou não.${same}` },
+    { prompt: `${base}${say2(q, false)}.\n${ask(p)}`, options: THREE, answer: sure(false), how: `Pela regra, sempre que ${say2(p, true)}, ${say2(q, true)}. Como ${say2(q, false)}, ${say2(p, false)}.${same}` },
+    { prompt: `${base}${say2(q, true)}.\n${ask(p)}`, options: THREE, answer: 2, how: `A regra não anda para trás. Esta situação também a respeita: ${say2(q, true)}; ${say2(p, false)}. Ler ao contrário é o erro mais comum.${same}` },
+    { prompt: `${base}${say2(p, false)}.\n${ask(q)}`, options: THREE, answer: 2, how: `A regra só fala dos casos em que ${say2(p, true)}. Fora deles, a outra parte pode valer ou não.${same}` },
   ][Math.floor(rand() * 4)];
 }
 
@@ -181,12 +192,11 @@ const LEVELS = {
   },
   2: (r) => {
     const s = setup(r, 2);
-    const [a, b] = s.used.map(fact);
-    return direct(r, s, bin(coin(r) ? 'and' : 'or', ...(coin(r) ? [a, not(b)] : [not(a), b])));
+    return direct(r, s, bin(coin(r) ? 'and' : 'or', ...block(r, s, 1)));
   },
   3: (r) => {
     const s = setup(r, 3);
-    const [a, b, c] = s.used.map((i) => maybeNot(r, fact(i), 0.2));
+    const [a, b, c] = block(r, s, 0.5);
     const op = coin(r) ? 'and' : 'or';
     return direct(r, s, coin(r) ? bin(flip(op), bin(op, a, b), c) : bin(op, a, bin(flip(op), b, c)));
   },
