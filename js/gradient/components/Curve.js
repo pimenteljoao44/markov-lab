@@ -56,7 +56,7 @@ export class Curve {
     this.svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
     const ticks = Array.from({ length: this.hi - this.lo + 1 }, (_, k) => this.lo + k);
     const marks = [0, 10, 20, 30, 40, 50, 60].filter((v) => v <= top);
-    $('axes').innerHTML = `${marks.map((v) => `<path class="gr-grid" d="M${PAD.left} ${Y(v)}H${width - PAD.right}"/><text class="gr-tick" x="${PAD.left - 6}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`).join('')}${ticks.map((v) => `<text class="gr-tick" x="${X(v)}" y="${PAD.top + h + 16}" text-anchor="middle">${sign(v)}</text>`).join('')}<text class="gr-ax" x="${width - PAD.right}" y="${height - 4}" text-anchor="end">a (minutos por item)</text><text class="gr-ax" x="${PAD.left + 6}" y="${PAD.top + 12}">erro</text>`;
+    $('axes').innerHTML = `${marks.map((v) => `<path class="gr-grid" d="M${PAD.left} ${Y(v)}H${width - PAD.right}"/><text class="gr-tick" x="${PAD.left - 6}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`).join('')}${ticks.map((v) => `<text class="gr-tick" x="${X(v)}" y="${PAD.top + h + 16}" text-anchor="middle">${sign(v)}</text>`).join('')}<text class="gr-ax" x="${width - PAD.right}" y="${height - 4}" text-anchor="end">a (minutos por item)</text><text class="gr-ax" x="${PAD.left + 20}" y="${PAD.top + 10}">erro</text>`;
     const curve = Array.from({ length: 81 }, (_, k) => this.lo + ((this.hi - this.lo) * k) / 80);
     $('curve').setAttribute('d', `M${curve.map((a) => `${X(a).toFixed(1)} ${Y(f(a)).toFixed(1)}`).join('L')}`);
 
