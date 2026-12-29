@@ -3,6 +3,9 @@ import { mulberry32, randomSeed } from '../math/rng.js';
 import { Drill } from './components/Drill.js';
 import { Paper } from './components/Paper.js';
 import { GOALS, loadCalc, updateCalc } from './state.js';
+import { SKILLS, noteSkill, dueSkills, skillOf } from './skills.js';
+import { guessStory } from './guess.js';
+import { daysBetween, whenText } from '../platform/review.js';
 import { initSiteNav } from '../platform/SiteNav.js';
 import { initShortcuts } from '../platform/Shortcuts.js';
 import { nextToday } from '../platform/session.js';
@@ -23,6 +26,62 @@ function renderGoals() {
   const { completed } = loadCalc();
   $('goals').innerHTML = `<h2>Do papel até a cabeça</h2><ul>${GOALS.map((g) => `<li class="${completed.includes(g.id) ? 'done' : ''}"><span aria-hidden="true">${completed.includes(g.id) ? '✓' : ''}</span>${escapeHtml(g.title)}${completed.includes(g.id) ? '<span class="sr"> (feito)</span>' : ''}</li>`).join('')}</ul>`;
 }
+
+// ── o que o treino lembra: habilidades que escaparam e a distância dos palpites
+const whenBack = (id) => {
+  const state = loadCalc().skills[id];
+  return state ? whenText(daysBetween(currentDay(), state.due)) : '';
+};
+/** Guarda uma resposta. Devolve true quando a habilidade mudou de prazo. */
+function note(id, result) {
+  let changed = false;
+  save((calc) => {
+    const skills = noteSkill(calc.skills, id, result, currentDay());
+    changed = skills !== calc.skills;
+    calc.skills = skills;
+  });
+  if (changed) renderMemory();
+  return changed;
+}
+function renderMemory() {
+  const { skills, guesses } = loadCalc();
+  const rows = SKILLS.filter((s) => skills[s.id])
+    .sort((a, b) => skills[a.id].due.localeCompare(skills[b.id].due))
+    .map((s) => {
+      const { lapses } = skills[s.id];
+      return `<li><span class="mm-name">${escapeHtml(s.title)}<small>escapou ${lapses} ${lapses === 1 ? 'vez' : 'vezes'} · volta ${whenBack(s.id)}</small></span><button type="button" class="btn" data-train="${s.id}" aria-label="Treinar agora: ${escapeHtml(s.title)}">Treinar agora</button><button type="button" class="btn btn-quiet" data-forget="${s.id}" aria-label="Tirar da lista: ${escapeHtml(s.title)}">Tirar</button></li>`;
+    });
+  const tall = (off) => Math.max(3, Math.round(Math.min(1, off) * 40));
+  const bars = guesses.slice(-30).map((off, i) => `<rect x="${i * 9}" y="${42 - tall(off)}" width="7" height="${tall(off)}" rx="1.5"/>`).join('');
+  $('memory').innerHTML = `<h2>O que o treino lembra</h2>
+    ${rows.length ? `<ul class="mm-list">${rows.join('')}</ul>` : '<p>Nada escapou ainda. Quando uma conta ou uma regra escapar, ela aparece aqui e volta no treino, em dias cada vez mais espaçados.</p>'}
+    ${guesses.length ? `<h3>Seus palpites</h3><p>${escapeHtml(guessStory(guesses))}</p>${guesses.length >= 5 ? `<svg class="mm-bars" width="270" height="44" viewBox="0 0 270 44" aria-hidden="true">${bars}</svg><p class="fg-note">Cada barra é um palpite; quanto mais baixa, mais perto do resultado.</p>` : ''}` : ''}`;
+}
+$('memory').addEventListener('click', (e) => {
+  const train = e.target.closest('[data-train]');
+  if (train) {
+    show('treino');
+    drill.train(train.dataset.train);
+    return $('drill').scrollIntoView({ block: 'nearest' });
+  }
+  const forget = e.target.closest('[data-forget]');
+  if (!forget) return;
+  const id = forget.dataset.forget;
+  const before = loadCalc().skills[id];
+  save((calc) => delete calc.skills[id]);
+  renderMemory();
+  toast(`“${skillOf(id).title}” saiu da lista`, {
+    action: {
+      label: 'Desfazer',
+      run: () => {
+        save((calc) => (calc.skills[id] ??= before));
+        renderMemory();
+      },
+    },
+  });
+  ($('memory').querySelector('[data-train]') || document.querySelector('[data-tab].active')).focus({ preventScroll: true });
+});
+
 function reach(id) {
   save((calc) => {
     if (!calc.completed.includes(id)) calc.completed.push(id);
@@ -44,11 +103,28 @@ function show(tab) {
 }
 
 const next = () => nextToday(['warm']);
-const paper = new Paper($('paper'), { rand, next, onGoal: reach });
+const paper = new Paper($('paper'), {
+  rand,
+  next,
+  onGoal: reach,
+  onSlip: (id) => (note(id, { ok: false }) ? `Guardei para o treino: volta ${whenBack(id)}.` : ''),
+  guess: {
+    on: () => loadCalc().guess,
+    set: (on) => save((calc) => (calc.guess = on)),
+    add(off) {
+      if (off === null) return;
+      save((calc) => calc.guesses.push(Math.round(off * 1000) / 1000));
+      renderMemory();
+    },
+  },
+});
 const drill = new Drill($('drill'), {
   rand,
   next,
   load: loadCalc,
+  due: () => dueSkills(loadCalc().skills, currentDay()),
+  onAnswer: note,
+  whenBack,
   onDone(results, levels) {
     const day = currentDay();
     save((calc) => {
@@ -73,6 +149,7 @@ $('back').addEventListener('click', () => {
 
 initSiteNav();
 renderGoals();
+renderMemory();
 show(location.hash === '#papel' ? 'papel' : 'treino');
 window.addEventListener('hashchange', () => show(location.hash === '#papel' ? 'papel' : 'treino'));
 initShortcuts(

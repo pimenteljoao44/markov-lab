@@ -36,6 +36,7 @@ import { LLM_CHALLENGES } from '../js/llm/challenges.js';
 import { TERMS } from '../js/platform/cards.js';
 import { WORK_KEY } from '../js/platform/work.js';
 import { CALC_KEY, GOALS } from '../js/calc/state.js';
+import { skillOf } from '../js/calc/skills.js';
 import { solveLogic, solveTrace, solveSum } from './hooks/solve.js';
 import { RUBRICS } from '../js/platform/rubrics.js';
 import { EOS } from '../js/llm/ngram.js';
@@ -1658,7 +1659,7 @@ const TESTS = [
       same(doc().activeElement, $('[data-next]'), 'Enter já segue');
       $('[data-next]').click();
     }
-    same(text('#drill h2'), '5 de 5');
+    same(text('#drill h2'), '5 de 5 de primeira');
     assert(/Conta: nível 2, subiu/.test(text('#drill')) && /Lógica e código: nível 2, subiu/.test(text('#drill')), text('#drill'));
     const calc = saved(CALC_KEY);
     same(JSON.stringify([calc.level, calc.days[todayKey()], calc.completed]), '[{"conta":2,"logica":2},{"right":5,"total":5},["treino"]]');
@@ -1678,6 +1679,10 @@ const TESTS = [
     $('#drill form').requestSubmit();
     assert(/Digite só o número/.test(text('.dr-note')), 'texto não conta como erro');
     $('#drill input').value = '999999';
+    $('#drill form').requestSubmit();
+    assert(/Ainda não/.test(text('.dr-note')) && $$('.dr-hints li').length === 1 && !$('.rv-a'), 'a primeira vez traz uma dica, não a resposta');
+    same(doc().activeElement, $('#drill input'), 'e o campo pronto para outra tentativa');
+    $('#drill input').value = '999998';
     $('#drill form').requestSubmit();
     assert(/^A resposta é/.test(text('#drill .rv-a-label')), text('#drill .rv-a-label'));
     $('[data-paper]').click();
@@ -1744,7 +1749,7 @@ const TESTS = [
   ['Hoje: a página inicial não baixa os geradores do treino nem bibliotecas', async () => {
     await boot('index.html');
     await ready();
-    const extra = win().performance.getEntriesByType('resource').map((r) => new URL(r.name).pathname).filter((p) => /\/js\/calc\/(?!state\.js)|\/vendor\/(?!fonts)/.test(p));
+    const extra = win().performance.getEntriesByType('resource').map((r) => new URL(r.name).pathname).filter((p) => /\/js\/calc\/(?!(state|skills)\.js)|\/vendor\/(?!fonts)/.test(p));
     same(extra.join(', '), '', 'só o que a página usa');
   }],
   ['conta: caminhos resolvem a mesma conta, dizem o que guardar e se comparam no fim', async () => {
@@ -2022,6 +2027,126 @@ const TESTS = [
       }
       for (const btn of $$('#paper .btn, #paper select')) assert(btn.getBoundingClientRect().height >= 40, `${text_(btn)}: ${btn.getBoundingClientRect().height}px`);
     }
+  }],
+  ['conta: o treino lembra do que escapou, traz de volta, e a pessoa manda na lista', async () => {
+    await boot('raciocinio.html');
+    await ready();
+    assert(/Nada escapou ainda/.test(text('#memory')), 'começa vazio, explicando para que serve');
+    // Acertar na segunda ensina, mas não apaga o que escapou.
+    let id = null;
+    for (let i = 0; i < 5 && !id; i++) {
+      const q = $('#dr-q').textContent;
+      if ($('#drill input')) {
+        $('#drill input').value = '999999';
+        $('#drill form').requestSubmit();
+        id = Object.keys(saved(CALC_KEY)?.skills || {})[0] || null;
+        $('#drill input').value = String(/código/.test(text('#drill .kind')) ? solveTrace(q) : solveSum(q));
+        $('#drill form').requestSubmit();
+        same(text('#drill .rv-a-label'), 'Certo, na segunda');
+        if (id) assert(/: volta amanhã\./.test(text('.dr-kept')), text('#drill'));
+      } else {
+        $('[data-option]').click();
+        id = Object.keys(saved(CALC_KEY)?.skills || {})[0] || null;
+      }
+      $('[data-next]').click();
+    }
+    assert(id, 'alguma habilidade foi guardada');
+    same(saved(CALC_KEY).skills[id].due, addDays(todayKey(), 1), 'volta amanhã');
+    assert(new RegExp('escapou 1 vez · volta amanhã').test(text('#memory')), text('#memory'));
+    // Treinar agora: cinco da mesma coisa, sem mexer no nível.
+    const { title } = skillOf(id);
+    $(`[data-train="${id}"]`).click();
+    same(text('#drill .rv-count'), 'Pergunta 1 de 5');
+    for (let i = 0; i < 5; i++) {
+      $('[data-skip]').click();
+      $('[data-next]').click();
+    }
+    assert(/0 de 5/.test(text('#drill h2')) && !/nível/.test(text('#drill .rv-lead')) && !$('#drill .rv-stats'), 'o fim não fala de nível');
+    same(JSON.stringify(saved(CALC_KEY).level), '{"conta":1,"logica":1}', 'e ele não caiu');
+    // Tirar da lista, e voltar atrás.
+    $(`[data-forget="${id}"]`).click();
+    assert(!saved(CALC_KEY).skills[id] && !text('#memory').includes(title), 'saiu');
+    $('.toast-action').click();
+    assert(saved(CALC_KEY).skills[id] && text('#memory').includes(title), 'voltou');
+  }],
+  ['conta: o que venceu entra no treino de hoje, com etiqueta, e acertar espaça', async () => {
+    const today = todayKey();
+    const state = { box: 0, due: today, last: addDays(today, -1), reps: 1, lapses: 1 };
+    const storage = { [CALC_KEY]: { completed: ['treino'], level: { conta: 1, logica: 1 }, days: {}, skills: { emprestado: state, tabuada: { ...state, box: 1, due: addDays(today, -2) }, porcentagem: { ...state, due: addDays(today, 3) } } } };
+    await boot('index.html', { storage });
+    await ready();
+    assert(/com o que escapou antes/.test(text('[data-step="warm"]')), text('[data-step="warm"]'));
+    await boot('raciocinio.html', { storage });
+    await ready();
+    const back = [];
+    for (let i = 0; i < 5; i++) {
+      const q = $('#dr-q').textContent;
+      const kind = text('#drill .kind');
+      if ($('.kind.back')) back.push(text('.kind.back'));
+      if (/^Lógica/.test(kind)) $$('[data-option]')[solveLogic(q, $$('[data-option]').map((b) => b.textContent))].click();
+      else {
+        // Uma dica na segunda pergunta: acertar com ajuda espaça menos.
+        if (i === 1) $('[data-hint]').click();
+        $('#drill input').value = String(/código/.test(kind) ? solveTrace(q) : solveSum(q));
+        $('#drill form').requestSubmit();
+      }
+      same(text('#drill .rv-a-label'), 'Certo', q);
+      $('[data-next]').click();
+    }
+    same(back.join(), 'voltou: Tabuada,voltou: Subtrair pedindo emprestado', 'a mais atrasada primeiro');
+    const { skills, level } = saved(CALC_KEY);
+    same([skills.tabuada.due, skills.emprestado.due, skills.porcentagem.due].join(), [addDays(today, 2), addDays(today, 3), addDays(today, 3)].join(), 'com dica, meio prazo; sem dica, a caixa seguinte; a que não venceu fica como estava');
+    same(level.conta, 1, 'com dica, o nível de conta espera');
+    assert(/com ajuda das dicas/.test(text('#drill .rv-lead')), text('#drill .rv-lead'));
+  }],
+  ['conta: o erro reconhecido na folha vai para o treino, uma vez só', async () => {
+    await boot('raciocinio.html', { hash: '#papel' });
+    await ready();
+    $('#paper [name=a]').value = '816';
+    $('[data-setup]').requestSubmit();
+    $('[data-mode="sozinho"]').click();
+    const keys = (...list) => list.forEach((k) => pressKey(doc().activeElement, k));
+    keys('1', '2', 'Enter');
+    assert(/Guardei para o treino: volta amanhã\./.test(text('.pp-talk .dr-kept')), text('.pp-talk'));
+    keys('Enter');
+    same(saved(CALC_KEY).skills['zero-quociente'].lapses, 1, 'conferir de novo não é errar de novo');
+    assert(/Zero no meio do quociente/.test(text('#memory')), text('#memory'));
+  }],
+  ['conta: estimar antes é opcional, e o diário guarda só a distância', async () => {
+    await boot('raciocinio.html', { hash: '#papel' });
+    await ready();
+    assert(!$('[data-bet]'), 'desligado de início');
+    $('[name=guess]').click();
+    assert($('[data-bet]') && !$('#paper [data-next]'), 'ligado, pergunta antes de começar');
+    const bet = (v) => {
+      $('#pp-bet').value = v;
+      $('[data-bet]').requestSubmit();
+    };
+    bet('muito');
+    assert(/Digite só um número/.test(text('.dr-note')), text('#paper'));
+    bet('90');
+    assert($('#paper [data-next]'), 'segue para a conta');
+    while ($('#paper [data-next]')) $('#paper [data-next]').click();
+    assert(/Você disse 90 e deu 102\. Seu palpite ficou 12% abaixo\./.test(text('.pp-bet')), text('.pp-talk'));
+    same(JSON.stringify(saved(CALC_KEY).guesses), '[0.118]');
+    $('[data-mode="ver"]').click();
+    assert(!$('[data-bet]') && $('#paper [data-next]'), 'a mesma conta não pergunta de novo: já se sabe quanto dá');
+    while ($('#paper [data-next]')) $('#paper [data-next]').click();
+    same(saved(CALC_KEY).guesses.length, 1, 'nem conta duas vezes');
+    $('[data-op="add"]').click();
+    $('[data-nobet]').click();
+    while ($('#paper [data-next]')) $('#paper [data-next]').click();
+    assert(!$('.pp-bet') && saved(CALC_KEY).guesses.length === 1, 'pular não deixa marca');
+    await reload();
+    assert($('[name=guess]').checked && $('[data-bet]'), 'a escolha fica');
+    noOverflow();
+  }],
+  ['conta: no notebook a página não se desloca quando algo é rolado para a vista', async () => {
+    await boot('raciocinio.html', { width: 1366, height: 633, storage: { [CALC_KEY]: { completed: GOALS.map((g) => g.id), level: { conta: 1, logica: 1 }, days: {} } } });
+    await ready();
+    $('#goals').scrollIntoView({ block: 'center' });
+    same(Math.round($('.topbar').getBoundingClientRect().top), 0, 'o topo fica no lugar');
+    same(doc().scrollingElement.scrollHeight, doc().scrollingElement.clientHeight, 'nada vaza para fora da área que rola');
   }],
   ['conta: o que não dá para fazer é explicado, sem apagar a folha nem virar HTML', async () => {
     await boot('raciocinio.html', { hash: '#papel' });

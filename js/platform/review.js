@@ -163,27 +163,42 @@ export function nextDueDay(deck, review, today) {
   return best;
 }
 
+/**
+ * Quantas vezes cada nota foi dada em cada caixa ('n' é a primeira resposta): { caixa: [errei, difícil, lembrei, fácil] }.
+ * É o que permite, mais tarde, estimar a chance de lembrar em cada caixa. Só contagens: nenhum cartão, nenhuma data.
+ */
+function countMove(moves, box, grade, step) {
+  const row = [...(moves?.[box] || [0, 0, 0, 0])];
+  const k = GRADES.indexOf(grade);
+  row[k] = Math.max(0, row[k] + step);
+  const { [box]: _, ...others } = moves || {};
+  return row.some(Boolean) ? { ...others, [box]: row } : others;
+}
+const boxOf = (state) => (state?.last ? state.box : 'n');
+
 /** Registra a resposta a um cartão e devolve o novo conjunto, sem alterar o anterior. */
 export function answer(review, card, grade, today) {
   const prev = review.cards[card.id];
   const state = schedule(prev || freshState(today), grade, today);
   const intro = prev ? review.intro : { day: today, n: (review.intro.day === today ? review.intro.n : 0) + 1 };
-  return { cards: { ...review.cards, [card.id]: state }, intro };
+  return { cards: { ...review.cards, [card.id]: state }, intro, moves: countMove(review.moves, boxOf(prev), grade, 1) };
 }
 
 /**
  * Desfaz uma resposta: o cartão volta ao estado `before`, ou some do cronograma se era novo, e a cota de novos é devolvida.
  * Mexe só nesse cartão, porque os outros podem ter sido respondidos em outra aba nesse meio-tempo.
+ * `grade` é a nota desfeita, para sair também da contagem.
  */
-export function undoAnswer(review, id, before, today) {
+export function undoAnswer(review, id, before, today, grade) {
   const cards = { ...review.cards };
+  const moves = grade ? countMove(review.moves, boxOf(before), grade, -1) : review.moves;
   if (before) {
     cards[id] = before;
-    return { ...review, cards };
+    return { ...review, cards, moves };
   }
   delete cards[id];
   const intro = review.intro.day === today ? { day: today, n: Math.max(0, review.intro.n - 1) } : review.intro;
-  return { cards, intro };
+  return { cards, intro, moves };
 }
 
 /** Quantos cartões tiveram a última resposta neste dia. */
@@ -235,14 +250,15 @@ function readJson(storage, key) {
 
 const int = (v, min, max) => (Number.isInteger(v) && v >= min && v <= max ? v : null);
 
-function sanitizeState(raw) {
+/** Estado de um cartão ou de uma habilidade do treino, ou null se o que veio não faz sentido. */
+export function sanitizeState(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const box = int(raw.box, 0, MAX_BOX);
   if (box === null || !isDay(raw.due)) return null;
   return { box, due: raw.due, last: isDay(raw.last) ? raw.last : null, reps: int(raw.reps, 0, 100000) ?? 0, lapses: int(raw.lapses, 0, 100000) ?? 0 };
 }
 
-/** { cards: { id: estado }, intro: { day, n } } */
+/** { cards: { id: estado }, intro: { day, n }, moves: { caixa: contagens } } */
 export function loadReview(storage = localStorage) {
   const saved = readJson(storage, REVIEW_KEY);
   const cards = {};
@@ -253,7 +269,12 @@ export function loadReview(storage = localStorage) {
     }
   }
   const intro = isDay(saved.intro?.day) && int(saved.intro?.n, 0, 1000) !== null ? { day: saved.intro.day, n: saved.intro.n } : { day: null, n: 0 };
-  return { cards, intro };
+  const moves = {};
+  for (const box of ['n', ...INTERVALS.keys()]) {
+    const row = saved.moves?.[box];
+    if (Array.isArray(row) && row.length === GRADES.length && row.every((v) => int(v, 0, 1e6) !== null)) moves[box] = [...row];
+  }
+  return { cards, intro, moves };
 }
 
 export function saveReview(review, storage = localStorage) {

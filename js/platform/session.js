@@ -7,6 +7,7 @@ import { loadTrail, itemProgress, nextStep, syncReview } from './progress.js';
 import { dueCards, reviewedOn } from './review.js';
 import { currentDay } from './studyDay.js';
 import { loadCalc } from '../calc/state.js';
+import { dueSkills } from '../calc/skills.js';
 
 /** Um cartão leva cerca de meio minuto entre ler, lembrar e conferir. */
 const SECONDS_PER_CARD = 30;
@@ -47,12 +48,12 @@ const MAX_OPEN = 3;
  * A sessão de hoje, na ordem em que faz sentido: aquecer a cabeça com algo curto, revisar o que está vencendo,
  * dar o próximo passo e explicar o que viu. Cada passo diz se já foi feito, se é o de agora ou se vem depois.
  *
- * warm: { right, total } do treino de hoje, ou null; cards: quantos cartões pedem resposta; reviewed: quantos já foram.
+ * warm: { right, total } do treino de hoje, ou null; back: quantas habilidades que escaparam voltam hoje; cards: quantos cartões pedem resposta; reviewed: quantos já foram.
  */
-export function sessionPlan({ warm = null, cards, reviewed, trail, storage = localStorage }) {
+export function sessionPlan({ warm = null, back = 0, cards, reviewed, trail, storage = localStorage }) {
   const steps = [];
   if (warm) steps.push({ id: 'warm', done: true, title: 'Cabeça aquecida', detail: `${warm.right} de ${warm.total} no treino de hoje.` });
-  else steps.push({ id: 'warm', title: 'Aquecer a cabeça', detail: 'Cinco perguntas de conta e lógica. Uns 2 minutos, sem cronômetro.', href: 'raciocinio.html' });
+  else steps.push({ id: 'warm', title: 'Aquecer a cabeça', detail: `Cinco perguntas de conta e lógica${back ? `, com o que escapou antes` : ''}. Uns 2 minutos, sem cronômetro.`, href: 'raciocinio.html' });
   if (cards) steps.push({ id: 'review', title: `Revisar ${cards} ${cards === 1 ? 'cartão' : 'cartões'}`, detail: `Cerca de ${minutes(cards)}, para lembrar do que já viu.`, href: 'revisar.html' });
   else if (reviewed) steps.push({ id: 'review', done: true, title: `${reviewed} ${reviewed === 1 ? 'cartão revisado' : 'cartões revisados'}`, detail: 'A revisão de hoje está feita.' });
 
@@ -71,7 +72,8 @@ export function todaySteps(storage = localStorage, trail = loadTrail(storage)) {
   const today = currentDay();
   const { deck, review } = syncReview(trail, today, storage);
   const { due, fresh } = dueCards(deck, review, today);
-  return sessionPlan({ warm: loadCalc(storage).days[today] || null, cards: due.length + fresh.length, reviewed: reviewedOn(review, today), trail, storage });
+  const calc = loadCalc(storage);
+  return sessionPlan({ warm: calc.days[today] || null, back: dueSkills(calc.skills, today).length, cards: due.length + fresh.length, reviewed: reviewedOn(review, today), trail, storage });
 }
 
 /** O próximo passo da sessão, para quem terminou o de agora: { href, label }. `skip` tira os passos que não interessam ali. */

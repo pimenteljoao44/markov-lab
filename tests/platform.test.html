@@ -32,11 +32,13 @@ import { TEMPLATES, docProgress, docMarkdown } from '../js/platform/templates.js
 import { CALC_KEY, GOALS, loadCalc, updateCalc } from '../js/calc/state.js';
 import { build, visibleCells, parseNumber } from '../js/calc/paper.js';
 import { figureOf, shown, layout, pieceState, label } from '../js/calc/figure.js';
-import { SET, question, buildSet, nextLevels, readAnswer, isRight } from '../js/calc/drill.js';
+import { SET, question, skillQuestion, focusSet, buildSet, nextLevels, readAnswer, isRight } from '../js/calc/drill.js';
 import { SCENARIOS, CHAINS } from '../js/calc/logic.js';
 import { waysOf } from '../js/calc/strategies.js';
 import { diagnose, pageOf } from '../js/calc/diagnose.js';
-import { solveLogic, solveTrace, solveExpr } from './hooks/solve.js';
+import { SKILLS, noteSkill, dueSkills, skillOf } from '../js/calc/skills.js';
+import { describeGuess, offBy, typical, guessStory } from '../js/calc/guess.js';
+import { solveSum, solveLogic, solveTrace, solveExpr } from './hooks/solve.js';
 import { WORK_KEY, loadWork, updateWork, isChecked } from '../js/platform/work.js';
 import { tokenize, train, nextCounts, windowOf, contextsSeen, copiedFraction, BOS, EOS, MAX_ORDER } from '../js/llm/ngram.js';
 import { distribution, entropy, effectiveChoices, sample, step, generate } from '../js/llm/sampling.js';
@@ -1038,7 +1040,7 @@ t('revisão/desfazer: volta só o cartão, devolve a cota do novo e não mexe no
   let review = R.answer(emptyReview(), a, 'good', today);
   const beforeB = review;
   review = R.answer(review, b, 'again', today);
-  same(JSON.stringify(R.undoAnswer(review, 'b', undefined, today)), JSON.stringify(beforeB), 'cartão novo: some e a cota volta');
+  same(JSON.stringify(R.undoAnswer(review, 'b', undefined, today, 'again')), JSON.stringify(beforeB), 'cartão novo: some e a cota volta');
   const old = { box: 4, due: today, last: '2026-04-05', reps: 5, lapses: 1 };
   const graded = R.answer({ cards: { ...review.cards, c: old }, intro: review.intro }, { id: 'c' }, 'again', today);
   const back = R.undoAnswer(graded, 'c', old, today);
@@ -1852,6 +1854,145 @@ t('treino: não vira decoreba: pelo menos 500 perguntas diferentes por nível', 
     }
   }
 });
+t('dicas: vão da mais leve à mais forte, são contas certas e nenhuma diz a resposta', () => {
+  const nums = (s) => (s.match(/\d[\d.]*/g) || []).map((x) => x.replace(/\D/g, ''));
+  const count = {};
+  for (let i = 0; i < 12000; i++) {
+    const q = i % 3 ? question(SET[i % 5], 1 + (Math.floor(i / 5) % 5), calcRand) : skillQuestion(SKILLS[(i / 3) % SKILLS.length].id, 1 + (Math.floor(i / 60) % 5), calcRand);
+    count[q.hints.length] = (count[q.hints.length] || 0) + 1;
+    assert(q.hints.length >= 1 && q.hints.length <= 3, `${q.prompt}: ${q.hints.length} dicas`);
+    assert(new Set(q.hints).size === q.hints.length, `dica repetida: ${q.hints}`);
+    for (const h of q.hints) {
+      assert(/^[A-ZÀ-Ú0-9“]/.test(h) && /[.?]$/.test(h) && !/undefined|NaN|null|\. \./.test(h), `${q.prompt} → ${h}`);
+      if (q.options) assert(!h.includes(q.options[q.answer]) || q.options[q.answer].length < 4, `${q.prompt} → ${h}`);
+      else assert(!nums(h).includes(String(q.answer)) || nums(q.prompt).includes(String(q.answer)), `${q.prompt} = ${q.answer}, e a dica diz: ${h}`);
+      for (const [, l, r] of h.replace(/(\d)\.(\d{3})/g, '$1$2').matchAll(/(\d+ [+−×÷] \d+) = (\d+)/g)) same(solveExpr(l), Number(r), `${q.prompt} → ${h}`);
+      for (const [, p, n, r] of h.replace(/(\d)\.(\d{3})/g, '$1$2').matchAll(/(\d+)% de (\d+) é (\d+)/g)) same((p * n) / 100, Number(r), h);
+    }
+  }
+  assert(count[3] > 9000, `quase toda pergunta tem as três: ${JSON.stringify(count)}`);
+});
+t('habilidades: cada uma tem perguntas em que ela aparece de verdade, em todos os níveis', () => {
+  for (const { id, kind } of SKILLS) {
+    const seen = new Set();
+    for (let i = 0; i < 400; i++) {
+      const q = skillQuestion(id, 1 + (i % 5), calcRand);
+      const name = `${id}: ${q.prompt}`;
+      seen.add(q.prompt);
+      same([q.kind, q.skill, q.back].join(), [kind, id, true].join(), name);
+      assert(q.level >= 1 && q.level <= 5, name);
+      if (kind === 'logica') same(q.answer, solveLogic(q.prompt, q.options), name);
+      if (kind === 'codigo') same(q.answer, solveTrace(q.prompt), name);
+      if (/^[\d.]+ [+−×÷] [\d.]+$/.test(q.prompt)) same(q.answer, solveSum(q.prompt), name);
+      const [a, b] = q.prompt.replace(/\./g, '').split(' ').filter((x) => /^\d+$/.test(x)).map(Number);
+      if (id === 'vai-um') assert((a % 10) + (b % 10) > 9, `${name}: não tem vai um`);
+      if (id === 'emprestado') assert(a % 10 < b % 10 && a > b, `${name}: não precisa emprestar`);
+      if (id === 'zero-quociente') assert(/[1-9]0[1-9]/.test(String(a / b)), `${name}: sem zero no meio`);
+      if (id === 'tabuada') assert(a < 10 && b < 10, name);
+    }
+    assert(seen.size >= 30, `${id}: só ${seen.size} perguntas`);
+    same(focusSet(id, { conta: 1, logica: 1 }, calcRand).map((q) => q.skill).join(), Array(5).fill(id).join(), 'treino de uma coisa só');
+  }
+  // Pergunta comum só leva o nome da habilidade quando ela está ali.
+  for (let i = 0; i < 4000; i++) {
+    const q = question('conta', 1 + (i % 3), calcRand);
+    const m = q.prompt.replace(/\./g, '').match(/^(\d+) ([+−]) (\d+)$/);
+    if (!m) continue;
+    const [x, y] = [m[1], m[3]].map((s) => s.padStart(3, '0').split('').map(Number));
+    const needs = m[2] === '+' ? x[2] + y[2] > 9 || x[1] + y[1] > 9 : x[2] < y[2] || x[1] < y[1];
+    same(Boolean(q.skill), needs, `${q.prompt}: ${q.skill}`);
+  }
+});
+t('habilidades: errar traz de volta amanhã; lembrar na hora certa espaça; acertar fora de hora não conta', () => {
+  const day = '2026-03-10';
+  let s = noteSkill({}, 'emprestado', { ok: true }, day);
+  same(JSON.stringify(s), '{}', 'quem acerta de primeira não ganha lista');
+  s = noteSkill({}, 'emprestado', { ok: false }, day);
+  same(s.emprestado.due, '2026-03-11');
+  const same_ = noteSkill(s, 'emprestado', { ok: true }, day);
+  assert(same_ === s, 'acertar de novo no mesmo dia não é lembrar');
+  let today = day;
+  const gaps = [];
+  for (let i = 0; i < 4; i++) {
+    const { due } = s.emprestado;
+    s = noteSkill(s, 'emprestado', { ok: true }, due);
+    gaps.push(R.daysBetween(due, s.emprestado.due));
+    today = due;
+  }
+  same(gaps.join(), '3,7,16,35', 'cada vez mais longe');
+  const due = s.emprestado.due;
+  same(R.daysBetween(due, noteSkill(s, 'emprestado', { ok: true, hints: 1 }, due).emprestado.due), 18, 'com dica, metade do prazo');
+  same(noteSkill(s, 'emprestado', { ok: false }, today).emprestado.lapses, 2, 'errar conta mesmo fora de hora');
+  assert(noteSkill(s, 'inventada', { ok: false }, day) === s, 'habilidade que não existe é ignorada');
+  same(dueSkills({ vezes: { box: 0, due: '2026-03-09', last: null, reps: 1, lapses: 1 }, 'vai-um': { box: 0, due: day, last: null, reps: 1, lapses: 1 }, nao: { box: 0, due: day, last: null, reps: 3, lapses: 3 }, tempo: { box: 1, due: '2026-03-12', last: null, reps: 1, lapses: 1 } }, day).join(), 'vezes,nao,vai-um', 'a mais atrasada, depois a que mais escapa');
+  same(new Set(SKILLS.map((x) => x.id)).size, SKILLS.length);
+});
+t('habilidades: entram no treino do dia sem tomar conta dele', () => {
+  for (let i = 0; i < 300; i++) {
+    const due = ['vezes', 'emprestado', 'vai-um', 'negar', 'nao', 'enquanto', 'xyz'];
+    const set = buildSet({ conta: 1 + (i % 5), logica: 1 + (i % 5) }, calcRand, due);
+    same(set.map((q) => q.kind).join(), SET.join(), 'a mesma mistura de sempre');
+    same(set.map((q) => (q.back ? q.skill : '-')).join(), '-,vezes,emprestado,negar,enquanto', 'a primeira é nova; duas de conta, uma de lógica e uma de código');
+    same(new Set(set.map((q) => q.prompt)).size, 5);
+  }
+  assert(buildSet({ conta: 1, logica: 1 }, calcRand).every((q) => !q.back), 'sem nada pendente, nada volta');
+  const clean = Array.from({ length: 5 }, (_, i) => ({ kind: SET[i], ok: true, hints: 0 }));
+  same(JSON.stringify(nextLevels({ conta: 2, logica: 2 }, clean)), '{"conta":3,"logica":3}');
+  same(JSON.stringify(nextLevels({ conta: 2, logica: 2 }, clean.map((r, i) => ({ ...r, hints: i === 1 ? 1 : 0 })))), '{"conta":2,"logica":3}', 'com dica, o nível de conta espera');
+});
+t('habilidades: o erro da folha só vai para o treino quando a causa não deixa dúvida', () => {
+  const skill = (op, a, b, rows) => verdict(build(op, a, b), rows).skill;
+  for (const [op, a, b, rows, want] of [
+    ['add', '478', '356', [[3, '724']], 'vai-um'],
+    ['add', '78', '56', [[3, '1214']], 'vai-um'],
+    ['sub', '502', '37', [[3, '575']], 'emprestado'],
+    ['sub', '52', '37', [[3, '25']], 'emprestado'], // duas causas, a mesma habilidade
+    ['mul', '64', '28', [[3, '512'], [4, '128']], 'vezes'],
+    ['mul', '204', '3', [[3, '642']], 'tabuada'],
+    ['div', '816', '8', [[1, '12']], 'zero-quociente'],
+    ['add', '478', '356', [[3, '122']], null], // subtraiu: distração
+    ['add', '478', '356', [[3, '833']], null], // lugar certo, causa desconhecida
+    ['sub', '45', '310', [[3, '265']], null], // só o sinal
+  ]) {
+    const got = skill(op, a, b, rows);
+    same(got ?? null, want, `${a} ${op} ${b} = ${JSON.stringify(rows)}: ${verdict(build(op, a, b), rows).why}`);
+    assert(!got || skillOf(got), got);
+  }
+});
+t('palpites: a distância é dita como numa conversa, e o diário não comemora acaso', () => {
+  for (const [g, r, rx] of [[1500, 1792, /16% abaixo/], [1792, 1792, /Na mosca/], [2000, 1792, /12% acima/], [18000, 1792, /10 vezes o resultado/], [100, 1792, /18 vezes o seu palpite/], [1790, 1792, /menos de 1% abaixo/], [265, -265, /sinal ficou trocado/], [-250, -265, /6% abaixo/], [0, 50, /não é zero/]]) assert(rx.test(describeGuess(g, r)), `${g} para ${r}: ${describeGuess(g, r)}`);
+  same(offBy(5, 0), null);
+  same([typical([0.1, 9, 0.2]), typical([1, 3]), typical([])].join(), '0.2,2,', 'a do meio: um chute dez vezes errado não estraga a conta');
+  same(guessStory([]), '');
+  assert(/^1 palpite guardado/.test(guessStory([0.2])), guessStory([0.2]));
+  assert(/últimos 7 palpites.*20%/.test(guessStory(Array(7).fill(0.2))) && !/primeiros/.test(guessStory(Array(7).fill(0.2))));
+  const story = (a, b) => guessStory([...Array(10).fill(a), ...Array(10).fill(b)]);
+  assert(/está mais certeira/.test(story(0.6, 0.2)) && /está mais solta/.test(story(0.2, 0.6)) && /continua parecida/.test(story(0.22, 0.2)), 'diferença pequena não é progresso');
+});
+t('revisão: conta de que caixa saiu cada resposta, e desfazer desconta', () => {
+  const day = '2026-03-10';
+  let review = R.loadReview(memory({}));
+  same(JSON.stringify(review.moves), '{}');
+  const card = { id: 'a' };
+  const one = R.answer(review, card, 'good', day);
+  same(JSON.stringify(one.moves), '{"n":[0,0,1,0]}', 'a primeira resposta não sai de caixa nenhuma');
+  const two = R.answer(one, card, 'again', one.cards.a.due);
+  same(JSON.stringify(two.moves), '{"1":[1,0,0,0],"n":[0,0,1,0]}');
+  same(JSON.stringify(R.undoAnswer(two, 'a', one.cards.a, one.cards.a.due, 'again').moves), JSON.stringify(one.moves), 'desfazer');
+  same(JSON.stringify(R.undoAnswer(one, 'a', undefined, day, 'good').moves), '{}');
+  same(JSON.stringify(one.moves), '{"n":[0,0,1,0]}', 'sem alterar o anterior');
+  const storage = memory({});
+  R.saveReview(two, storage);
+  same(JSON.stringify(R.loadReview(storage).moves), JSON.stringify(two.moves), 'ida e volta');
+  same(JSON.stringify(R.loadReview(memory({ [R.REVIEW_KEY]: { cards: {}, moves: { n: [1, 2], 3: [1, 'x', 0, 0], 9: [1, 1, 1, 1], 2: [0, 1, 2, 3] } } })).moves), '{"2":[0,1,2,3]}', 'o que não faz sentido fica de fora');
+});
+t('treino: salvamento de antes das habilidades abre igual, e lixo não entra', () => {
+  const old = { completed: ['ver'], level: { conta: 3, logica: 2 }, days: { '2026-01-02': { right: 4, total: 5 } } };
+  const got = loadCalc(memory({ [CALC_KEY]: old }));
+  same(JSON.stringify([got.completed, got.level, got.days, got.skills, got.guess, got.guesses]), JSON.stringify([['ver'], old.level, old.days, {}, false, []]));
+  const junk = loadCalc(memory({ [CALC_KEY]: { skills: { 'vai-um': { box: 99, due: 'ontem' }, constructor: { box: 0, due: '2026-01-01' }, vezes: { box: 2, due: '2026-01-01', last: '2025-12-01', reps: 2, lapses: 1 } }, guess: 'sim', guesses: [0.1, -1, 'x', null, 0.5] } }));
+  same(JSON.stringify([Object.keys(junk.skills), junk.guess, junk.guesses]), '[["vezes"],false,[0.1,0.5]]');
+});
 t('treino: a posição da resposta certa não entrega a resposta', () => {
   const seen = {};
   for (let i = 0; i < 6000; i++) {
@@ -1878,7 +2019,7 @@ t('treino: cinco perguntas diferentes, e o nível sobe com tudo certo e desce co
   same([' 1.234 ', '−5', '12,00', 'R$ 40', '1,5', 'x', ''].map(readAnswer).join(), '1234,-5,12,40,,,');
 });
 t('treino: o que foi salvo é validado, e duas abas somam', () => {
-  for (const raw of ['{quebrado', 'null', '[]', { completed: 'x', level: { conta: 99 }, days: { ontem: { right: 1, total: 1 }, '2026-01-01': { right: 9, total: 2 } } }]) same(JSON.stringify(loadCalc(memory({ [CALC_KEY]: raw }))), '{"completed":[],"level":{"conta":1,"logica":1},"days":{}}', JSON.stringify(raw));
+  for (const raw of ['{quebrado', 'null', '[]', { completed: 'x', level: { conta: 99 }, days: { ontem: { right: 1, total: 1 }, '2026-01-01': { right: 9, total: 2 } } }]) same(JSON.stringify(loadCalc(memory({ [CALC_KEY]: raw }))), '{"completed":[],"level":{"conta":1,"logica":1},"days":{},"skills":{},"guess":false,"guesses":[]}', JSON.stringify(raw));
   const storage = memory({ [CALC_KEY]: { completed: ['ver'], level: { conta: 2, logica: 1 }, days: {} } });
   updateCalc((c) => c.completed.push('treino'), storage);
   same(loadCalc(storage).completed.join(), 'ver,treino');

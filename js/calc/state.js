@@ -1,5 +1,7 @@
-// O que o laboratório "Conta e lógica" guarda: níveis, dias de treino e as metas que contam na trilha.
-import { isDay } from '../platform/review.js';
+// O que o laboratório "Conta e lógica" guarda: níveis, dias de treino, as metas que contam na trilha,
+// as habilidades que escaparam e o diário de palpites.
+import { isDay, sanitizeState } from '../platform/review.js';
+import { SKILLS } from './skills.js';
 
 export const CALC_KEY = 'raciocinio:v1';
 /** Fica aqui, e não no treino, porque a página Hoje lê este arquivo e não precisa baixar os geradores. */
@@ -15,9 +17,13 @@ export const GOALS = [
   { id: 'treino', title: 'Treino: terminar as cinco perguntas de um dia' },
 ];
 const MAX_DAYS = 120;
+const MAX_GUESSES = 300;
 const level = (v) => (Number.isInteger(v) && v >= 1 && v <= MAX_LEVEL ? v : 1);
 
-/** { completed, level: { conta, logica }, days: { dia: { right, total } } }, sempre válido. */
+/**
+ * { completed, level: { conta, logica }, days: { dia: { right, total } }, skills: { id: estado }, guess, guesses }, sempre válido.
+ * Salvamento de antes das habilidades e dos palpites abre igual: os campos novos nascem vazios.
+ */
 export function loadCalc(storage = localStorage) {
   let saved = {};
   try {
@@ -31,11 +37,20 @@ export function loadCalc(storage = localStorage) {
       if (isDay(day) && Number.isInteger(r?.right) && Number.isInteger(r?.total) && r.right >= 0 && r.right <= r.total && r.total <= 1000) days[day] = { right: r.right, total: r.total };
     }
   }
+  const skills = {};
+  for (const { id } of SKILLS) {
+    const state = sanitizeState(saved.skills?.[id]);
+    if (state) skills[id] = state;
+  }
   const ids = GOALS.map((g) => g.id);
   return {
     completed: Array.isArray(saved.completed) ? ids.filter((id) => saved.completed.includes(id)) : [],
     level: { conta: level(saved.level?.conta), logica: level(saved.level?.logica) },
     days,
+    skills,
+    guess: saved.guess === true,
+    // Só a distância de cada palpite: 0,16 é 16% longe do resultado.
+    guesses: (Array.isArray(saved.guesses) ? saved.guesses : []).filter((x) => typeof x === 'number' && x >= 0 && x < 1e9).slice(-MAX_GUESSES),
   };
 }
 

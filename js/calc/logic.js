@@ -119,10 +119,21 @@ function block(rand, s, chance) {
 
 const verdict = (s) => (v) => `${s.thing} ${v ? '' : 'não '}${s.does}`;
 
-function direct(rand, s, rule) {
+/** Dicas em três níveis: onde olhar, o que fazer e um pedaço do caminho. Nenhuma diz a resposta. */
+function ruleHints(rule, values, facts) {
+  const inner = [rule.a, rule.b].find((n) => n.op === 'and' || n.op === 'or');
+  const truth = (n) => `“${say(n, facts)}” é ${tf(evaluate(n, values))}`;
+  return [
+    inner ? 'Comece pelo que está entre parênteses.' : `A palavra do meio é ${WORD[rule.op]}. O que ela exige dos dois lados?`,
+    'No E, os dois lados precisam valer. No OU, basta um.',
+    inner ? `${truth(inner)}. Agora junte com o resto da regra.` : `${truth(rule.a)} e ${truth(rule.b)}. Agora junte os dois.`,
+  ];
+}
+
+function direct(rand, s, rule, skill = 'e-ou') {
   const values = s.facts.map(() => coin(rand));
   const v = evaluate(rule, values);
-  return { prompt: `${ruleText(s, rule)}\nAgora: ${know(values, s.facts, s.used)}.\n${s.ask}`, options: YES, answer: v ? 0 : 1, how: explain(rule, values, s.facts, verdict(s)) };
+  return { prompt: `${ruleText(s, rule)}\nAgora: ${know(values, s.facts, s.used)}.\n${s.ask}`, options: YES, answer: v ? 0 : 1, how: explain(rule, values, s.facts, verdict(s)), skill, hints: ruleHints(rule, values, s.facts) };
 }
 
 /** Falta uma informação: dá para decidir assim mesmo? É o que um sistema faz quando para no meio de uma condição. */
@@ -140,7 +151,11 @@ function partial(rand) {
     v === null
       ? `Se “${shown}” for verdadeiro, ${verdict(s)(evaluate(rule, values.map((x, i) => (i === hidden ? true : x))))}; se for falso, ${verdict(s)(evaluate(rule, values.map((x, i) => (i === hidden ? false : x))))}. É essa informação que decide.`
       : `Tanto faz se “${shown}” é verdadeiro ou falso. ${explain(rule, values, s.facts, verdict(s))}`;
-  return { prompt: `${ruleText(s, rule)}\nJá se sabe: ${know(values, s.facts, s.used)}.\nAinda não se sabe se ${shown}. Dá para decidir?`, options: [`Sim: ${verdict(s)(true)}`, `Sim: ${verdict(s)(false)}`, 'Ainda não'], answer: v === null ? 2 : v ? 0 : 1, how };
+  return { prompt: `${ruleText(s, rule)}\nJá se sabe: ${know(values, s.facts, s.used)}.\nAinda não se sabe se ${shown}. Dá para decidir?`, options: [`Sim: ${verdict(s)(true)}`, `Sim: ${verdict(s)(false)}`, 'Ainda não'], answer: v === null ? 2 : v ? 0 : 1, how, skill: 'falta-info', hints: [
+    'Experimente os dois casos: e se fosse verdadeiro? E se fosse falso?',
+    'Se o resultado for o mesmo nos dois casos, já dá para decidir.',
+    `Se “${shown}” for verdadeiro, ${verdict(s)(evaluate(rule, values.map((x, i) => (i === hidden ? true : x))))}. E se for falso?`,
+  ] };
 }
 
 /** Negar uma regra composta: o E vira OU, o OU vira E, e cada parte é negada. */
@@ -152,13 +167,20 @@ function negation(rand) {
   const right = bin(flip(op), neg(a), neg(b));
   const wrong = [bin(op, neg(a), neg(b)), bin(flip(op), a, b)];
   const options = shuffle(rand, [right, ...wrong]);
-  return { prompt: `${ruleText(s, bin(op, a, b))}\nQual frase diz o mesmo que “${s.thing} NÃO ${s.does}”?`, options: options.map((n) => cap(say(n, s.facts))), answer: options.indexOf(right), how: `Negar troca o ${WORD[op]} por ${WORD[flip(op)]} e nega cada parte. ${op === 'and' ? 'Basta uma das duas falhar, não precisam ser as duas.' : 'A regra só cai quando as duas falham.'}` };
+  return { prompt: `${ruleText(s, bin(op, a, b))}\nQual frase diz o mesmo que “${s.thing} NÃO ${s.does}”?`, options: options.map((n) => cap(say(n, s.facts))), answer: options.indexOf(right), how: `Negar troca o ${WORD[op]} por ${WORD[flip(op)]} e nega cada parte. ${op === 'and' ? 'Basta uma das duas falhar, não precisam ser as duas.' : 'A regra só cai quando as duas falham.'}`, skill: 'negar', hints: [
+    op === 'and' ? 'A regra pede as duas coisas. Quantas precisam falhar para ela cair?' : 'Para a regra, basta uma das duas. O que tem de acontecer para ela cair?',
+    'Negar troca o E por OU, o OU por E, e nega cada parte.',
+    `“${say(a, s.facts)}” vira “${say(neg(a), s.facts)}”. Faça o mesmo com a outra parte.`,
+  ] };
 }
 
 const THREE = ['Sim', 'Não', 'Não dá para saber'];
 
 /** Se… então: a regra anda para a frente e, ao contrário, só pela negação. As outras duas leituras são o erro clássico. */
 function conditional(rand) {
+  return { ...ifThen(rand), skill: 'se-entao' };
+}
+function ifThen(rand) {
   const chain = pick(rand, CHAINS);
   const say2 = (i, v) => chain[i][v ? 0 : 1];
   const only = coin(rand);
@@ -169,19 +191,24 @@ function conditional(rand) {
   const straight = coin(rand);
   const ask = (i) => `É verdade que ${say2(i, straight)}?`;
   const sure = (v) => (v === straight ? 0 : 1);
+  const hints = (p, q, now, start) => [
+    `Desenhe uma seta: de “${say2(p, true)}” para “${say2(q, true)}”.${only ? ' No “só se”, ela sai da primeira parte.' : ''}`,
+    'Para a frente a seta sempre vale. Para trás, só se você negar as duas partes.',
+    `“${now}” está ${start ? 'no começo' : 'na ponta'} da seta. Dali, dá para andar?`,
+  ];
   if (rand() < 0.3) {
     const rules = `Regras: ${link(0, 1)}; ${link(1, 2)}.`;
     return coin(rand)
-      ? { prompt: `${rules}\nAgora: ${say2(2, false)}.\n${ask(0)}`, options: THREE, answer: sure(false), how: `Leio de trás para a frente, negando: ${say2(2, false)}, então ${say2(1, false)}, então ${say2(0, false)}.${same}` }
-      : { prompt: `${rules}\nAgora: ${say2(0, true)}.\n${ask(2)}`, options: THREE, answer: sure(true), how: `Uma regra puxa a outra: ${say2(0, true)}, então ${say2(1, true)}, então ${say2(2, true)}.${same}` };
+      ? { prompt: `${rules}\nAgora: ${say2(2, false)}.\n${ask(0)}`, options: THREE, answer: sure(false), how: `Leio de trás para a frente, negando: ${say2(2, false)}, então ${say2(1, false)}, então ${say2(0, false)}.${same}`, hints: ['São duas setas, uma emendada na outra.', 'Para a frente as setas sempre valem. Para trás, só se você negar as duas partes.', `Comece por “${say2(2, false)}” e volte uma seta: o que isso diz sobre “${say2(1, true)}”?`] }
+      : { prompt: `${rules}\nAgora: ${say2(0, true)}.\n${ask(2)}`, options: THREE, answer: sure(true), how: `Uma regra puxa a outra: ${say2(0, true)}, então ${say2(1, true)}, então ${say2(2, true)}.${same}`, hints: ['São duas setas, uma emendada na outra.', 'Para a frente as setas sempre valem. Para trás, só se você negar as duas partes.', `Comece por “${say2(0, true)}” e ande uma seta: “${say2(1, true)}”. E a próxima?`] };
   }
   const [p, q] = pick(rand, [[0, 1], [1, 2], [0, 2]]);
   const base = `Regra: ${link(p, q)}.\nAgora: `;
   return [
-    { prompt: `${base}${say2(p, true)}.\n${ask(q)}`, options: THREE, answer: sure(true), how: `É a regra lida para a frente: ${say2(q, true)}.${same}` },
-    { prompt: `${base}${say2(q, false)}.\n${ask(p)}`, options: THREE, answer: sure(false), how: `Pela regra, sempre que ${say2(p, true)}, ${say2(q, true)}. Como ${say2(q, false)}, ${say2(p, false)}.${same}` },
-    { prompt: `${base}${say2(q, true)}.\n${ask(p)}`, options: THREE, answer: 2, how: `A regra não anda para trás. Esta situação também a respeita: ${say2(q, true)}; ${say2(p, false)}. Ler ao contrário é o erro mais comum.${same}` },
-    { prompt: `${base}${say2(p, false)}.\n${ask(q)}`, options: THREE, answer: 2, how: `A regra só fala dos casos em que ${say2(p, true)}. Fora deles, a outra parte pode valer ou não.${same}` },
+    { prompt: `${base}${say2(p, true)}.\n${ask(q)}`, options: THREE, answer: sure(true), how: `É a regra lida para a frente: ${say2(q, true)}.${same}`, hints: hints(p, q, say2(p, true), true) },
+    { prompt: `${base}${say2(q, false)}.\n${ask(p)}`, options: THREE, answer: sure(false), how: `Pela regra, sempre que ${say2(p, true)}, ${say2(q, true)}. Como ${say2(q, false)}, ${say2(p, false)}.${same}`, hints: hints(p, q, say2(q, false), false) },
+    { prompt: `${base}${say2(q, true)}.\n${ask(p)}`, options: THREE, answer: 2, how: `A regra não anda para trás. Esta situação também a respeita: ${say2(q, true)}; ${say2(p, false)}. Ler ao contrário é o erro mais comum.${same}`, hints: hints(p, q, say2(q, true), false) },
+    { prompt: `${base}${say2(p, false)}.\n${ask(q)}`, options: THREE, answer: 2, how: `A regra só fala dos casos em que ${say2(p, true)}. Fora deles, a outra parte pode valer ou não.${same}`, hints: hints(p, q, say2(p, false), true) },
   ][Math.floor(rand() * 4)];
 }
 
@@ -192,7 +219,7 @@ const LEVELS = {
   },
   2: (r) => {
     const s = setup(r, 2);
-    return direct(r, s, bin(coin(r) ? 'and' : 'or', ...block(r, s, 1)));
+    return direct(r, s, bin(coin(r) ? 'and' : 'or', ...block(r, s, 1)), 'nao');
   },
   3: (r) => {
     const s = setup(r, 3);
@@ -205,3 +232,9 @@ const LEVELS = {
 };
 
 export const logicQuestion = (level, rand) => LEVELS[level](rand);
+
+/** Uma pergunta de uma habilidade só, para a que voltou: { level, ...pergunta }. */
+export function logicSkill(id, level, rand) {
+  const [at, make] = { 'e-ou': [level >= 3 ? 3 : 1, LEVELS[level >= 3 ? 3 : 1]], nao: [2, LEVELS[2]], 'falta-info': [4, partial], negar: [4, negation], 'se-entao': [5, conditional] }[id];
+  return { level: at, ...make(rand) };
+}

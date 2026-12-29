@@ -119,6 +119,10 @@ Um caminho (`strategies.js`) tem a mesma forma de passos da folha, então as tr�
 
 O diagnóstico (`diagnose.js`) separa fato de hipótese. O lugar do desvio é fato: o primeiro algarismo diferente, na ordem em que a conta é feita. A causa é hipótese, começa por "parece que" e só é dita quando a regra de erro, aplicada à conta inteira, dá exatamente o que a pessoa escreveu; se duas regras dão o mesmo, as duas são ditas. O algarismo certo não é entregue: quem quiser abre o passo e volta para a folha, que fica como estava. Regra de erro nova entra com um teste que comete o erro por conta própria.
 
+A memória do treino (`skills.js`) usa o motor da revisão (`schedule`, `isDue`). Só entra o que a pessoa errou; acertar só conta na hora marcada, porque repetir no mesmo dia não é lembrar. O que volta ocupa no máximo duas contas, uma de lógica e uma de código, e nunca a primeira pergunta. Da folha em branco só vai para a memória o erro em que todas as hipóteses apontam para a mesma habilidade. O `id` de uma habilidade não muda depois de publicado. Toda pergunta traz `hints`, da mais leve à mais forte, e nenhuma pode conter a resposta.
+
+A revisão guarda também `moves`: quantas vezes cada nota foi dada em cada caixa. São só contagens, para mais tarde estimar a chance de lembrar em cada caixa.
+
 A figura (`figure.js`) é geometria pura e se liga à folha pelo campo `part` de cada passo: o algarismo e o pedaço que ele vale acendem juntos. Figura fora de escala avisa que está; número que não cabe legível não é desenhado, e a tela diz por quê. Ao praticar, a figura não pode mostrar a resposta da pergunta seguinte.
 
 ### Quando não criar um laboratório

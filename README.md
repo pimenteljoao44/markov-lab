@@ -46,6 +46,10 @@ A **figura** mostra o que os algarismos valem: multiplicar e dividir são áreas
 
 Os **caminhos** resolvem a mesma conta de outros jeitos: 48 × 25 pelo papel, por partes, como 48 × 100 ÷ 4, arredondando ou como 24 × 50. Só aparecem os que servem para aqueles números. Cada um mostra o que é preciso guardar na cabeça a cada passo e, com a conta pronta, a página compara quantas contas e quantos números cada caminho pede.
 
+O treino **lembra do que escapou**: a habilidade errada (empréstimo, zero no quociente, regra com NÃO) volta no dia seguinte e depois em dias cada vez mais espaçados, no mesmo motor dos cartões. O erro que a folha em branco reconhece também entra. A lista fica à vista, e a pessoa pode treinar uma coisa agora ou tirá-la dali. Antes da resposta há **dicas** em três níveis, e quem erra um número tenta mais uma vez.
+
+**Estimar antes** é opcional: a pessoa diz um palpite antes da conta, e o diário guarda só a distância até o resultado, para mostrar se a intuição está ficando mais certeira.
+
 O **treino de hoje** abre a sessão: três contas, uma de lógica e uma de seguir um programa curto na cabeça, com situações de trabalho. As perguntas são geradas na hora, com centenas de variações por nível, para ninguém decorar as respostas. Sem cronômetro. Depois de cada resposta vem o caminho de cabeça, que é o que se treina. Tudo certo sobe um nível; quase nada certo desce um.
 
 Um limite honesto: [a pesquisa sobre treino cerebral](https://www.psychologicalscience.org/news/releases/brain-training-claims-not-backed-by-science-report-shows.html) mostra que a pessoa melhora no que pratica, e há pouca prova de que isso se espalhe para o resto. Por isso as perguntas são do tipo que aparece no trabalho: estimar, conferir uma porcentagem, ler uma regra com E e OU, seguir um laço.

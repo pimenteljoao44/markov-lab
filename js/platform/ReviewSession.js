@@ -275,7 +275,7 @@ export class ReviewSession {
     // O aviso de outra aba pode não ter chegado ainda: responder duas vezes no mesmo dia estragaria o prazo.
     if (state && !isDue(state, today)) return this.onOtherTab();
 
-    this.remember({ id: card.id, state, today });
+    this.remember({ id: card.id, state, today, grade: id });
     this.queue.shift();
     this.review = answer(this.review, card, id, today);
     this.stats[id]++;
@@ -309,7 +309,7 @@ export class ReviewSession {
     if (!last) return;
     if (last.saved) {
       this.sync();
-      this.review = undoAnswer(this.review, last.saved.id, last.saved.state, last.saved.today);
+      this.review = undoAnswer(this.review, last.saved.id, last.saved.state, last.saved.today, last.saved.grade);
       this.persist();
     }
     Object.assign(this, { queue: last.queue, retry: last.retry, tries: last.tries, stats: last.stats, answered: last.answered, revealed: true });

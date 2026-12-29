@@ -135,8 +135,41 @@ function story(trail, ask) {
   return names.map((n) => `${n}: ${trail[n].join(' → ')}.`).join('\n');
 }
 
+/** A habilidade é a do comando mais difícil que o programa usa. */
+function skillIn(program) {
+  const has = (name, body = program) => body.some((c) => c[0] === name || c.some((x) => Array.isArray(x) && Array.isArray(x[0]) && has(name, x)));
+  return has('while') ? 'enquanto' : has('if') ? 'condicao' : has('for') || has('repeat') ? 'repetir' : 'sequencia';
+}
+
+const WHAT = {
+  sequencia: 'Cada linha usa o valor de agora, não o do começo.',
+  repetir: 'As linhas com recuo se repetem; as sem recuo acontecem uma vez só.',
+  condicao: 'A cada volta, confira a condição antes de mexer na variável.',
+  enquanto: 'Antes de cada volta, confira se a condição ainda vale. Quando ela falhar, pare.',
+};
+
+/** Dicas: uma coluna por variável, a regra do comando e as primeiras linhas do rastro. */
+function traceHints(program, trail, ask) {
+  const skill = skillIn(program);
+  const long = [ask, ...Object.keys(trail)].find((n) => trail[n].length > 2);
+  let third;
+  if (skill === 'sequencia') {
+    const { env } = execute(program.slice(0, 2));
+    third = `Depois das duas primeiras linhas, ${Object.entries(env).map(([n, v]) => `${n} vale ${v}`).join(' e ')}. Continue daí.`;
+  } else third = long ? `Na coluna do ${long}: ${trail[long][0]} → ${trail[long][1]} → … Continue daí.` : `O ${ask} começa em ${trail[ask][0]}. Siga as linhas a partir daí.`;
+  return ['Faça uma coluna para cada variável e anote toda mudança.', WHAT[skill], third];
+}
+
+/** Uma pergunta de uma habilidade só, para a que voltou: { level, ...pergunta }. */
+export function traceSkill(id, level, rand) {
+  const at = { sequencia: 1, repetir: level >= 3 ? 3 : 2, condicao: 4, enquanto: 5 }[id];
+  let q = traceQuestion(at, rand);
+  while (q.skill !== id) q = traceQuestion(at, rand);
+  return { level: at, ...q };
+}
+
 export function traceQuestion(level, rand) {
   const { program, ask, idea } = LEVELS[level](rand);
   const { env, trail } = execute(program);
-  return { prompt: `${print(program)}\nQuanto vale ${ask} no fim?`, answer: env[ask], how: `${idea ? `${idea}.\n` : ''}${story(trail, ask)}` };
+  return { prompt: `${print(program)}\nQuanto vale ${ask} no fim?`, answer: env[ask], how: `${idea ? `${idea}.\n` : ''}${story(trail, ask)}`, skill: skillIn(program), hints: traceHints(program, trail, ask) };
 }

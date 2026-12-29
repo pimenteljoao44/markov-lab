@@ -9,6 +9,7 @@ import { OPS, build, visibleCells } from '../paper.js';
 import { readAnswer } from '../drill.js';
 import { titleOf, waysOf } from '../strategies.js';
 import { diagnose } from '../diagnose.js';
+import { describeGuess, offBy } from '../guess.js';
 import { drawFigure } from './Figure.js';
 import { Scratch } from './Scratch.js';
 
@@ -35,9 +36,12 @@ const RANGES = { add: [[120, 980], [35, 690]], sub: [[320, 980], [45, 310]], mul
 const br = (n) => n.toLocaleString('pt-BR', { maximumFractionDigits: 6 });
 
 export class Paper {
-  /** onGoal(modo) quando uma conta chega ao fim; next() diz para onde ir depois: { href, label }. */
-  constructor(el, { rand, onGoal, next }) {
-    Object.assign(this, { el, rand, onGoal, next, op: 'div', a: '816', b: '8', decimals: true, mode: 'ver', way: 'papel', error: '', walked: { key: '', ways: new Set() } });
+  /**
+   * onGoal(modo) quando uma conta chega ao fim; next() diz para onde ir depois: { href, label };
+   * onSlip(habilidade) → frase de quando ela volta no treino; guess: { on(), set(ligado), add(distância) }, o diário de palpites.
+   */
+  constructor(el, { rand, onGoal, next, onSlip, guess }) {
+    Object.assign(this, { el, rand, onGoal, next, onSlip, guess, bet: { key: '' }, slip: { key: '' }, op: 'div', a: '816', b: '8', decimals: true, mode: 'ver', way: 'papel', error: '', walked: { key: '', ways: new Set() } });
     this.scratch = new Scratch(el);
     // Fora da parte que é refeita a cada passo: uma região de aviso recriada junto com o texto não é lida em voz alta.
     this.live = Object.assign(document.createElement('div'), { className: 'sr' });
@@ -47,10 +51,18 @@ export class Paper {
     el.addEventListener('submit', (e) => {
       e.preventDefault();
       if (e.target.matches('[data-setup]')) this.setup(new FormData(e.target));
+      else if (e.target.matches('[data-bet]')) this.takeBet(e.target.elements.bet.value);
       else this.check(e.target.elements.answer.value);
     });
     el.addEventListener('click', (e) => this.onClick(e));
-    el.addEventListener('change', (e) => e.target.matches('[data-ways]') && this.follow(e.target.value, '[data-ways]'));
+    el.addEventListener('change', (e) => {
+      if (e.target.matches('[data-ways]')) this.follow(e.target.value, '[data-ways]');
+      if (e.target.name === 'guess') {
+        this.guess.set(e.target.checked);
+        this.render();
+        this.el.querySelector('[name=guess]').focus({ preventScroll: true });
+      }
+    });
     document.addEventListener('keydown', (e) => this.onKey(e));
     el.addEventListener('keydown', (e) => {
       if (this.mode !== 'folha' || !e.target.closest?.('[data-cell]')) return;
@@ -166,6 +178,7 @@ export class Paper {
         <button type="submit" class="btn">Montar</button>
         <button type="button" class="btn btn-quiet" data-random>Sortear outra</button>
         ${this.op === 'div' ? `<label class="pp-dec"><input type="checkbox" name="decimals" ${this.decimals ? 'checked' : ''}> continuar depois da vírgula</label>` : ''}
+        <label class="pp-dec"><input type="checkbox" name="guess" ${this.guess.on() ? 'checked' : ''}> estimar antes</label>
         ${this.error ? `<p class="pp-error" role="alert">${escapeHtml(this.error)}</p>` : ''}
       </form>
       <div class="pp-modes"><div class="seg" role="group" aria-label="Quanto apoio você quer">${MODES.map((m) => `<button type="button" data-mode="${m.id}" class="${m.id === active ? 'active' : ''}" aria-pressed="${m.id === active}">${m.label}</button>`).join('')}</div>
@@ -223,6 +236,48 @@ export class Paper {
       <p>“Contas” são as operações feitas; elas têm tamanhos diferentes, então menos contas nem sempre é mais fácil. “Para guardar” é quantos números ficam na cabeça ao mesmo tempo, no pior momento, se você não escrever nada. O melhor caminho é o que funciona para você: faça por dois e compare.</p></section>`;
   }
 
+  // ── estimar antes: o palpite é da conta, não do caminho nem da postura
+  get real() {
+    return Number(this.sheet.result.replace('−', '-').replace(',', '.'));
+  }
+
+  /** A aposta desta conta: { key, value } depois de feita, { key, skip } se a pessoa pulou ou já viu o resultado. */
+  get myBet() {
+    return this.bet.key === titleOf(this.sheet) ? this.bet : null;
+  }
+
+  get betting() {
+    return this.guess.on() && this.real !== 0 && !this.myBet && !this.finished && (this.mode === 'folha' ? this.scratch.empty : this.step === 0);
+  }
+
+  takeBet(text) {
+    const value = text === null ? null : readAnswer(text, { decimals: true });
+    if (text !== null && value === null) {
+      this.betNote = 'Digite só um número, mesmo que seja no chute.';
+      this.render();
+      return this.el.querySelector('[data-bet] input').focus();
+    }
+    this.betNote = '';
+    this.bet = value === null ? { key: titleOf(this.sheet), skip: true } : { key: titleOf(this.sheet), value };
+    this.render();
+    this.focusAction();
+  }
+
+  /** Conta pronta: o palpite vai para o diário, uma vez. Sem palpite, ela fica marcada: já se sabe quanto dá. */
+  settleBet() {
+    const bet = this.myBet;
+    if (!bet) this.bet = { key: titleOf(this.sheet), skip: true };
+    else if (bet.value !== undefined && !bet.done) {
+      bet.done = true;
+      this.guess.add(offBy(bet.value, this.real));
+    }
+  }
+
+  betHtml() {
+    return `<form class="pp-ask" data-bet><label for="pp-bet">Antes de começar: quanto você acha que dá, mais ou menos?</label>${this.betNote ? `<p class="dr-note">${this.betNote}</p>` : ''}
+      <div class="tool-row"><input class="field" id="pp-bet" name="bet" inputmode="decimal" autocomplete="off" maxlength="14"><button type="submit" class="btn btn-primary btn-flat">Guardar palpite</button><button type="button" class="btn btn-quiet" data-nobet>Pular</button></div></form>`;
+  }
+
   /** O que a conferência achou: o lugar é certo; a causa vem como hipótese. */
   verdictHtml() {
     const v = this.verdict;
@@ -234,7 +289,7 @@ export class Paper {
     }
     if (v.state === 'right') return `<p><b>Certo.</b> ${escapeHtml(`${titleOf(this.sheet)} = ${this.scratchResult}.`)} ${escapeHtml(v.note || '')}</p>`;
     const why = v.why?.length ? `<p class="pp-why">${escapeHtml(v.why.length > 1 ? `Pode ser que ${v.why.join('; ou que ')}.` : `Parece que ${v.why[0]}.`)}</p>` : '';
-    return `<p class="${v.state === 'wrong' && !v.partial ? 'pp-off' : ''}">${escapeHtml(v.where)}</p>${why}`;
+    return `<p class="${v.state === 'wrong' && !v.partial ? 'pp-off' : ''}">${escapeHtml(v.where)}</p>${why}${v.kept ? `<p class="dr-kept">${escapeHtml(v.kept)}</p>` : ''}`;
   }
 
   /** O resultado como a pessoa o escreveu, para uma divisão que ela parou antes ou arredondou. */
@@ -251,6 +306,7 @@ export class Paper {
 
   actionHtml() {
     if (this.finished) return this.endHtml();
+    if (this.betting) return this.betHtml();
     if (this.mode === 'folha') {
       const see = this.verdict?.state === 'wrong' ? '<button type="button" class="btn" data-see>Ver este passo</button>' : '';
       return `<div class="tool-row"><button type="button" class="btn btn-primary btn-flat" data-correct>Conferir</button>${see}<button type="button" class="btn btn-quiet" data-clear>Limpar</button>${this.scratch.old && this.scratch.empty ? '<button type="button" class="btn" data-restore>Desfazer</button>' : ''}</div>`;
@@ -270,9 +326,10 @@ export class Paper {
     if (this.visit) return '<div class="tool-row"><button type="button" class="btn" data-back>Voltar</button><button type="button" class="btn btn-primary btn-flat" data-home>Voltar à minha folha</button></div>';
     const after = { ver: ['prever', 'Praticar com outros números'], prever: this.onPaper ? ['folha', 'Tentar sozinho, na folha'] : ['esconder', 'Tentar sozinho, de cabeça'], folha: ['esconder', 'Agora de cabeça'] }[this.mode];
     const score = this.asked ? `<p class="pp-score">Você acertou de primeira ${this.alone} de ${this.asked} passos.${this.mode === 'esconder' ? ` Compare ${this.onPaper ? 'a folha com a que você imaginou' : 'as linhas com as que você guardou'}.` : ''}</p>` : '';
+    const bet = this.myBet?.value === undefined ? '' : `<p class="pp-bet">Você disse ${br(this.myBet.value)} e deu ${escapeHtml(this.sheet.result)}. ${describeGuess(this.myBet.value, this.real)}</p>`;
     const go = this.next();
     const again = this.mode === 'folha' ? '<button type="button" class="btn" data-random>Outra na folha</button>' : '';
-    return `${score}<div class="tool-row">${
+    return `${bet}${score}<div class="tool-row">${
       after
         ? `<button type="button" class="btn btn-primary btn-flat" data-step-up="${after[0]}">${after[1]}</button>`
         : '<button type="button" class="btn btn-primary btn-flat" data-random>Outra de cabeça</button>'
@@ -351,6 +408,7 @@ export class Paper {
       title.focus({ preventScroll: true });
       return title.closest('.pp-ways').scrollIntoView({ block: 'nearest' });
     }
+    if (e.target.closest('[data-nobet]')) return this.takeBet(null);
     if (e.target.closest('[data-back]')) return this.go(this.step - 1);
     if (e.target.closest('[data-next]')) return this.go(this.step + 1);
     if (e.target.closest('[data-tell]')) this.tell('');
@@ -358,7 +416,7 @@ export class Paper {
 
   /** Setas andam pela folha quando a pessoa está só vendo; nos outros jeitos elas entregariam a resposta. */
   onKey(e) {
-    if (this.mode !== 'ver' || !this.el.offsetParent || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]')) return;
+    if (this.mode !== 'ver' || this.betting || !this.el.offsetParent || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]')) return;
     if (e.target.closest?.('input, textarea, select, [contenteditable]')) return;
     if (e.key === 'ArrowRight' && !this.finished) this.go(this.step + 1);
     else if (e.key === 'ArrowLeft' && this.step) this.go(this.step - 1);
@@ -395,6 +453,10 @@ export class Paper {
       this.scratch.done = true;
       this.walk();
     } else if (v.at) this.scratch.point(v.at);
+    // Erro reconhecido sem dúvida vai para o treino, uma vez por conta: conferir de novo não é errar de novo.
+    const key = titleOf(this.sheet);
+    if (v.skill && this.slip.key !== key) this.slip = { key, skill: v.skill, text: this.onSlip(v.skill) };
+    if (v.skill && this.slip.skill === v.skill) v.kept = this.slip.text;
     this.render();
     if (this.finished) this.arrive();
     // No celular o Conferir fica embaixo e o parecer em cima; por último, o quadrado do desvio, que não pode ficar escondido.
@@ -410,6 +472,8 @@ export class Paper {
   }
 
   arrive() {
+    this.settleBet();
+    this.render();
     this.onGoal(this.mode);
     if (this.walked.ways.size > 1) this.onGoal('caminhos');
   }
@@ -443,6 +507,7 @@ export class Paper {
   }
 
   focusAction() {
+    if (this.betting) return this.el.querySelector('#pp-bet').focus({ preventScroll: true });
     if (this.mode === 'folha' && !this.finished) return this.scratch.focus();
     (this.el.querySelector('.pp-ask input') || this.el.querySelector('.pp-talk .btn-primary'))?.focus({ preventScroll: true });
   }
