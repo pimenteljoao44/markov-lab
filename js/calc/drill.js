@@ -134,16 +134,16 @@ const clean = (q) => {
 };
 
 /** Tenta de novo quando a pergunta já saiu na sessão: repetir a mesma não treina nada. */
-function fresh(make, avoid) {
+function fresh(make, avoid, skip = []) {
   let q = make();
-  for (let i = 0; i < 20 && avoid.includes(q.prompt); i++) q = make();
+  for (let i = 0; i < 40 && (avoid.includes(q.prompt) || skip.includes(q.skill)); i++) q = make();
   return clean(q);
 }
 
-/** Uma pergunta de um tipo e nível. `avoid` traz as que já saíram. */
-export function question(kind, level, rand, avoid = []) {
+/** Uma pergunta de um tipo e nível. `avoid` traz as que já saíram; `skip`, as habilidades que terão a sua própria pergunta. */
+export function question(kind, level, rand, avoid = [], skip = []) {
   const lv = Math.min(MAX_LEVEL, Math.max(1, level));
-  return fresh(() => ({ kind, level: lv, ...(kind === 'conta' ? pick(rand, CONTA[lv])(rand) : (kind === 'logica' ? logicQuestion : traceQuestion)(lv, rand)) }), avoid);
+  return fresh(() => ({ kind, level: lv, ...(kind === 'conta' ? pick(rand, CONTA[lv])(rand) : (kind === 'logica' ? logicQuestion : traceQuestion)(lv, rand)) }), avoid, skip);
 }
 
 /** Uma pergunta que treina justamente uma habilidade, na altura do nível da pessoa. */
@@ -170,7 +170,7 @@ export function buildSet(levels, rand, due = []) {
     const level = levels[kind === 'conta' ? 'conta' : 'logica'];
     const avoid = out.map((q) => q.prompt);
     const k = i ? waiting.findIndex((s) => s.kind === kind) : -1; // a primeira é sempre nova: começar pelo que escapou desanima
-    if (k < 0 || !room[kind]) return out.push(question(kind, level, rand, avoid));
+    if (k < 0 || !room[kind]) return out.push(question(kind, level, rand, avoid, due));
     room[kind]--;
     out.push(skillQuestion(waiting.splice(k, 1)[0].id, level, rand, avoid));
   });

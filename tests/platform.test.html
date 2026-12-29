@@ -1934,6 +1934,9 @@ t('habilidades: entram no treino do dia sem tomar conta dele', () => {
     same(set.map((q) => q.kind).join(), SET.join(), 'a mesma mistura de sempre');
     same(set.map((q) => (q.back ? q.skill : '-')).join(), '-,vezes,emprestado,negar,enquanto', 'a primeira é nova; duas de conta, uma de lógica e uma de código');
     same(new Set(set.map((q) => q.prompt)).size, 5);
+    // Senão a pergunta nova gastaria a vez da que voltou, que é a que tem a etiqueta.
+    const fresh = buildSet({ conta: 1, logica: 1 }, calcRand, ['tabuada', 'emprestado']);
+    assert(fresh.every((q) => q.back || !['tabuada', 'emprestado'].includes(q.skill)), fresh.map((q) => q.skill).join());
   }
   assert(buildSet({ conta: 1, logica: 1 }, calcRand).every((q) => !q.back), 'sem nada pendente, nada volta');
   const clean = Array.from({ length: 5 }, (_, i) => ({ kind: SET[i], ok: true, hints: 0 }));
