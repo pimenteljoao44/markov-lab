@@ -71,6 +71,33 @@
 .fg-say { margin: 6px 0 0; font-size: 14.5px; }
 .fg-note { margin: 4px 0 0; font-size: 13px; color: var(--ink-2); }
 
+/* Um caminho de cabeça: as linhas feitas e, embaixo, o que é preciso guardar. */
+.pp-way { display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 700; }
+.calc-main .pp-way .field { width: auto; max-width: 260px; min-height: 36px; font-family: var(--body); font-size: 15px; }
+.pp-track { padding: 14px 18px; border: 1.5px solid var(--line); border-radius: 10px; background: #fff linear-gradient(var(--grid) 1px, transparent 1px) 0 13px / 100% 34px; }
+.pp-track h3 { margin: 0; font-family: var(--mono); font-size: 22px; line-height: 34px; }
+.pp-track ol { min-height: calc(var(--lines) * 34px); margin: 0; padding: 0; list-style: none; font-family: var(--mono); font-size: 18px; font-weight: 600; line-height: 34px; }
+.pp-track li { width: fit-content; max-width: 100%; padding: 0 8px; margin-left: -8px; border-radius: 6px; }
+.pp-track li.new { background: var(--marker); }
+.pp-track li i { font-style: normal; font-weight: 400; color: var(--ink-2); }
+.pp-mind { margin-top: 12px; padding: 12px 18px; border: 1.5px dashed var(--field-line); border-radius: 10px; }
+.pp-mind h3 { margin: 0 0 8px; font-size: 13.5px; }
+.pp-mind p { margin: 0; min-height: 40px; display: flex; align-items: center; color: var(--ink-2); }
+.pp-mind ul { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.pp-mind li { min-width: 44px; padding: 0 12px; border: 1.5px solid var(--ink); border-radius: 10px; background: var(--marker-soft); font-family: var(--mono); font-size: 18px; font-weight: 700; line-height: 37px; text-align: center; }
+
+.pp-ways { margin-top: 18px; padding-top: 14px; border-top: 1.5px solid var(--line-soft); }
+.pp-ways h3 { margin: 0 0 8px; font-size: 16px; outline: none; }
+.pp-ways table { width: 100%; border-collapse: collapse; }
+.pp-ways th, .pp-ways td { padding: 6px 10px 6px 0; border-bottom: 1px solid var(--line-soft); text-align: left; }
+.pp-ways thead th { font-size: 13px; color: var(--ink-2); }
+.pp-ways tbody th { font-weight: 600; }
+.pp-ways tbody td { font-family: var(--mono); font-size: 17px; }
+.pp-ways td b { padding: 1px 8px; margin-left: -8px; border-radius: 6px; background: var(--ok-soft); color: var(--ok-ink); }
+.pp-ways td:last-child { width: 1%; padding-right: 0; white-space: nowrap; }
+.pp-ways .btn { font-family: var(--body); }
+.pp-ways > p { margin: 10px 0 0; font-size: 13.5px; color: var(--ink-2); }
+
 .pp-count { margin: 0; font-family: var(--mono); font-size: 13px; color: var(--ink-2); }
 .pp-say { min-height: 4.6em; margin: 4px 0 10px; font-size: 16px; }
 .pp-say b { color: var(--ok-ink); }
@@ -101,6 +128,12 @@
   .pp-setup .seg button { flex: 1; }
   .pp-modes { margin-top: 10px; }
   .pp-modes p { flex-basis: 100%; }
+  .pp-way { flex: 1 1 100%; }
+  .calc-main .pp-way .field { flex: 1; max-width: none; min-height: 44px; }
+  .pp-track { padding: 6px 14px; background-position: 0 5px; }
+  .pp-track ol { font-size: 16px; }
+  .pp-mind { margin-top: 8px; padding: 8px 14px; }
+  .pp-ways th, .pp-ways td { padding-right: 6px; }
   .pp-sheet { --u: clamp(18px, calc((100cqw - 24px) / (var(--cols) + 1)), 32px); padding: calc(var(--u) * .5); background-position: calc(var(--u) * .5 - 1px) calc(var(--u) * .5 - 1px); }
   .calc-main .btn, .calc-main .seg button { min-height: 44px; }
   .calc-main .seg button { min-width: 44px; }

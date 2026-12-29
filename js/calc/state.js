@@ -5,11 +5,12 @@ export const CALC_KEY = 'raciocinio:v1';
 /** Fica aqui, e não no treino, porque a página Hoje lê este arquivo e não precisa baixar os geradores. */
 export const MAX_LEVEL = 5;
 
-/** Metas do laboratório: os três jeitos de fazer uma conta, do papel até a cabeça, e o primeiro treino. */
+/** Metas do laboratório: as três posturas, do papel até a cabeça, dois caminhos para a mesma conta e o primeiro treino. */
 export const GOALS = [
   { id: 'ver', title: 'Aprender: ver uma conta inteira, passo a passo' },
   { id: 'prever', title: 'Praticar: prever cada passo antes de ele aparecer' },
   { id: 'esconder', title: 'Sozinho: fazer uma conta com o papel escondido' },
+  { id: 'caminhos', title: 'Caminhos: fazer a mesma conta de dois jeitos' },
   { id: 'treino', title: 'Treino: terminar as cinco perguntas de um dia' },
 ];
 const MAX_DAYS = 120;

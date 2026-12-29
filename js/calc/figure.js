@@ -41,11 +41,11 @@ function area(sheet) {
     across: across.map((a) => ({ units: a.units, text: label(a.units, pa) })),
     down: down.map((d) => ({ units: d.units, text: label(d.units, pb) })),
     pieces: down.flatMap((d, row) =>
-      across.map((a, col) => ({ col, row, place: a.i + d.i, units: a.units * d.units, text: label(a.units * d.units, p), say: `${label(d.units, pb)} × ${label(a.units, pa)} = ${label(a.units * d.units, p)}`, ...when(sheet, (q) => q.i === a.i && q.j === d.i) }))
+      across.map((a, col) => ({ col, row, place: a.i + d.i, units: a.units * d.units, text: label(a.units * d.units, p), say: `${sheet.across ? `${label(a.units, pa)} × ${label(d.units, pb)}` : `${label(d.units, pb)} × ${label(a.units, pa)}`} = ${label(a.units * d.units, p)}`, ...when(sheet, (q) => q.i === a.i && q.j === d.i) }))
     ),
     places: p,
     empty: 'Vezes zero não ocupa área: neste passo não entra pedaço novo.',
-    intro: `O retângulo inteiro é ${label(A, pa)} × ${label(B, pb)}. Cada pedaço é um algarismo de cima vezes um de baixo, com o valor que ele tem.`,
+    intro: sheet.intro ?? `O retângulo inteiro é ${label(A, pa)} × ${label(B, pb)}. Cada pedaço é um algarismo de cima vezes um de baixo, com o valor que ele tem.`,
     join: 'Todos os pedaços estão no lugar. Falta juntar.',
     end: across.length * down.length > 1 ? `Juntando os pedaços: ${label(A * B, p)}.` : `Um pedaço só: ${label(A * B, p)}.`,
   };
@@ -72,7 +72,7 @@ function quotient(sheet) {
     left -= b.units * d;
     const units = (across[col]?.units || 0) + b.units; // a coluna até aqui
     across[col] = { units, text: label(units, places) };
-    return { col, row: 0, units: b.units * d, side: across[col].text, text: label(units * d, places), say: `${label(d)} × ${label(b.units, places)} = ${label(b.units * d, places)}`, left: { units: left, text: label(left, places) }, ...when(sheet, (q) => q.t === b.t) };
+    return { col, row: 0, units: b.units * d, side: across[col].text, text: label(units * d, places), say: `${sheet.across ? `${label(b.units, places)} × ${label(d)}` : `${label(d)} × ${label(b.units, places)}`} = ${label(b.units * d, places)}`, left: { units: left, text: label(left, places) }, ...when(sheet, (q) => q.t === b.t) };
   });
   const width = label(digits.reduce((sum, b) => sum + b.units, 0), places);
   const rest = left ? label(left, places) : '';
@@ -90,27 +90,32 @@ function quotient(sheet) {
   };
 }
 
+/**
+ * Somar e subtrair são saltos na reta. Quem não diz os saltos ganha um por algarismo, na ordem em que os passos falam
+ * deles; um caminho pode dizer os seus (`jumps`), inclusive para trás, e de onde sai (`start`).
+ */
 function line(sheet) {
   const { A, B, pa: places } = sheet.nums;
   const back = sheet.op === 'sub';
-  const [start, move] = back && A < B ? [B, A] : [A, B];
-  const parts = placeParts(move).reverse(); // na ordem da folha, unidades primeiro: o salto de agora é a coluna de agora
-  if (parts.length > MAX_JUMPS) return { none: `Com mais de ${MAX_JUMPS} saltos a reta fica apertada e não ajuda.` };
+  const [first, move] = back && A < B ? [B, A] : [A, B];
+  const start = sheet.start ?? first;
+  const jumps = sheet.jumps ?? placeParts(move).map((p) => ({ i: p.i, units: back ? -p.units : p.units })).sort((p, q) => when(sheet, (s) => s.i === p.i).from - when(sheet, (s) => s.i === q.i).from);
+  if (jumps.length > MAX_JUMPS) return { none: `Com mais de ${MAX_JUMPS} saltos a reta fica apertada e não ajuda.` };
   let at = start;
-  const pieces = parts.map((p) => {
+  const pieces = jumps.map((p) => {
     const from = at;
-    at += back ? -p.units : p.units;
-    return { units: p.units, land: { units: at, text: label(at, places) }, text: `${back ? '−' : '+'}${label(p.units, places)}`, hush: `Salto de ${label(p.units, places)} para a ${back ? 'esquerda' : 'direita'}.`, say: `${label(from, places)} ${back ? '−' : '+'} ${label(p.units, places)} = ${label(at, places)}`, ...when(sheet, (q) => q.i === p.i) };
+    at += p.units;
+    const [sign, size] = [p.units < 0 ? '−' : '+', Math.abs(p.units)];
+    return { units: size, land: { units: at, text: label(at, places) }, text: `${sign}${label(size, places)}`, hush: `Salto de ${label(size, places)} para a ${sign === '−' ? 'esquerda' : 'direita'}.`, say: `${label(from, places)} ${sign} ${label(size, places)} = ${label(at, places)}`, ...when(sheet, (q) => q.i === p.i) };
   });
+  const order = pieces.length < 2 ? 'um salto só' : `um salto por algarismo, do ${pieces[0].units < pieces[1].units ? 'menor para o maior' : 'maior para o menor'}`;
   return {
     type: 'line',
-    back,
     start: { units: start, text: label(start, places) },
     pieces,
     empty: 'Nesta coluna não há salto: fico onde estou.',
-    intro: pieces.length ? `Começo em ${label(start, places)} e ando ${label(move, places)} para a ${back ? 'esquerda' : 'direita'}: ${pieces.length > 1 ? 'um salto por algarismo, do menor para o maior' : 'um salto só'}.` : `Andar zero: fico em ${label(start, places)}.`,
-    join: '',
-    end: `Paro em ${label(at, places)}.${back && A < B ? ' Como o segundo número era o maior, o resultado leva sinal de menos.' : ''}`,
+    intro: sheet.intro ?? (pieces.length ? `Começo em ${label(start, places)} e ando ${label(move, places)} para a ${back ? 'esquerda' : 'direita'}: ${order}.` : `Andar zero: fico em ${label(start, places)}.`),
+    end: sheet.end ?? `Paro em ${label(at, places)}.${back && A < B ? ' Como o segundo número era o maior, o resultado leva sinal de menos.' : ''}`,
   };
 }
 
@@ -128,8 +133,9 @@ const missing = (left) => (left.units ? `${Number(left.text.replace(/\./g, '').r
 
 function say(figure, sheet, step, quiet) {
   if (step >= sheet.steps.length - 1) return figure.end;
+  const { part, see } = sheet.steps[step];
+  if (see) return see;
   const now = figure.pieces.find((p) => pieceState(p, step) === 'now');
-  const { part } = sheet.steps[step];
   if (figure.type === 'line') return now ? (quiet ? now.hush : `${now.say}.`) : step ? figure.empty : figure.intro;
   if (figure.grow) {
     const last = figure.pieces.findLast((p) => step >= p.from);
@@ -201,15 +207,17 @@ const starts = (sizes, from) => sizes.map((_, k) => from + sizes.slice(0, k).red
 /** Posições em pixels para uma largura, ou null se os números não couberem legíveis. */
 export function layout(figure, width) {
   if (figure.type === 'line') {
-    const texts = [figure.start.text, ...figure.pieces.map((p) => p.land.text)];
-    const edge = Math.max(...texts.map(wide)) / 2 + 6;
-    const mins = figure.pieces.map((p, k) => Math.max((wide(texts[k]) + wide(texts[k + 1])) / 2 + 10, wide(p.text)));
-    const { sizes, stretched, scale } = share(figure.pieces.map((p) => p.units), width - 2 * edge, mins);
+    // Os pontos vão em ordem de valor: um salto pode voltar, e nem por isso dois números podem se encostar.
+    const spots = [figure.start, ...figure.pieces.map((p) => p.land)];
+    const edge = Math.max(...spots.map((s) => wide(s.text))) / 2 + 6;
+    const sorted = [...spots].sort((a, b) => a.units - b.units);
+    const gaps = sorted.slice(1).map((s, k) => ({ size: s.units - sorted[k].units, min: (wide(s.text) + wide(sorted[k].text)) / 2 + 10 }));
+    const longest = Math.max(0, ...figure.pieces.map((p) => wide(p.text)));
+    const { sizes, stretched, scale } = share(gaps.map((g) => g.size), width - 2 * edge, gaps.map((g) => Math.max(g.min, longest)));
     const font = FONT * scale;
     if (font < MIN_FONT) return null;
-    const dir = figure.back ? -1 : 1;
-    const from = figure.back ? width - edge : edge;
-    return { width, height: 140, base: 104, font, points: [from, ...starts(sizes, 0).map((s, k) => from + dir * (s + sizes[k]))], stretched };
+    const at = starts([...sizes, 0], edge);
+    return { width, height: 140, base: 104, font, points: spots.map((s) => at[sorted.indexOf(s)]), stretched };
   }
   const gutter = Math.max(...figure.down.map((d) => wide(d.text))) + 14;
   const top = 28;

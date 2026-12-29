@@ -1,7 +1,7 @@
 // Ponto de entrada de "Conta e lógica": o treino de hoje e a conta no papel, na mesma página.
 import { mulberry32, randomSeed } from '../math/rng.js';
 import { Drill } from './components/Drill.js';
-import { Paper, MODES } from './components/Paper.js';
+import { Paper } from './components/Paper.js';
 import { GOALS, loadCalc, updateCalc } from './state.js';
 import { initSiteNav } from '../platform/SiteNav.js';
 import { initShortcuts } from '../platform/Shortcuts.js';
@@ -44,7 +44,7 @@ function show(tab) {
 }
 
 const next = () => nextToday(['warm']);
-const paper = new Paper($('paper'), { rand, next, onGoal: (mode) => MODES.some((m) => m.id === mode) && reach(mode) });
+const paper = new Paper($('paper'), { rand, next, onGoal: reach });
 const drill = new Drill($('drill'), {
   rand,
   next,

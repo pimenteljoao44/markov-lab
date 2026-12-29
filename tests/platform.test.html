@@ -25,9 +25,10 @@ import { RUBRICS } from '../js/platform/rubrics.js';
 import { TEMPLATES, docProgress, docMarkdown } from '../js/platform/templates.js';
 import { CALC_KEY, GOALS, loadCalc, updateCalc } from '../js/calc/state.js';
 import { build, visibleCells, parseNumber } from '../js/calc/paper.js';
-import { figureOf, shown, layout, pieceState } from '../js/calc/figure.js';
+import { figureOf, shown, layout, pieceState, label } from '../js/calc/figure.js';
 import { SET, question, buildSet, nextLevels, readAnswer, isRight } from '../js/calc/drill.js';
 import { SCENARIOS, CHAINS } from '../js/calc/logic.js';
+import { waysOf } from '../js/calc/strategies.js';
 import { solveLogic, solveTrace, solveExpr } from './hooks/solve.js';
 import { WORK_KEY, loadWork, updateWork, isChecked } from '../js/platform/work.js';
 import { tokenize, train, nextCounts, windowOf, contextsSeen, copiedFraction, BOS, EOS, MAX_ORDER } from '../js/llm/ngram.js';
@@ -1407,6 +1408,117 @@ t('figura: em qualquer largura os números cabem nos pedaços, ou ela diz que n�
     }
   }
   assert(drawn > 1200 && tight < drawn / 3, `${drawn} desenhadas, ${tight} sem espaço`);
+});
+// Números como os da vida: metade deles perto de um redondo ou com fator fácil, para todos os caminhos aparecerem.
+const friendly = (i) => {
+  const n = (max) => 1 + Math.floor(calcRand() * max);
+  const easy = [4, 5, 8, 9, 16, 18, 19, 24, 25, 29, 36, 48, 50, 98, 99, 125, 198, 298];
+  const cents = i % 7 === 0 ? `,${10 + n(89)}` : '';
+  return [String(n([99, 999, 9999][i % 3])) + cents, String(i % 2 ? easy[Math.floor(calcRand() * easy.length)] : n(400)) + cents];
+};
+const U12 = 10n ** 12n;
+const micro = (s) => {
+  const [whole, frac = ''] = s.replace(/\./g, '').replace('−', '-').split(',');
+  return BigInt(whole + frac.padEnd(12, '0'));
+};
+const NUMBER = /\d[\d.]*(?:,\d+)?/g;
+const numbers = (s) => (s.match(NUMBER) || []).map((x) => x.replace(/\.$/, ''));
+t('caminhos: todos chegam ao resultado da folha, e cada linha anotada é uma conta certa', () => {
+  const seen = {};
+  for (let i = 0; i < 6000; i++) {
+    const op = ['add', 'sub', 'mul', 'div'][i % 4];
+    const [a, b] = friendly(i);
+    const sheet = build(op, a, b, { decimals: i % 8 < 4 });
+    if (sheet.error) continue;
+    const ways = waysOf(sheet);
+    same(ways[0].id, 'papel');
+    same(new Set(ways.map((w) => w.id)).size, ways.length, 'sem caminho repetido');
+    for (const w of ways.slice(1)) {
+      seen[`${op} ${w.id}`] = (seen[`${op} ${w.id}`] || 0) + 1;
+      const name = `${sheet.a} ${op} ${sheet.b}, ${w.name}`;
+      const eqs = w.steps.filter((s) => s.eq);
+      for (const s of eqs) {
+        const [left, right] = s.eq.split(' = ');
+        const read = (side) => side.match(/^([\d.,]+)(?: ([+−×÷]) ([\d.,]+))?$/).slice(1);
+        const [x, sign, y] = read(left);
+        const [z, sign2, v] = read(right);
+        const [X, Y, Z] = [micro(x), micro(y), micro(z)];
+        const ok = sign2 ? X * micro(v) === Z * Y : sign === '+' ? X + Y === Z : sign === '−' ? X - Y === Z : sign === '×' ? X * Y === Z * U12 : X * U12 === Z * Y;
+        assert(ok, `${name}: ${s.eq}`);
+        assert(s.ask && micro(String(s.ask.answer).replace('.', ',')) === (op === 'div' && w.id === 'partes' && sign === '×' ? X : Z), `${name}: a pergunta quer ${s.ask?.answer} e a linha diz ${s.eq}`);
+      }
+      const whole = `${w.steps.at(-1).say}`;
+      if (op === 'div' && w.id === 'partes' && !w.picture.exact) {
+        const [q, rest] = numbers(whole).map((x) => micro(x) / U12);
+        const [x, y] = [BigInt(sheet.nums.A), BigInt(sheet.nums.B)];
+        assert(q === x / y && rest === x % y, `${name}: ${whole}`);
+      } else same(micro(numbers(whole).at(-1)), micro(sheet.result.replace('−', '')), `${name}: ${whole}`);
+      same(/−/.test(whole), op === 'sub' && sheet.result.startsWith('−'), `${name}: o sinal`);
+      same(w.asks, eqs.length, name);
+      if (w.picture) {
+        const figure = figureOf(w.picture);
+        assert(!figure.none, `${name}: ${figure.none}`);
+        for (let k = 0; k < w.steps.length; k++) for (const quiet of [false, true]) assert(/[.?]$/.test(shown(figure, w.picture, k, { quiet }).say), `${name}, passo ${k}`);
+      }
+      for (const s of w.steps) assert(/\.$/.test(s.say) && !/undefined|NaN|null|\. \.|,,/.test(s.say + (s.ask ? s.ask.q + s.ask.blind : '')), `${name}: ${s.say}`);
+    }
+  }
+  same(Object.keys(seen).sort().join(', '), 'add partes, add redondo, div facil, div menores, div metade, div partes, mul facil, mul metade, mul partes, mul redondo, sub completar, sub partes, sub redondo', 'todos os caminhos foram exercitados');
+});
+t('caminhos: o que é preciso guardar é exatamente o que ainda vai ser usado, e a pergunta às cegas não entrega', () => {
+  for (let i = 0; i < 4000; i++) {
+    const op = ['add', 'sub', 'mul', 'div'][i % 4];
+    const [a, b] = friendly(i);
+    const sheet = build(op, a, b);
+    if (sheet.error) continue;
+    for (const w of waysOf(sheet).slice(1)) {
+      const name = `${sheet.a} ${op} ${sheet.b}, ${w.name}`;
+      // À vista: os números da conta e o que o caminho anuncia antes de começar.
+      const inView = new Set(['2', '10', '100', '1.000', ...numbers(`${label(sheet.nums.A, sheet.nums.pa)} ${label(sheet.nums.B, sheet.nums.pb)} ${w.steps[0].say}`)]);
+      w.steps.forEach((s, k) => {
+        const before = w.steps[k - 1]?.hold || [];
+        if (s.eq) {
+          const [left] = s.eq.split(' = ');
+          for (const x of numbers(left)) {
+            const own = op === 'div' && w.id === 'partes'; // o "quantas vezes" é a própria resposta
+            assert(inView.has(x) || before.includes(x) || (own && micro(x) / U12 === BigInt(s.ask.answer)), `${name}: ${s.eq} usa ${x}, que ninguém mandou guardar (${before})`);
+          }
+          for (const x of numbers(s.ask.blind)) assert(inView.has(x) || !before.includes(x), `${name}: “${s.ask.blind}” entrega ${x}`);
+        }
+        const later = w.steps.slice(k + 1).map((n) => `${n.eq || ''} ${n.say}`).join(' ');
+        for (const x of s.hold) assert(numbers(later).includes(x), `${name}: guardar ${x} depois de “${s.eq}” não serve para nada`);
+      });
+      same(w.load, Math.max(...w.steps.map((s) => s.hold.length)), name);
+    }
+  }
+});
+t('caminhos: a resposta aceita vírgula, ponto de milhar e o ponto do teclado', () => {
+  same(['197,4', '197.4', '1.200', '1200', '1.200,50', '0,25', 'x', ''].map((x) => readAnswer(x, { decimals: true })).join(), '197.4,197.4,1200,1200,1200.5,0.25,,');
+});
+t('caminhos: cada um aparece quando serve, e a conta do papel é contada direito', () => {
+  const ids = (op, a, b, o) => waysOf(build(op, a, b, o)).map((w) => w.id).join();
+  for (const [op, a, b, want, o] of [
+    ['mul', '48', '25', 'papel,partes,facil,redondo,metade'],
+    ['mul', '47', '36', 'papel,partes'],
+    ['mul', '7', '8', 'papel'],
+    ['mul', '30', '40', 'papel'],
+    ['add', '356', '298', 'papel,partes,redondo'],
+    ['add', '478', '6', 'papel,redondo'],
+    ['add', '300', '200', 'papel'],
+    ['sub', '502', '487', 'papel,partes,redondo,completar'],
+    ['sub', '5', '0', 'papel'],
+    ['div', '816', '8', 'papel,partes,metade'],
+    ['div', '987', '5', 'papel,partes,facil'],
+    ['div', '987', '5', 'papel,partes', { decimals: false }],
+    ['div', '5', '987', 'papel'],
+    ['div', '0', '5', 'papel'],
+    ['div', '0,3', '0,05', 'papel'],
+  ]) same(ids(op, a, b, o), want, `${a} ${op} ${b}`);
+  // Contado à mão: algarismos já escritos (um número), "vai um", linhas prontas, quociente, resto e produto.
+  for (const [op, a, b, asks, load] of [['add', '478', '356', 3, 2], ['add', '123', '456', 3, 1], ['mul', '48', '25', 6, 3], ['mul', '12', '3', 2, 1], ['mul', '7', '8', 1, 0], ['div', '816', '8', 6, 3]]) {
+    const [paper] = waysOf(build(op, a, b));
+    same(`${paper.asks} contas, ${paper.load}`, `${asks} contas, ${load}`, `${a} ${op} ${b} no papel`);
+  }
 });
 t('papel: lê número como se escreve aqui e explica o que não dá para fazer', () => {
   same(JSON.stringify([parseNumber('1.234,5'), parseNumber('12.5'), parseNumber(' 1.200 '), parseNumber('0,50'), parseNumber('007')]), '[{"units":12345,"places":1},{"units":125,"places":1},{"units":1200,"places":0},{"units":5,"places":1},{"units":7,"places":0}]');

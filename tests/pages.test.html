@@ -1739,6 +1739,92 @@ const TESTS = [
     const extra = win().performance.getEntriesByType('resource').map((r) => new URL(r.name).pathname).filter((p) => /\/js\/calc\/(?!state\.js)|\/vendor\/(?!fonts)/.test(p));
     same(extra.join(', '), '', 'só o que a página usa');
   }],
+  ['conta: caminhos resolvem a mesma conta, dizem o que guardar e se comparam no fim', async () => {
+    await boot('raciocinio.html', { hash: '#papel' });
+    await ready();
+    const mount = (op, a, b) => {
+      $(`[data-op="${op}"]`).click();
+      $('#paper [name=a]').value = a;
+      $('#paper [name=b]').value = b;
+      $('[data-setup]').requestSubmit();
+    };
+    const choose = (id) => {
+      $('[data-ways]').value = id;
+      $('[data-ways]').dispatchEvent(new (win().Event)('change', { bubbles: true }));
+    };
+    const walk = () => {
+      for (let i = 0; i < 40 && !/Conta pronta/.test(text('.pp-count')); i++) ($('#paper [data-tell]') || $('#paper [data-next]')).click();
+    };
+    const held = () => $$('.pp-mind li').map((x) => x.textContent).join();
+    const setup = () => $('#paper [name=a]').value + ' ' + $('#paper [name=b]').value;
+    mount('mul', '48', '25');
+    assert(!$('.pp-ways'), 'ninguém compara antes de fazer');
+    choose('partes');
+    same(doc().activeElement, $('[data-ways]'), 'o foco fica na escolha');
+    for (let i = 0; i < 4; i++) $('#paper [data-next]').click();
+    same(setup(), '48 25', 'a conta é a mesma');
+    same($$('.pp-track li').map((x) => x.textContent).join(' | '), '40 × 20 = 800 | 40 × 5 = 200 | 800 + 200 = 1.000 | 8 × 20 = 160');
+    same(held(), '1.000,160', 'o que guardar agora');
+    same(text('.fg-say'), '8 × 20 = 160.', 'a figura acompanha');
+    walk();
+    same($$('.pp-ways tbody tr').length, 5, 'o papel e quatro caminhos');
+    same(saved(CALC_KEY).completed.join(), 'ver', 'um caminho só ainda não é comparar');
+    $('[data-compare]').click();
+    same(doc().activeElement, $('.pp-ways h3'), 'leva à comparação');
+    $('[data-follow="facil"]').click();
+    same(setup(), '48 25', 'outro caminho, mesma conta');
+    same($('[data-ways]').value, 'facil');
+    $('[data-mode="esconder"]').click();
+    const send = (v) => {
+      $('#pp-answer').value = v;
+      $('.pp-ask').requestSubmit();
+    };
+    $('#paper [data-next]')?.click();
+    send('4.800');
+    same(held(), '?um número', 'sozinho, só se sabe quantos são');
+    assert(!/4\.?800/.test(text('#paper .pp-desk')), 'e o número não está em lugar nenhum');
+    same(text('.pp-ask label'), 'Tire a metade do que você tem. Quanto dá?');
+    send('2400');
+    send('1200');
+    assert(/Conta pronta/.test(text('.pp-count')) && /^Certo\. Pronto: 1\.200\./.test(text('.pp-say')), `acertar a última já fecha: ${text('.pp-say')}`);
+    assert(/48 × 100 = 4\.800/.test(text('.pp-track')), 'e as linhas aparecem para comparar');
+    same(saved(CALC_KEY).completed.join(), 'ver,esconder,caminhos', 'dois caminhos para a mesma conta');
+    $('#paper [data-random]').click();
+    same($('[data-ways]').value, 'facil', 'sortear dá outra conta em que o caminho serve');
+    // Resposta com vírgula, e escolha que não serve mais volta ao papel.
+    mount('div', '987', '5');
+    choose('facil');
+    $('[data-mode="prever"]').click();
+    $('#paper [data-next]')?.click();
+    send('1974');
+    send('197,4');
+    assert(/Pronto: 197,4\./.test(text('.pp-say')), text('.pp-say'));
+    $('#paper [name=b]').value = '7';
+    $('[data-setup]').requestSubmit();
+    same($('[data-ways]').value, 'papel', 'dividir por 7 não tem atalho');
+    mount('mul', '7', '8');
+    assert(!$('[data-ways]') && $('.pp-sheet'), 'tabuada não oferece caminho');
+    noOverflow();
+  }],
+  ['conta: os caminhos cabem no celular, com a comparação', async () => {
+    await boot('raciocinio.html', { hash: '#papel', width: 360, height: 740 });
+    await ready();
+    for (const [op, a, b] of [['mul', '98', '25'], ['sub', '987654', '123498'], ['div', '9216', '16'], ['add', '899,98', '456,75']]) {
+      $(`[data-op="${op}"]`).click();
+      $('#paper [name=a]').value = a;
+      $('#paper [name=b]').value = b;
+      $('[data-setup]').requestSubmit();
+      for (const id of [...$('[data-ways]').options].map((o) => o.value)) {
+        $('[data-ways]').value = id;
+        $('[data-ways]').dispatchEvent(new (win().Event)('change', { bubbles: true }));
+        while ($('#paper [data-next]')) $('#paper [data-next]').click();
+        noOverflow();
+        const wide = $('.pp-scroll');
+        assert(id === 'papel' || wide.scrollWidth <= wide.clientWidth + 1, `${a} ${op} ${b}, ${id}: as linhas cabem`);
+      }
+      for (const btn of $$('#paper .btn, #paper select')) assert(btn.getBoundingClientRect().height >= 40, `${text_(btn)}: ${btn.getBoundingClientRect().height}px`);
+    }
+  }],
   ['conta: o que não dá para fazer é explicado, sem apagar a folha nem virar HTML', async () => {
     await boot('raciocinio.html', { hash: '#papel' });
     await ready();

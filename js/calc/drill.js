@@ -111,10 +111,13 @@ export function buildSet(levels, rand) {
   return out;
 }
 
-/** Lê a resposta digitada: aceita espaço, ponto de milhar e sinal. Devolve null quando não é um número inteiro. */
-export function readAnswer(text) {
-  const s = String(text ?? '').trim().replace(/[\s.]/g, '').replace('−', '-').replace(/^R\$/i, '').replace(/,0+$/, '');
-  return /^-?\d{1,12}$/.test(s) ? Number(s) : null;
+/**
+ * Lê a resposta digitada: aceita espaço, ponto de milhar e sinal. Devolve null quando não é um número inteiro.
+ * Com `decimals`, aceita também vírgula, e o ponto de quem digita "197.4" no teclado do celular.
+ */
+export function readAnswer(text, { decimals = false } = {}) {
+  const s = String(text ?? '').trim().replace(decimals ? /^(-?\d+)\.(\d{1,2}|\d{4,})$/ : /^$/, '$1,$2').replace(/[\s.]/g, '').replace('−', '-').replace(/^R\$/i, '').replace(/,0+$/, '');
+  return (decimals ? /^-?\d{1,12}(,\d{1,6})?$/ : /^-?\d{1,12}$/).test(s) ? Number(s.replace(',', '.')) : null;
 }
 
 export const isRight = (q, given) => given !== null && given === q.answer;
