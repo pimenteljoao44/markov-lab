@@ -70,6 +70,16 @@ export const PHASES = [
           explica('explica-gradiente', 'Treinar um modelo é descer uma ladeira. Ladeira de quê, e quem decide o tamanho do passo?'),
         ],
       },
+      {
+        id: 'restos',
+        title: 'Resto e arredondamento',
+        problem: 'O fechamento do mês não bate por três centavos, e ninguém errou nenhuma conta. Para onde eles foram?',
+        use: 'explicar uma diferença de centavos e decidir onde ela fica, em vez de caçar um erro que não existe.',
+        items: [
+          lab('raciocinio'),
+          explica('explica-restos', 'R$ 100,00 em três parcelas iguais deixam 1 centavo sobrando. Para onde ele vai, quem decide isso, e o que acontece quando dois sistemas decidem diferente?'),
+        ],
+      },
     ],
   },
   {

@@ -29,6 +29,7 @@ import { allItems } from '../js/platform/syllabus.js';
 import { LLM_CHALLENGES } from '../js/llm/challenges.js';
 import { TERMS } from '../js/platform/cards.js';
 import { WORK_KEY } from '../js/platform/work.js';
+import { CALC_KEY, GOALS } from '../js/calc/state.js';
 import { RUBRICS } from '../js/platform/rubrics.js';
 import { EOS } from '../js/llm/ngram.js';
 import { CHALLENGES } from '../js/challenges/definitions.js';
@@ -36,7 +37,7 @@ import { COURSE } from '../js/learn/course.js';
 
 const NOTEBOOK = 'llmlab:caderno';
 const VEC_NOTEBOOK = 'vectorlab:caderno';
-const KEYS = [TRAIL_KEY, TRAIL_UI_KEY, REVIEW_KEY, LOG_KEY, WORK_KEY, LLM_KEY, NOTEBOOK, VEC_KEY, VEC_NOTEBOOK, 'markovlab:v3', 'markovlab:course', 'markovlab:coach'];
+const KEYS = [TRAIL_KEY, TRAIL_UI_KEY, REVIEW_KEY, LOG_KEY, WORK_KEY, CALC_KEY, LLM_KEY, NOTEBOOK, VEC_KEY, VEC_NOTEBOOK, 'markovlab:v3', 'markovlab:course', 'markovlab:coach'];
 const BASE = new URL('../', location.href).href;
 const out = document.getElementById('out');
 const backup = Object.fromEntries(KEYS.map((k) => [k, localStorage.getItem(k)]));
@@ -164,14 +165,17 @@ async function noExternalRequests(page) {
 }
 
 const LONG = 'Uma explicação escrita com as próprias palavras, comprida o bastante para contar como explicada.';
-/** Tudo da fase 0 feito: os laboratórios que existem, as leituras e as três explicações. */
+/** O treino de hoje já feito: para testar o resto da sessão. */
+const WARM = { [CALC_KEY]: { completed: GOALS.map((g) => g.id), level: { conta: 1, logica: 1 }, days: { [dayKey(new Date())]: { right: 4, total: 5 } } } };
+/** Tudo da fase 0 feito: os laboratórios que existem, as leituras e as explicações. */
 const PHASE0_DONE = {
+  ...WARM,
   [VEC_KEY]: { completed: VEC_CHALLENGES.map((c) => c.id) },
   'markovlab:v3': { completed: CHALLENGES.map((c) => c.id) },
   'markovlab:course': { done: COURSE.map((s) => s.id) },
   [TRAIL_KEY]: {
     checks: ['khan-estatistica', '3b1b-algebra', '3b1b-calculo'],
-    notes: { 'explica-processos': LONG, 'explica-vetores': LONG, 'explica-gradiente': LONG },
+    notes: { 'explica-processos': LONG, 'explica-vetores': LONG, 'explica-gradiente': LONG, 'explica-restos': LONG },
   },
 };
 const closedPhases = () => $$('.phase.closed').map((p) => p.dataset.phase).join();
@@ -196,7 +200,7 @@ function captureDownloads() {
 const TESTS = [
   // ── 0. Só o que é da página
   ['as páginas trazem a política que barra conteúdo de fora', async () => {
-    for (const page of ['index.html', 'markov.html', 'llm.html', 'vectors.html', 'revisar.html', 'entrega.html']) {
+    for (const page of ['index.html', 'markov.html', 'llm.html', 'vectors.html', 'revisar.html', 'entrega.html', 'raciocinio.html']) {
       const source = await (await fetch(`${BASE}${page}`)).text();
       const policy = source.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1] || '';
       assert(/default-src 'self'/.test(policy), `${page}: sem política`);
@@ -225,7 +229,8 @@ const TESTS = [
     same($$('.phase').length, 5, 'fases');
     assert($$('.item').length > 30, 'itens');
     same(text('.total-pct'), '0%', 'progresso');
-    assert(/Laboratório de Markov/.test(text('.next-title')), text('.next-title'));
+    same(text('.ss-steps .now .next-title'), 'Aquecer a cabeça', 'o primeiro passo é curto');
+    assert(/Laboratório de Markov/.test(text('[data-step="next"]')), 'e o próximo passo da trilha já aparece');
     await doc().fonts.ready;
     await noExternalRequests('index.html');
     assert(!$('#boot-error'), 'sem mensagem de erro');
@@ -908,7 +913,7 @@ const TESTS = [
     namedControls();
   }],
   ['Hoje: módulo começado libera cartões e o botão leva à revisão', async () => {
-    await boot('index.html', { storage: STARTED });
+    await boot('index.html', { storage: { ...STARTED, ...WARM } });
     await ready();
     assert(text('[data-step="review"]').includes(`Revisar ${NEW_PER_DAY} cartões`), text('[data-step="review"]'));
     assert($('[data-step="review"]').classList.contains('now'), 'a revisão vem antes do próximo passo');
@@ -1276,7 +1281,7 @@ const TESTS = [
     assert($('[data-check="lgpd"]').checked, 'o progresso continua');
   }],
   ['topo: nenhum link fica escondido atrás de outra peça, em nenhuma largura de computador', async () => {
-    for (const page of ['index.html', 'markov.html', 'llm.html', 'vectors.html', 'revisar.html', 'entrega.html']) {
+    for (const page of ['index.html', 'markov.html', 'llm.html', 'vectors.html', 'revisar.html', 'entrega.html', 'raciocinio.html']) {
       await boot(page);
       await ready();
       await doc().fonts.ready;
@@ -1304,7 +1309,7 @@ const TESTS = [
 
   // ── A jornada: uma tela leva à outra, sem beco e sem procurar
   ['menu: é o mesmo em todas as páginas, diz onde a pessoa está e fecha como um menu', async () => {
-    const pages = ['index.html', 'revisar.html', 'entrega.html', 'markov.html', 'llm.html', 'vectors.html'];
+    const pages = ['index.html', 'revisar.html', 'entrega.html', 'raciocinio.html', 'markov.html', 'llm.html', 'vectors.html'];
     const navs = [];
     for (const page of pages) navs.push((await (await fetch(`${BASE.replace(location.origin, `${location.origin}/__raw`)}${page}`)).text()).match(/<nav class="site-nav"[\s\S]*?<\/nav>/)?.[0].replace(/\r/g, ''));
     for (const [i, nav] of navs.entries()) same(nav, navs[0], `menu de ${pages[i]}`);
@@ -1323,10 +1328,15 @@ const TESTS = [
     doc().body.click();
     assert(!labs.open, 'clicar fora fecha');
   }],
-  ['sessão: um só botão cheio, na ordem revisar, próximo passo, explicar', async () => {
+  ['sessão: um só botão cheio, na ordem aquecer, revisar, próximo passo, explicar', async () => {
     await boot('index.html', { storage: STARTED });
     await ready();
-    same($$('.ss-steps li').map((li) => li.dataset.step).join(), 'review,next,explain');
+    same($$('.ss-steps li').map((li) => li.dataset.step).join(), 'warm,review,next', 'três por fazer, no máximo');
+    same($('.session .btn-primary').getAttribute('href'), 'raciocinio.html', 'aquecer vem primeiro');
+    await boot('index.html', { storage: { ...STARTED, ...WARM } });
+    await ready();
+    same($$('.ss-steps li').map((li) => li.dataset.step).join(), 'warm,review,next,explain');
+    assert(/4 de 5 no treino de hoje/.test(text('[data-step="warm"].done')), text('[data-step="warm"]'));
     same($$('.session .btn-primary').length, 1, 'um só botão principal');
     same($('.session .btn-primary').getAttribute('href'), 'revisar.html');
     same($('.session .btn-primary').getAttribute('aria-label'), `Começar: Revisar ${NEW_PER_DAY} cartões`, 'o nome diz o que começa');
@@ -1349,6 +1359,7 @@ const TESTS = [
     const items = allItems().map((x) => x.item);
     const rest = {
       ...basic,
+      ...WARM,
       [LLM_KEY]: { completed: LLM_CHALLENGES.map((c) => c.id) },
       [VEC_KEY]: { completed: VEC_CHALLENGES.map((c) => c.id) },
       [TRAIL_KEY]: { checks: items.map((i) => i.id), notes: Object.fromEntries(items.filter((i) => i.kind === 'explica').map((i) => [i.id, LONG])) },
@@ -1499,7 +1510,7 @@ const TESTS = [
     await boot('index.html', { storage: PHASE0_DONE });
     await ready();
     assert($('[data-item="explica-vetores"]').classList.contains('done'), 'a explicação que já contava continua contando');
-    assert(/3 explicações escritas, 1 para conferir/.test(text('.wrote')), 'só cobra a que tem lista');
+    assert(/4 explicações escritas, 2 para conferir/.test(text('.wrote')), 'só cobra a que tem lista');
     assert(!$('[data-item="explica-processos"] [data-rubric]') && !/Conferida/.test(text('[data-item="explica-processos"]')), 'sem lista, sem botão');
   }],
   ['autocorreção: duas abas não apagam a marca uma da outra', async () => {
@@ -1579,7 +1590,7 @@ const TESTS = [
     await until(() => saved(WORK_KEY).docs['entrega-ficha'].numero === 'daqui', 'gravar o daqui');
     same(saved(WORK_KEY).docs['entrega-ficha'].quem, 'da outra aba', 'sem apagar o de lá');
   }],
-  ...[[1366, 633], [375, 812]].map(([width, height]) => [`jornada inteira em ${width}×${height}: cada tela leva à seguinte, da revisão à explicação conferida`, async () => {
+  ...[[1366, 633], [375, 812]].map(([width, height]) => [`jornada inteira em ${width}×${height}: cada tela leva à seguinte, do aquecimento à explicação conferida`, async () => {
     const before = VEC_CHALLENGES.slice(0, -1).map((c) => c.id);
     await boot('index.html', {
       width, height,
@@ -1591,6 +1602,13 @@ const TESTS = [
     });
     await ready();
     await follow($('.session .btn-primary'));
+    same(where(), 'raciocinio.html', '0. aquecer');
+    for (let i = 0; i < 5; i++) {
+      $('[data-skip]').click();
+      $('[data-next]').click();
+    }
+    noOverflow();
+    await follow($('#drill .btn-primary'));
     same(where(), 'revisar.html', '1. revisar');
     await answerAll(NEW_PER_DAY);
     await follow($('#review .btn-primary'));
@@ -1609,6 +1627,170 @@ const TESTS = [
     same($('.item.next').dataset.item, '3b1b-calculo', 'que já é outro');
     noOverflow();
   }]),
+
+  // ── Conta e lógica
+  ['conta: o treino corrige, ensina o caminho, sobe de nível e vira o passo feito da sessão', async () => {
+    await boot('raciocinio.html');
+    await ready();
+    await noExternalRequests('raciocinio.html');
+    namedControls();
+    /** Resolve as perguntas do nível 1 lendo só o que está na tela, como a pessoa. */
+    const solve = () => {
+      const q = $('#dr-q').textContent;
+      if (/^O pedido só sai/.test(q)) {
+        const [a, b] = [/Agora: o crédito está/.test(q), !/não há estoque/.test(q)];
+        return $$('[data-option]')[(/ OU /.test(q) ? a || b : a && b) ? 0 : 1].click();
+      }
+      const lines = q.split('\n');
+      let value;
+      if (lines.length > 1) value = (Number(lines[0].split('= ')[1]) + Number(lines[1].split('+ ')[1])) * Number(lines[2].split('× ')[1]);
+      else {
+        const [a, sign, b] = q.split(' ');
+        value = { '+': +a + +b, '−': a - b, '×': a * b }[sign];
+      }
+      $('#drill input').value = String(value);
+      $('#drill form').requestSubmit();
+    };
+    for (let i = 0; i < 5; i++) {
+      same(text('#drill .rv-count'), `Pergunta ${i + 1} de 5`);
+      assert(!$('.rv-a'), 'nenhuma pista antes de responder');
+      solve();
+      same(text('#drill .rv-a-label'), 'Certo', $('#dr-q').textContent);
+      assert(text('#drill .rv-a-text').length > 10, 'mostra o caminho mesmo quando acerta');
+      same(doc().activeElement, $('[data-next]'), 'Enter já segue');
+      $('[data-next]').click();
+    }
+    same(text('#drill h2'), '5 de 5');
+    assert(/Conta: nível 2, subiu/.test(text('#drill')) && /Lógica e código: nível 2, subiu/.test(text('#drill')), text('#drill'));
+    const calc = saved(CALC_KEY);
+    same(JSON.stringify([calc.level, calc.days[todayKey()], calc.completed]), '[{"conta":2,"logica":2},{"right":5,"total":5},["treino"]]');
+    same(saved(LOG_KEY).days.join(), todayKey(), 'conta como dia de estudo');
+    same($('#drill [data-onward]').getAttribute('href'), 'markov.html', 'e leva ao próximo passo da sessão');
+    $('[data-again]').click();
+    assert(/nível 2/.test(text('#drill .kind')), 'mais cinco, já no nível novo');
+    await boot('index.html', { storage: { [CALC_KEY]: calc } });
+    await ready();
+    assert(/5 de 5 no treino de hoje/.test(text('[data-step="warm"].done')), text('.session'));
+  }],
+  ['conta: errar mostra a resposta, abre a folha da mesma conta e deixa voltar ao treino', async () => {
+    await boot('raciocinio.html');
+    await ready();
+    const prompt = text('#dr-q');
+    $('#drill input').value = 'abc';
+    $('#drill form').requestSubmit();
+    assert(/Digite só o número/.test(text('.dr-note')), 'texto não conta como erro');
+    $('#drill input').value = '999999';
+    $('#drill form').requestSubmit();
+    assert(/^A resposta é/.test(text('#drill .rv-a-label')), text('#drill .rv-a-label'));
+    $('[data-paper]').click();
+    assert($('#drill').hidden && !$('#paper').hidden, 'abre a folha');
+    const [a, , b] = prompt.split(' ');
+    const shownPair = [$('#paper [name=a]').value, $('#paper [name=b]').value].map(Number).sort().join();
+    same(shownPair, [a, b].map(Number).sort().join(), 'com os mesmos números');
+    $('#back').click();
+    assert(!$('#drill').hidden && text('#dr-q') === prompt, 'o treino continua onde estava');
+  }],
+  ['conta: no papel, ver mostra a divisão inteira no lugar certo, com botões e com setas', async () => {
+    await boot('raciocinio.html', { hash: '#papel' });
+    await ready();
+    const row = (r) => $$('.pp-d').filter((d) => d.style.gridRowStart === String(r)).sort((x, y) => x.style.gridColumnStart - y.style.gridColumnStart).map((d) => d.textContent).join('');
+    same(row(1), '8168', 'dividendo e divisor');
+    while ($('#paper [data-next]')) $('#paper [data-next]').click();
+    same([1, 2, 3, 4, 5].map(row).join(' | '), '8168 | −8102 | 016 | −16 | 0', 'a folha pronta');
+    assert(/A conta fechou|a conta fechou/.test(text('.pp-say')) && /102 × 8 = 816/.test(text('.pp-say')), 'com a prova');
+    same(saved(CALC_KEY).completed.join(), 'ver', 'meta alcançada');
+    same(text('#paper [data-step-up]'), 'Agora prever os passos', 'e o passo seguinte é tirar um pouco do apoio');
+    $('[data-mode="ver"]').click();
+    doc().activeElement.blur();
+    pressKey(doc().body, 'ArrowRight');
+    pressKey(doc().body, 'ArrowRight');
+    assert(/^Passo 3 de/.test(text('.pp-count')), text('.pp-count'));
+    pressKey(doc().body, 'ArrowLeft');
+    assert(/^Passo 2 de/.test(text('.pp-count')), 'e volta');
+  }],
+  ['conta: o que não dá para fazer é explicado, sem apagar a folha nem virar HTML', async () => {
+    await boot('raciocinio.html', { hash: '#papel' });
+    await ready();
+    const before = $('.pp-sheet').innerHTML;
+    for (const [value, reason] of [['0', /Não existe divisão por zero/], ['<img src=x>', /Não entendi/], ['', /Digite os dois números/]]) {
+      $('#paper [name=b]').value = value;
+      $('[data-setup]').requestSubmit();
+      assert(reason.test(text('.pp-error')), `${value}: ${text('.pp-error')}`);
+      same($('.pp-sheet').innerHTML, before, 'a folha continua');
+    }
+    assert(!$('#paper img'), 'nada vira HTML');
+    $('#paper [name=a]').value = '100';
+    $('#paper [name=b]').value = '3';
+    $('#paper [name=decimals]').checked = false;
+    $('[data-setup]').requestSubmit();
+    while ($('#paper [data-next]')) $('#paper [data-next]').click();
+    assert(/Sobrou 1/.test(text('.pp-say')) && /33 × 3 \+ 1 = 100/.test(text('.pp-say')), text('.pp-say'));
+  }],
+  ['conta: prever pede o próximo algarismo, aceita uma segunda tentativa e não trava', async () => {
+    await boot('raciocinio.html', { hash: '#papel' });
+    await ready();
+    $('[data-mode="prever"]').click();
+    $('#paper [data-next]').click();
+    same(text('.pp-ask label'), 'Quantas vezes 8 cabe em 8?');
+    const send = (v) => {
+      $('#pp-answer').value = v;
+      $('.pp-ask').requestSubmit();
+    };
+    send('3');
+    assert(/Tente mais uma vez/.test(text('.pp-say')) && $('.pp-ask'), 'segunda chance');
+    send('1');
+    assert(/^Certo\./.test(text('.pp-say')), text('.pp-say'));
+    same(doc().activeElement, $('#pp-answer'), 'o foco já está na próxima resposta');
+    send('9');
+    send('9');
+    assert(/Ainda não\. Era 0\./.test(text('.pp-say')), 'na segunda, diz e segue');
+    for (let i = 0; i < 30 && !/Conta pronta/.test(text('.pp-count')); i++) $('#paper [data-tell]') ? $('#paper [data-tell]').click() : $('#paper [data-next]').click();
+    assert(/de primeira 0 de \d+ passos/.test(text('.pp-score')), text('.pp-score'));
+    same(saved(CALC_KEY).completed.join(), 'prever');
+  }],
+  ['conta: de cabeça, a folha some, a pergunta não entrega números e no fim tudo aparece', async () => {
+    await boot('raciocinio.html', { hash: '#papel' });
+    await ready();
+    $('[data-mode="esconder"]').click();
+    $('#paper [data-next]').click();
+    let asked = 0;
+    for (let i = 0; i < 30 && !/Conta pronta/.test(text('.pp-count')); i++) {
+      const seen = $$('.pp-d').filter((d) => d.textContent && !d.classList.contains('given'));
+      same(seen.length, 0, `à vista: ${seen.map((d) => d.textContent)}`);
+      if (!$('.pp-ask')) {
+        $('#paper [data-next]').click();
+        continue;
+      }
+      asked++;
+      same((text('.pp-ask label').match(/\d+/g) || []).filter((n) => n !== '8').join(), '', `a pergunta entrega o caminho: ${text('.pp-ask label')}`);
+      $('#pp-answer').value = '7';
+      $('.pp-ask').requestSubmit();
+      if (!/Conta pronta/.test(text('.pp-count')) && $('.pp-ask') && /Tente mais/.test(text('.pp-say'))) $('[data-tell]').click();
+    }
+    assert(asked >= 5, `${asked} perguntas`);
+    assert($$('.pp-d.result').map((d) => d.textContent).join('').includes('102'), 'no fim a folha aparece para comparar');
+    assert(/Compare a folha com a que você imaginou/.test(text('.pp-score')), text('.pp-score'));
+    assert($('#paper .btn-primary'), 'e não é um beco');
+  }],
+  ['conta: cabe no celular, com botões do tamanho do dedo, nas quatro contas', async () => {
+    await boot('raciocinio.html', { hash: '#papel', width: 360, height: 740 });
+    await ready();
+    for (const op of ['add', 'sub', 'mul', 'div']) {
+      $(`[data-op="${op}"]`).click();
+      $('#paper [name=a]').value = '987654';
+      $('#paper [name=b]').value = op === 'mul' ? '4321' : '123';
+      $('[data-setup]').requestSubmit();
+      const next = $('#paper [data-next]').getBoundingClientRect();
+      assert(next.bottom < 740, `${op}: o botão de seguir fica à vista (${Math.round(next.bottom)} px)`);
+      while ($('#paper [data-next]')) $('#paper [data-next]').click();
+      noOverflow();
+    }
+    for (const b of $$('#paper .btn, #paper .seg button')) assert(b.getBoundingClientRect().height >= 40, `${text_(b)}: ${b.getBoundingClientRect().height}px`);
+    await boot('raciocinio.html', { width: 360, height: 740, storage: { [CALC_KEY]: 'lixo' } });
+    await ready();
+    noOverflow();
+    assert(!$('#boot-error') && /nível 1/.test(text('#drill .kind')), 'salvamento quebrado recomeça do nível 1');
+  }],
 
   // ── Busca na trilha
   ['Busca: um termo já mostra a resposta, sem sair da janela', async () => {

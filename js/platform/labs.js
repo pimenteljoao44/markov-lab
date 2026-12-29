@@ -8,8 +8,19 @@ import { LLM_CHALLENGES } from '../llm/challenges.js';
 import { LLM_KEY } from '../llm/state.js';
 import { VEC_CHALLENGES } from '../vectors/challenges.js';
 import { VEC_KEY } from '../vectors/state.js';
+import { CALC_KEY, GOALS } from '../calc/state.js';
 
 export const LABS = {
+  raciocinio: {
+    title: 'Conta e lógica',
+    href: 'raciocinio.html',
+    blurb: 'Faça as quatro contas no papel, passo a passo, até caberem na cabeça, e treine cinco perguntas por dia.',
+    tags: 'divisão, multiplicação, soma, subtração, tabuada, porcentagem, cálculo mental, raciocínio lógico, condição, resto',
+    storage: [CALC_KEY],
+    daily: true, // usado todo dia no aquecimento: isso não quer dizer que a pessoa começou o módulo dele
+    counts: 'metas',
+    progress: [{ key: CALC_KEY, field: 'completed', ids: GOALS.map((g) => g.id), essential: ['ver', 'treino'] }],
+  },
   markov: {
     title: 'Laboratório de Markov',
     href: 'markov.html',

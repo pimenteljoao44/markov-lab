@@ -31,6 +31,11 @@ const CARDS = [
   term('minimo-local', 'gradiente', 'Por que a descida de gradiente pode parar num ponto que não é o melhor?', 'Porque ela só enxerga a inclinação em volta. Num mínimo local a inclinação é zero e o passo some, mesmo que exista um ponto mais baixo longe dali.', 'otimização'),
   term('sobreajuste', 'gradiente', 'O erro no treino continua caindo, mas o erro em dados novos começou a subir. O que está acontecendo?', 'Sobreajuste: o modelo está decorando os exemplos em vez de aprender o padrão. Por isso se mede em dados que ele não viu, e é a hora de parar o treino ou simplificar o modelo.', 'overfitting generalizar'),
 
+  term('resto', 'restos', 'O que o resto de uma divisão diz, além de "sobrou"?', 'Em que ponto do ciclo você está. 17 dividido por 5 deixa 2: faltam 3 para fechar o próximo grupo. É assim que se descobre se um número é par, que dia da semana cai uma data ou para qual fila vai um pedido.', 'módulo mod ciclo'),
+  term('centavos', 'restos', 'Por que R$ 100,00 em três parcelas iguais não fecha?', 'Três vezes 33,33 dá 99,99: sobra 1 centavo. Alguém precisa decidir onde ele fica, em geral na primeira ou na última parcela. Sem regra escrita, cada sistema escolhe a sua e a conferência não bate.', 'parcela diferença fechamento'),
+  term('ordem-arredondar', 'restos', 'Arredondar cada item e depois somar dá o mesmo que somar e só então arredondar?', 'Nem sempre. Três itens de 0,333 arredondados um a um somam 0,99; somados primeiro, dão 0,999, que arredonda para 1,00. A ordem é uma decisão, e os dois lados precisam usar a mesma.', 'arredondamento'),
+  term('ponto-flutuante', 'restos', 'Por que um programa pode dizer que 0,1 + 0,2 não é exatamente 0,3?', 'Porque o tipo numérico comum guarda o número em base 2, e 0,1 não cabe exato em base 2. Para dinheiro, use um tipo decimal ou conte em centavos inteiros.', 'float centavos dinheiro'),
+
   // ── Fase 1: como um LLM funciona
   term('token', 'mecanica', 'O que é um token?', 'O pedaço de texto que o modelo enxerga: pode ser uma palavra, parte de uma palavra ou pontuação. O modelo prevê um token por vez.'),
   term('temperatura', 'mecanica', 'O que a temperatura faz no sorteio do próximo token?', 'Controla o quanto o sorteio se espalha. Em 0, escolhe sempre o mais provável; mesmo assim, a API de um modelo comercial ainda pode variar um pouco entre chamadas iguais. Valores altos dão mais variedade e mais risco de erro.', 'determinístico repetível'),
@@ -90,6 +95,7 @@ const TIPS = { cosseno: 'cosseno', 'produto-escalar': 'produto', norma: 'norma',
 const ENGLISH = {
   'sem-memoria': 'memoryless, Markov property', absorvente: 'absorbing state', estacionaria: 'stationary distribution', amostra: 'sample size', 'matriz-transicao': 'transition matrix', correlacao: 'correlation vs. causation',
   cosseno: 'cosine similarity', 'produto-escalar': 'dot product', norma: 'norm, magnitude', embedding: 'embedding', 'distancia-reta': 'Euclidean distance', normalizar: 'normalization, unit vector', 'parecido-verdadeiro': 'semantic search',
+  resto: 'remainder, modulo', 'ordem-arredondar': 'rounding', 'ponto-flutuante': 'floating point',
   gradiente: 'gradient', 'taxa-aprendizado': 'learning rate', treinar: 'training, loss', derivada: 'derivative', 'minimo-local': 'local minimum', sobreajuste: 'overfitting',
   token: 'token', temperatura: 'temperature', 'topk-topp': 'top-k, top-p (nucleus sampling)', alucinacao: 'hallucination', 'janela-contexto': 'context window', 'exemplos-prompt': 'few-shot prompting',
   'linha-base': 'baseline', 'acerto-engana': 'accuracy paradox', 'precisao-revocacao': 'precision and recall',

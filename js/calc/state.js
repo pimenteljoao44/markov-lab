@@ -1,0 +1,51 @@
+// O que o laboratório "Conta e lógica" guarda: níveis, dias de treino e as metas que contam na trilha.
+import { isDay } from '../platform/review.js';
+import { MAX_LEVEL } from './drill.js';
+
+export const CALC_KEY = 'raciocinio:v1';
+
+/** Metas do laboratório: os três jeitos de fazer uma conta, do papel até a cabeça, e o primeiro treino. */
+export const GOALS = [
+  { id: 'ver', title: 'Ver uma conta inteira no papel' },
+  { id: 'prever', title: 'Prever cada passo antes de ele aparecer' },
+  { id: 'esconder', title: 'Fazer uma conta com o papel escondido' },
+  { id: 'treino', title: 'Terminar um treino de cinco perguntas' },
+];
+const MAX_DAYS = 120;
+const level = (v) => (Number.isInteger(v) && v >= 1 && v <= MAX_LEVEL ? v : 1);
+
+/** { completed, level: { conta, logica }, days: { dia: { right, total } } }, sempre válido. */
+export function loadCalc(storage = localStorage) {
+  let saved = {};
+  try {
+    saved = JSON.parse(storage.getItem(CALC_KEY)) || {};
+  } catch {
+    /* salvamento corrompido: começa do nível 1 */
+  }
+  const days = {};
+  if (saved.days && typeof saved.days === 'object') {
+    for (const [day, r] of Object.entries(saved.days).sort().slice(-MAX_DAYS)) {
+      if (isDay(day) && Number.isInteger(r?.right) && Number.isInteger(r?.total) && r.right >= 0 && r.right <= r.total && r.total <= 1000) days[day] = { right: r.right, total: r.total };
+    }
+  }
+  const ids = GOALS.map((g) => g.id);
+  return {
+    completed: Array.isArray(saved.completed) ? ids.filter((id) => saved.completed.includes(id)) : [],
+    level: { conta: level(saved.level?.conta), logica: level(saved.level?.logica) },
+    days,
+  };
+}
+
+/** Muda por cima do que está salvo agora: outra aba pode ter treinado também. */
+export function updateCalc(change, storage = localStorage) {
+  const calc = loadCalc(storage);
+  change(calc);
+  try {
+    storage.setItem(CALC_KEY, JSON.stringify(calc));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export const warmedUp = (day, storage = localStorage) => Boolean(loadCalc(storage).days[day]);

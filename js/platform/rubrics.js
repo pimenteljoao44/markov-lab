@@ -2,11 +2,18 @@
 // A lista só aparece depois de escrever, senão vira cola. Cada ponto aponta o cartão que o explica.
 // O `id` do ponto fica salvo no que a pessoa marcou: não muda depois de publicado.
 //
-// Só dois módulos têm lista por enquanto, de propósito: o formato vai ser usado antes de ir para os outros.
+// Poucos módulos têm lista por enquanto, de propósito: o formato vai ser usado antes de ir para os outros.
 
 const point = (id, text, card) => ({ id, text, card: `t-${card}` });
 
 export const RUBRICS = {
+  'explica-restos': [
+    point('conta', 'Mostra a conta: três vezes 33,33 dá 99,99, e falta 1 centavo.', 'centavos'),
+    point('regra', 'Diz que alguém precisa escolher onde o centavo fica, e dá um exemplo de regra.', 'centavos'),
+    point('dois-lados', 'Explica que, com regras diferentes, os dois sistemas estão certos sozinhos e errados juntos.', 'ordem-arredondar'),
+    point('ordem', 'Lembra que a ordem de arredondar e somar também muda o total.', 'ordem-arredondar'),
+    point('evitar', 'Propõe como evitar: regra escrita, centavos inteiros ou tipo decimal, e quem confere.', 'ponto-flutuante'),
+  ],
   'explica-vetores': [
     point('direcao', 'Diz que o produto escalar cresce quando as setas apontam para o mesmo lado e dá zero quando são perpendiculares.', 'cosseno'),
     point('tamanho', 'Lembra que ele também cresce com o tamanho das setas, e que isso pode enganar.', 'produto-escalar'),

@@ -17,7 +17,7 @@ Se um conteúdo novo não cabe nessa forma, ele ainda não está pronto para ent
 
 Toda tela responde a três perguntas: **onde estou, o que faço agora, o que vem depois.** Uma peça boa que não leva à seguinte é um beco, e é no beco que se para de estudar.
 
-- A página inicial é a **sessão de hoje** (`js/platform/session.js`): no máximo três passos, só um com botão cheio. A trilha é o mapa, logo abaixo.
+- A página inicial é a **sessão de hoje** (`js/platform/session.js`): no máximo três passos por fazer, só um com botão cheio. Começa pelo aquecimento, que é curto: a primeira tarefa do dia não pode ser a maior. A trilha é o mapa, logo abaixo.
 - Nenhum fim sem saída: laboratório, revisão e entrega terminam num botão que leva ao próximo passo (`afterItem`, `onward`). Botão principal apagado é defeito.
 - O menu do alto é o mesmo em todas as páginas, letra por letra. O que é só de um laboratório fica na linha do título dele.
 - Laboratório comprido diz o que é **essencial** (`essential` em `labs.js`): feito o essencial, a trilha anda, e o resto volta depois como "aprofundar".
@@ -44,6 +44,7 @@ index.html          a trilha (página inicial)
 markov.html         Laboratório de Markov
 llm.html            Do Markov ao LLM
 vectors.html        Vetores e similaridade
+raciocinio.html     Conta e lógica: treino diário e contas no papel
 revisar.html        Revisão espaçada
 entrega.html        Folha para preencher uma entrega
 js/platform/        o que é comum: trilha, progresso, registro de laboratórios, store, caderno e dock
@@ -109,6 +110,10 @@ O `success` de cada desafio é onde a lição fica escrita: diz o que a pessoa a
 5. Registre em `js/platform/labs.js`: `href`, as chaves de `localStorage`, de onde vem o progresso e, em `tags`, as palavras que a pessoa procuraria. O item correspondente já existe em `syllabus.js` como planejado.
 6. Escreva os testes de fluxo em `tests/pages.test.html`: abre, não fala com outro site, sobrevive a recarregar, sobrevive a salvamento corrompido, cabe no celular, todo controle tem nome.
 7. Rode `python tests/run.py`.
+
+### Conta e lógica: o que muda
+
+É usado todo dia (`daily` em `labs.js`), então abrir o treino não conta como começar o módulo dele. O motor escreve a folha inteira e diz em que passo cada algarismo aparece: a tela nunca faz conta. Pergunta nova no treino traz sempre o caminho de cabeça (`how`), e o teste refaz cada igualdade escrita nele. No jeito "de cabeça", a pergunta (`blind`) não pode entregar um número do caminho.
 
 ### Quando não criar um laboratório
 

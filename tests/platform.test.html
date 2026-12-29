@@ -23,6 +23,9 @@ import { CHALLENGES } from '../js/challenges/definitions.js';
 import { sessionPlan, onward, afterLab, linkTo, studyLink } from '../js/platform/session.js';
 import { RUBRICS } from '../js/platform/rubrics.js';
 import { TEMPLATES, docProgress, docMarkdown } from '../js/platform/templates.js';
+import { CALC_KEY, GOALS, loadCalc, updateCalc } from '../js/calc/state.js';
+import { build, visibleCells, parseNumber } from '../js/calc/paper.js';
+import { SET, question, buildSet, nextLevels, readAnswer, isRight } from '../js/calc/drill.js';
 import { WORK_KEY, loadWork, updateWork, isChecked } from '../js/platform/work.js';
 import { tokenize, train, nextCounts, windowOf, contextsSeen, copiedFraction, BOS, EOS, MAX_ORDER } from '../js/llm/ngram.js';
 import { distribution, entropy, effectiveChoices, sample, step, generate } from '../js/llm/sampling.js';
@@ -483,12 +486,13 @@ const PUBLISHED_IDS = [
   'lab-recuperacao', 'pratica-rag', 'explica-rag', 'hf-agents', 'lab-agente', 'pratica-agente', 'explica-agentes', 'mcp-docs', 'hf-mcp', 'pratica-mcp', 'entrega-piloto', 'explica-mcp',
   'nist-rmf', 'entrega-escopo', 'explica-risco', 'owasp-llm', 'lab-permissao', 'entrega-checklist', 'explica-seguranca', 'lgpd', 'iso-42001', 'entrega-politica', 'explica-dados',
   'entrega-treinamento', 'entrega-apoio', 'explica-capacitacao',
+  'lab-raciocinio', 'explica-restos',
 ];
 t('trilha: nenhum id publicado sumiu, e as trilhas guardam todas as fases', () => {
   const now = new Set(allItems().map((x) => x.item.id));
   for (const id of PUBLISHED_IDS) assert(now.has(id), `o id publicado "${id}" sumiu: o progresso de quem já estudou se perderia`);
   same(PHASES.map((p) => p.id).join(), 'fase0,fase1,fase2,fase3,fase4', 'fases publicadas');
-  same(PHASES.flatMap((p) => p.modules.map((m) => m.id)).join(), 'processos,vetores,gradiente,mecanica,prompt,promessas,rag,agentes,mcp,risco,seguranca,dados,capacitacao', 'módulos publicados');
+  same(PHASES.flatMap((p) => p.modules.map((m) => m.id)).join(), 'processos,vetores,gradiente,restos,mecanica,prompt,promessas,rag,agentes,mcp,risco,seguranca,dados,capacitacao', 'módulos publicados');
   same(TRACKS[0].id, 'ia', 'a primeira trilha é a original');
   same(TRACKS[0].phases, PHASES, 'a trilha de IA é a lista original de fases');
   same(allPhases().slice(0, 5).map((p) => p.id).join(), 'fase0,fase1,fase2,fase3,fase4', 'a trilha de IA vem primeiro');
@@ -501,8 +505,9 @@ t('matemática: a Fase 0 e os laboratórios de matemática continuam onde estava
   const fase0 = PHASES[0];
   same(fase0.id, 'fase0');
   same(fase0.title, 'Matemática que sustenta decisão');
-  same(fase0.modules.map((m) => m.id).join(), 'processos,vetores,gradiente', 'módulos, na ordem');
-  same(fase0.modules.flatMap((m) => m.items.map((i) => i.id)).join(), 'lab-markov,khan-estatistica,explica-processos,3b1b-algebra,lab-vetores,explica-vetores,3b1b-calculo,lab-gradiente,explica-gradiente', 'itens, na ordem');
+  // Matemática nova entra depois destas; estas três não saem nem mudam de ordem.
+  same(fase0.modules.slice(0, 3).map((m) => m.id).join(), 'processos,vetores,gradiente', 'módulos, na ordem');
+  same(fase0.modules.slice(0, 3).flatMap((m) => m.items.map((i) => i.id)).join(), 'lab-markov,khan-estatistica,explica-processos,3b1b-algebra,lab-vetores,explica-vetores,3b1b-calculo,lab-gradiente,explica-gradiente', 'itens, na ordem');
   same(LABS.markov.href, 'markov.html');
   same(LABS.vetores.href, 'vectors.html');
   assert('gradiente' in LABS, 'o laboratório de descida de gradiente continua registrado');
@@ -522,7 +527,7 @@ t('trilha: nenhum texto cita empresa', () => {
 });
 t('laboratórios: os prontos dizem onde guardam o progresso; os planejados não têm endereço', () => {
   const ready = Object.entries(LABS).filter(([, lab]) => lab.href);
-  same(ready.map(([id]) => id).join(), 'markov,llm,vetores');
+  same(ready.map(([id]) => id).join(), 'raciocinio,markov,llm,vetores');
   for (const [id, lab] of Object.entries(LABS)) {
     assert(lab.title && lab.blurb, `${id}: texto`);
     if (!lab.href) { assert(!lab.progress, `${id}: planejado não tem progresso`); continue; }
@@ -1001,7 +1006,7 @@ t('revisão/cartões: ids únicos, de módulos que existem, com pergunta e respo
   for (const m of modules) assert(TERMS.some((c) => c.module === m), `o módulo ${m} não tem cartão`);
 });
 // Ids de cartões já publicados: são a chave do cronograma de quem está revisando. Nunca podem sumir nem mudar.
-const PUBLISHED_CARDS = 'sem-memoria absorvente estacionaria amostra cosseno produto-escalar norma embedding gradiente taxa-aprendizado treinar token temperatura topk-topp alucinacao formato-fixo prompt-producao perguntas-metrica linha-base rag rag-erro trecho agente menor-privilegio mcp mcp-risco escopo nist tres-juntas injecao minimizacao lgpd-art6 expectativa matriz-transicao tempo-absorcao correlacao distancia-reta normalizar parecido-verdadeiro derivada minimo-local sobreajuste janela-contexto token-custo treino-contexto validar-saida exemplos-prompt acerto-engana precisao-revocacao rag-ou-ajuste sem-resposta aprovacao-humana idempotencia limite-laco mcp-oferece mcp-credencial dono-risco desligar injecao-defesa vazamento dado-sensivel anonimo treinamento-funcionou confianca-demais'.split(' ');
+const PUBLISHED_CARDS = 'sem-memoria absorvente estacionaria amostra cosseno produto-escalar norma embedding gradiente taxa-aprendizado treinar token temperatura topk-topp alucinacao formato-fixo prompt-producao perguntas-metrica linha-base rag rag-erro trecho agente menor-privilegio mcp mcp-risco escopo nist tres-juntas injecao minimizacao lgpd-art6 expectativa matriz-transicao tempo-absorcao correlacao distancia-reta normalizar parecido-verdadeiro derivada minimo-local sobreajuste janela-contexto token-custo treino-contexto validar-saida exemplos-prompt acerto-engana precisao-revocacao rag-ou-ajuste sem-resposta aprovacao-humana idempotencia limite-laco mcp-oferece mcp-credencial dono-risco desligar injecao-defesa vazamento dado-sensivel anonimo treinamento-funcionou confianca-demais resto centavos ordem-arredondar ponto-flutuante'.split(' ');
 t('revisão/cartões: nenhum id publicado sumiu', () => {
   const now = new Set(TERMS.map((c) => c.id));
   for (const id of PUBLISHED_CARDS) assert(now.has(`t-${id}`), `o cartão publicado "t-${id}" sumiu: o cronograma de quem já revisa se perderia`);
@@ -1070,6 +1075,8 @@ t('revisão/módulos começados: só entra no baralho o módulo em que a pessoa 
   const lab = memory({ [LLM_KEY]: { completed: [LLM_CHALLENGES[0].id] } });
   assert(startedModules(loadTrail(lab), lab).has('mecanica'), 'um desafio do laboratório conta');
   assert(!startedModules(trail, storage).has('mcp'), 'módulo intocado fica de fora');
+  const daily = memory({ [CALC_KEY]: { completed: ['treino'] } });
+  assert(!startedModules(loadTrail(daily), daily).has('restos'), 'aquecer a cabeça não libera cartões de um assunto que a pessoa não estudou');
 });
 
 // ── a sessão de hoje
@@ -1090,7 +1097,7 @@ t('sessão/próximo passo: anda com o essencial e volta para aprofundar no fim, 
   same(nextStep(loadTrail(almost), almost).item.id, 'lab-markov', 'sem a primeira aula ainda não é o essencial');
   const items = allItems().map((x) => x.item);
   const all = memory({
-    'markovlab:v3': { completed: one }, 'markovlab:course': { done: ['basico'] }, [LLM_KEY]: { completed: LLM_CHALLENGES.map((c) => c.id) }, [VEC_KEY]: { completed: VEC_CHALLENGES.map((c) => c.id) },
+    [CALC_KEY]: { completed: GOALS.map((x) => x.id) }, 'markovlab:v3': { completed: one }, 'markovlab:course': { done: ['basico'] }, [LLM_KEY]: { completed: LLM_CHALLENGES.map((c) => c.id) }, [VEC_KEY]: { completed: VEC_CHALLENGES.map((c) => c.id) },
     [TRAIL_KEY]: { checks: items.map((i) => i.id), notes: Object.fromEntries(items.filter((i) => i.kind === 'explica').map((i) => [i.id, DONE_NOTE])) },
   });
   const last = nextStep(loadTrail(all), all);
@@ -1100,13 +1107,16 @@ t('sessão/plano: revisar, próximo passo e explicar, com um só passo de agora'
   const storage = memory();
   const trail = loadTrail(storage);
   const ids = (plan) => plan.map((s) => `${s.id}${s.now ? '*' : ''}${s.done ? '✓' : ''}`).join();
-  same(ids(sessionPlan({ cards: 0, reviewed: 0, trail, storage })), 'next*,explain', 'recém-chegado: sem revisão');
-  same(ids(sessionPlan({ cards: 5, reviewed: 0, trail, storage })), 'review*,next,explain');
-  same(ids(sessionPlan({ cards: 0, reviewed: 5, trail, storage })), 'review✓,next*,explain', 'revisão feita fica marcada');
-  same(sessionPlan({ cards: 1, reviewed: 0, trail, storage })[0].title, 'Revisar 1 cartão');
-  assert(/1 minuto\b/.test(sessionPlan({ cards: 1, reviewed: 0, trail, storage })[0].detail), 'singular');
+  const warm = { right: 4, total: 5 };
+  same(ids(sessionPlan({ cards: 0, reviewed: 0, trail, storage })), 'warm*,next,explain', 'recém-chegado: começa pelo curto, sem revisão');
+  same(ids(sessionPlan({ cards: 5, reviewed: 0, trail, storage })), 'warm*,review,next', 'no máximo três por fazer');
+  same(ids(sessionPlan({ warm, cards: 5, reviewed: 0, trail, storage })), 'warm✓,review*,next,explain', 'o que vem depois aparece quando chega a vez');
+  same(ids(sessionPlan({ warm, cards: 0, reviewed: 5, trail, storage })), 'warm✓,review✓,next*,explain', 'o que foi feito fica marcado');
+  same(sessionPlan({ warm, cards: 1, reviewed: 0, trail, storage })[0].detail, '4 de 5 no treino de hoje.');
+  same(sessionPlan({ cards: 1, reviewed: 0, trail, storage })[1].title, 'Revisar 1 cartão');
+  assert(/1 minuto\b/.test(sessionPlan({ cards: 1, reviewed: 0, trail, storage })[1].detail), 'singular');
   trail.notes['explica-processos'] = DONE_NOTE;
-  same(ids(sessionPlan({ cards: 0, reviewed: 0, trail, storage })), 'next*', 'já explicado não pede de novo');
+  same(ids(sessionPlan({ warm, cards: 0, reviewed: 0, trail, storage })), 'warm✓,next*', 'já explicado não pede de novo');
 });
 t('sessão/saídas: o laboratório leva a explicar; depois de explicado, ao próximo passo, nunca a ele mesmo', () => {
   same(afterLab('vetores', memory()).href, 'index.html#item=explica-vetores');
@@ -1118,7 +1128,7 @@ t('sessão/saídas: o laboratório leva a explicar; depois de explicado, ao pró
   for (const { item } of allItems()) assert(/^(\w+\.html|index\.html#item=[\w-]+|entrega\.html#[\w-]+)$/.test(linkTo(item)), `${item.id}: ${linkTo(item)}`);
 });
 // O que a pessoa marca e escreve fica salvo por estes ids: nunca podem sumir nem mudar depois de publicados.
-const PUBLISHED_POINTS = { 'explica-vetores': 'direcao tamanho texto-vetor cosseno limite', 'explica-promessas': 'medido base interesse erro decisao' };
+const PUBLISHED_POINTS = { 'explica-restos': 'conta regra dois-lados ordem evitar', 'explica-vetores': 'direcao tamanho texto-vetor cosseno limite', 'explica-promessas': 'medido base interesse erro decisao' };
 const PUBLISHED_FIELDS = { 'entrega-ficha': 'numero quem amostra base processo erro perguntas decisao' };
 t('autocorreção: cada lista é de uma explicação da trilha e cada ponto leva a um cartão do mesmo módulo', () => {
   for (const [id, points] of Object.entries(RUBRICS)) {
@@ -1174,6 +1184,131 @@ t('revisão/estudar: todo cartão leva a um lugar que existe', () => {
 });
 t('trilha: todo módulo diz para que serve no trabalho', () => {
   for (const m of allPhases().flatMap((p) => p.modules)) assert(m.use?.length > 30 && m.use.endsWith('.') && /^[a-zà-ú]/.test(m.use), `${m.id}: ${m.use}`);
+});
+
+// ── conta no papel e treino
+/** O que está escrito numa linha da folha, da esquerda para a direita, com as vírgulas. */
+const readCells = (cells) => [...cells].sort((a, b) => a.c - b.c).map((x) => x.ch + (x.commaAt !== undefined ? ',' : '')).join('');
+const resultOf = (sheet) => {
+  const cells = sheet.cells.filter((x) => x.kind === 'result');
+  const r = Math.max(...cells.map((x) => x.r));
+  return readCells(cells.filter((x) => x.r === r));
+};
+/** O resultado certo, feito com inteiros grandes: é outra conta, independente da que a folha faz. */
+function exact(n, places) {
+  const s = (n < 0n ? -n : n).toString().padStart(places + 1, '0');
+  return `${n < 0n ? '−' : ''}${s.slice(0, s.length - places)}${places ? `,${s.slice(s.length - places)}` : ''}`;
+}
+const calcRand = mulberry32(2026);
+const calcInt = (n) => Math.floor(calcRand() * n);
+const calcPair = () => {
+  const one = () => exact(BigInt(calcInt([10, 100, 1000, 100000][calcInt(4)])), [0, 0, 1, 2][calcInt(4)]);
+  const [a, b] = [one(), one()];
+  const [pa, pb] = [parseNumber(a), parseNumber(b)];
+  const p = Math.max(pa.places, pb.places);
+  return { a, b, pa, pb, p, x: BigInt(pa.units) * 10n ** BigInt(p - pa.places), y: BigInt(pb.units) * 10n ** BigInt(p - pb.places) };
+};
+t('papel: em duas mil contas de cada tipo, o que fica escrito na folha é o resultado exato', () => {
+  for (let i = 0; i < 2000; i++) {
+    const { a, b, pa, pb, p, x, y } = calcPair();
+    for (const [op, right] of [['add', () => exact(x + y, p)], ['sub', () => exact(x - y, p)], ['mul', () => exact(BigInt(pa.units) * BigInt(pb.units), pa.places + pb.places)]]) {
+      const sheet = build(op, a, b);
+      if (op === 'mul' && String(pb.units).length > 4) assert(/Troque a ordem/.test(sheet.error), 'multiplicador grande demais');
+      else same(`${sheet.result} ${resultOf(sheet)}`, `${right()} ${right()}`, `${a} ${op} ${b}`);
+    }
+    const sheet = build('div', a, b, { decimals: i % 3 !== 0 });
+    if (y === 0n) {
+      assert(/divisão por zero/.test(sheet.error), `${a} ÷ ${b}`);
+      continue;
+    }
+    const places = (sheet.result.split(',')[1] || '').length;
+    same(sheet.result.replace(',', '').replace(/^0+(?=\d)/, ''), ((x * 10n ** BigInt(places)) / y).toString(), `${a} ÷ ${b}`);
+    same(resultOf(sheet), sheet.result, 'o quociente escrito');
+    same(sheet.exact, (x * 10n ** BigInt(places)) % y === 0n, 'diz se fechou');
+    if (i % 3 === 0) same(BigInt(sheet.rest), x % y, 'o resto');
+  }
+});
+t('papel: na divisão, cada número tirado fica embaixo do número de que se tira', () => {
+  for (let i = 0; i < 1500; i++) {
+    const { a, b, y } = calcPair();
+    if (y === 0n) continue;
+    const { cells } = build('div', a, b);
+    for (const r of new Set(cells.filter((c) => c.kind === 'taken').map((c) => c.r))) {
+      const taken = cells.filter((c) => c.r === r && c.kind === 'taken');
+      const end = Math.max(...taken.map((c) => c.c));
+      const above = cells.filter((c) => c.r === r - 1 && c.c <= end && !['result', 'sign'].includes(c.kind));
+      const below = cells.filter((c) => c.r === r + 1 && c.kind === 'work');
+      same(Number(readCells(above)) - Number(readCells(taken)), Number(readCells(below)), `${a} ÷ ${b}: ${readCells(above)} − ${readCells(taken)}`);
+    }
+  }
+  const line = (sheet, r) => readCells(sheet.cells.filter((c) => c.r === r && c.c < sheet.key));
+  const sheet = build('div', '816', '8');
+  same([0, 1, 2, 3, 4].map((r) => line(sheet, r)).join(' | '), '816 | −8 | 016 | −16 | 0', '816 ÷ 8: o algarismo que desce continua escrito');
+});
+t('papel: dois algarismos nunca caem no mesmo quadrado, e toda pergunta tem a resposta certa', () => {
+  for (let i = 0; i < 400; i++) {
+    const { a, b, y } = calcPair();
+    for (const op of ['add', 'sub', 'mul', 'div']) {
+      const sheet = build(op, a, b);
+      if (sheet.error) continue;
+      for (let step = 0; step < sheet.steps.length; step++) {
+        const spots = visibleCells(sheet, step).map((c) => `${c.r},${c.c}`);
+        same(new Set(spots).size, spots.length, `${a} ${op} ${b}, passo ${step}`);
+        const { ask } = sheet.steps[step];
+        if (!ask) continue;
+        const [n, m] = (ask.q.match(/\d+/g) || []).map(Number);
+        const right = /^Quantas vezes/.test(ask.q) ? Math.floor(m / n) : /^Desce o/.test(ask.q) ? m * 10 + n : /^Desce um zero/.test(ask.q) ? n * 10
+          : ask.q.replace(/\(.*\)| = \?/g, '').split(/ ([+−]) /).reduce((sum, part, k, all) => (k % 2 ? sum : sum + (all[k - 1] === '−' ? -1 : 1) * part.split(' × ').reduce((u, v) => u * Number(v), 1)), 0);
+        same(ask.answer, right, ask.q);
+        const given = new Set(`${sheet.a} ${sheet.b}`.match(/\d+/g));
+        assert(ask.blind.length > 8, ask.blind);
+        if (op === 'div') for (const num of ask.blind.match(/\d+/g) || []) assert(given.has(num) || num === String(Number(y)) || /cabe em/.test(ask.blind), `a pergunta de cabeça entrega um número do caminho: ${ask.blind}`);
+      }
+    }
+  }
+});
+t('papel: lê número como se escreve aqui e explica o que não dá para fazer', () => {
+  same(JSON.stringify([parseNumber('1.234,5'), parseNumber('12.5'), parseNumber(' 1.200 '), parseNumber('0,50'), parseNumber('007')]), '[{"units":12345,"places":1},{"units":125,"places":1},{"units":1200,"places":0},{"units":5,"places":1},{"units":7,"places":0}]');
+  for (const [text, reason] of [['', /Digite/], ['abc', /Não entendi/], ['1e3', /Não entendi/], ['-8', /positivos/], ['1234567', /até 6 algarismos/], ['1,234', /até 2 casas/], ['1,2,3', /Não entendi/]]) assert(reason.test(parseNumber(text).error), `"${text}": ${parseNumber(text).error}`);
+  assert(/divisão por zero/.test(build('div', '8', '0').error), 'zero');
+  same(build('div', '0', '5').result, '0', 'zero dividido');
+  same(build('div', '7', '8', { decimals: false }).rest, 7, 'não cabe: tudo é resto');
+  assert(/aproximado/.test(build('div', '100', '3').steps.at(-1).say), 'dízima avisa');
+  assert(build('constructor', '1', '1').error, 'conta desconhecida');
+});
+t('treino: em cinco mil perguntas, a resposta é única, digitável e a conta abre igual na folha', () => {
+  for (let i = 0; i < 5000; i++) {
+    const q = question(SET[i % 5], 1 + (Math.floor(i / 5) % 5), calcRand);
+    if (q.options) {
+      assert(q.options[q.answer] !== undefined && new Set(q.options).size === q.options.length, q.prompt);
+      continue;
+    }
+    assert(Number.isInteger(q.answer) && q.answer >= 0 && isRight(q, readAnswer(String(q.answer))), `${q.prompt} → ${q.answer}`);
+    assert(q.how.replace(/\./g, '').includes(String(q.answer)), `o caminho chega na resposta: ${q.how}`);
+    for (const [all, left, right] of q.how.replace(/\./g, '').matchAll(/(?<![+−×÷] )\b(\d+ [+−×÷] \d+) = (\d+)/g)) {
+      const [m, sign, n] = left.split(' ');
+      same({ '+': +m + +n, '−': m - n, '×': m * n, '÷': m / n }[sign], Number(right), `conta errada na explicação: ${all}`);
+    }
+    // "= 87, menos 2 que pus a mais: 85": o acerto dito em palavras também é conta.
+    for (const [all, from, word, n, to] of q.how.replace(/\./g, '').matchAll(/= (\d+), (mais|menos) (?:os )?(\d+)[^:=]*: (\d+)/g)) same(word === 'mais' ? +from + +n : from - n, Number(to), `acerto errado na explicação: ${all}`);
+    if (q.paper) same(build(q.paper[0], String(q.paper[1]), String(q.paper[2])).result, String(q.answer), q.prompt);
+  }
+});
+t('treino: cinco perguntas diferentes, e o nível sobe com tudo certo e desce com quase nada', () => {
+  for (let i = 0; i < 200; i++) same(new Set(buildSet({ conta: 1, logica: 1 }, calcRand).map((q) => q.prompt)).size, 5, 'sem repetir na mesma sessão');
+  const run = (conta, logica) => [...conta].map((c) => ({ kind: 'conta', ok: c === '1' })).concat([{ kind: 'logica', ok: logica[0] === '1' }, { kind: 'codigo', ok: logica[1] === '1' }]);
+  same(JSON.stringify(nextLevels({ conta: 3, logica: 3 }, run('111', '00'))), '{"conta":4,"logica":2}');
+  same(JSON.stringify(nextLevels({ conta: 3, logica: 3 }, run('110', '10'))), '{"conta":3,"logica":3}', 'no meio, fica');
+  same(JSON.stringify(nextLevels({ conta: 5, logica: 1 }, run('111', '00'))), '{"conta":5,"logica":1}', 'teto e piso');
+  same([' 1.234 ', '−5', '12,00', 'R$ 40', '1,5', 'x', ''].map(readAnswer).join(), '1234,-5,12,40,,,');
+});
+t('treino: o que foi salvo é validado, e duas abas somam', () => {
+  for (const raw of ['{quebrado', 'null', '[]', { completed: 'x', level: { conta: 99 }, days: { ontem: { right: 1, total: 1 }, '2026-01-01': { right: 9, total: 2 } } }]) same(JSON.stringify(loadCalc(memory({ [CALC_KEY]: raw }))), '{"completed":[],"level":{"conta":1,"logica":1},"days":{}}', JSON.stringify(raw));
+  const storage = memory({ [CALC_KEY]: { completed: ['ver'], level: { conta: 2, logica: 1 }, days: {} } });
+  updateCalc((c) => c.completed.push('treino'), storage);
+  same(loadCalc(storage).completed.join(), 'ver,treino');
+  same(loadCalc(storage).level.conta, 2, 'sem mexer no resto');
+  assert(CALC_KEY in exportAll(storage).data, 'vai na cópia de segurança');
 });
 
 // ── busca na trilha

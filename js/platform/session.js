@@ -3,7 +3,10 @@
 import { allPhases } from './syllabus.js';
 import { LABS } from './labs.js';
 import { TEMPLATES } from './templates.js';
-import { loadTrail, itemProgress, nextStep } from './progress.js';
+import { loadTrail, itemProgress, nextStep, syncReview } from './progress.js';
+import { dueCards, reviewedOn } from './review.js';
+import { currentDay } from './studyDay.js';
+import { loadCalc } from '../calc/state.js';
 
 /** Um cartão leva cerca de meio minuto entre ler, lembrar e conferir. */
 const SECONDS_PER_CARD = 30;
@@ -37,14 +40,19 @@ function openExplain(module, trail, storage) {
   return module.items.find((item) => item.kind === 'explica' && itemProgress(item, trail, storage) < 1) || null;
 }
 
+/** Mais que isso à vista e a sessão vira lista de tarefas: o que passa daqui aparece quando chegar a vez. */
+const MAX_OPEN = 3;
+
 /**
- * A sessão de hoje, em no máximo três passos e na ordem em que fazem sentido: aquecer com a revisão,
+ * A sessão de hoje, na ordem em que faz sentido: aquecer a cabeça com algo curto, revisar o que está vencendo,
  * dar o próximo passo e explicar o que viu. Cada passo diz se já foi feito, se é o de agora ou se vem depois.
  *
- * cards: quantos cartões pedem resposta hoje; reviewed: quantos já foram respondidos hoje.
+ * warm: { right, total } do treino de hoje, ou null; cards: quantos cartões pedem resposta; reviewed: quantos já foram.
  */
-export function sessionPlan({ cards, reviewed, trail, storage = localStorage }) {
+export function sessionPlan({ warm = null, cards, reviewed, trail, storage = localStorage }) {
   const steps = [];
+  if (warm) steps.push({ id: 'warm', done: true, title: 'Cabeça aquecida', detail: `${warm.right} de ${warm.total} no treino de hoje.` });
+  else steps.push({ id: 'warm', title: 'Aquecer a cabeça', detail: 'Cinco perguntas de conta e lógica. Uns 2 minutos, sem cronômetro.', href: 'raciocinio.html' });
   if (cards) steps.push({ id: 'review', title: `Revisar ${cards} ${cards === 1 ? 'cartão' : 'cartões'}`, detail: `Cerca de ${minutes(cards)}, para lembrar do que já viu.`, href: 'revisar.html' });
   else if (reviewed) steps.push({ id: 'review', done: true, title: `${reviewed} ${reviewed === 1 ? 'cartão revisado' : 'cartões revisados'}`, detail: 'A revisão de hoje está feita.' });
 
@@ -54,8 +62,23 @@ export function sessionPlan({ cards, reviewed, trail, storage = localStorage }) 
     const explain = next.item.kind === 'explica' ? null : openExplain(next.module, trail, storage);
     if (explain) steps.push({ id: 'explain', item: explain, title: 'Explicar com as suas palavras', detail: explain.title, href: linkTo(explain) });
   }
-  const now = steps.find((step) => !step.done);
-  return steps.map((step) => ({ ...step, done: !!step.done, now: step === now }));
+  const open = steps.filter((step) => !step.done).slice(0, MAX_OPEN);
+  return steps.filter((step) => step.done || open.includes(step)).map((step) => ({ ...step, done: !!step.done, now: step === open[0] }));
+}
+
+/** A sessão de hoje calculada do que está salvo agora. */
+export function todaySteps(storage = localStorage, trail = loadTrail(storage)) {
+  const today = currentDay();
+  const { deck, review } = syncReview(trail, today, storage);
+  const { due, fresh } = dueCards(deck, review, today);
+  return sessionPlan({ warm: loadCalc(storage).days[today] || null, cards: due.length + fresh.length, reviewed: reviewedOn(review, today), trail, storage });
+}
+
+/** O próximo passo da sessão, para quem terminou o de agora: { href, label }. `skip` tira os passos que não interessam ali. */
+export function nextToday(skip = [], storage = localStorage) {
+  const step = todaySteps(storage).find((s) => !s.done && !skip.includes(s.id));
+  if (!step) return { href: 'index.html', label: 'Ver a trilha' };
+  return { href: step.href, label: step.id === 'explain' || step.item?.kind === 'explica' ? 'Explicar o que você viu' : `Seguir: ${step.title}` };
 }
 
 function minutes(cards) {

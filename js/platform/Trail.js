@@ -7,7 +7,7 @@ import {
   loadTrail, saveTrail, itemProgress, labProgress, labEssential, phaseProgress, overallProgress, nextStep,
   exportAll, importAll, rollback, notesMarkdown, syncReview, MIN_EXPLAIN, TRAIL_UI_KEY,
 } from './progress.js';
-import { sessionPlan, studyLink } from './session.js';
+import { todaySteps, studyLink } from './session.js';
 import { TERMS } from './cards.js';
 import { RUBRICS } from './rubrics.js';
 import { TEMPLATES, docProgress } from './templates.js';
@@ -324,13 +324,15 @@ export class Trail {
     const { due, fresh } = dueCards(deck, review, today);
     const cards = due.length + fresh.length;
     const days = loadLog();
-    const steps = sessionPlan({ cards, reviewed: reviewedOn(review, today), trail: this.trail });
+    const steps = todaySteps(localStorage, this.trail);
     const now = steps.find((step) => step.now);
     const newcomer = !days.length && overallProgress(this.trail).done === 0;
-    const title = !now ? 'Trilha concluída' : newcomer ? 'Comece por aqui' : 'Sua sessão de hoje';
+    // O treino volta todo dia: a trilha acaba quando não há mais próximo passo, mesmo com o aquecimento por fazer.
+    const finished = !steps.some((step) => step.item);
+    const title = finished ? 'Trilha concluída' : newcomer ? 'Comece por aqui' : 'Sua sessão de hoje';
     let note = '';
-    if (!now) note = `Você escreveu ${this.explained().written} explicações. São elas que mostram o que você sabe: baixe, releia e leve para o próximo problema do trabalho.`;
-    else if (newcomer) note = 'Para quem trabalha com sistemas e quer chegar a arquiteto, gestor ou cientista de IA. Você parte de um problema de trabalho, experimenta num laboratório e termina explicando com as suas palavras. É essa última parte que mostra o que ficou.';
+    if (finished) note = `Você escreveu ${this.explained().written} explicações. São elas que mostram o que você sabe: baixe, releia e leve para o próximo problema do trabalho.`;
+    else if (newcomer) note = 'Um pouco por dia, em duas frentes. Raciocínio: conta e lógica, do papel até a cabeça. Profissão: da matemática ao agente em produção, para quem trabalha com sistemas e quer chegar a arquiteto, gestor ou cientista de IA.';
     else if (days.includes(today) && !cards) note = 'Você já estudou hoje. Pode parar aqui sem culpa ou seguir com o próximo passo.';
     let revision = '';
     if (!deck.length) revision = 'Os cartões de revisão aparecem quando você começa um módulo.';
@@ -346,7 +348,7 @@ export class Trail {
         <h2 id="session-title">${title}</h2>
         ${note ? `<p class="ss-note">${note}</p>` : ''}
         <ol class="ss-steps">${steps.map((step, i) => this.stepHtml(step, i, now)).join('')}</ol>
-        ${now ? '' : '<div class="tool-row"><button type="button" class="btn btn-primary btn-flat" data-notes>Baixar minhas explicações</button></div>'}
+        ${finished ? `<div class="tool-row"><button type="button" class="btn ${now ? '' : 'btn-primary btn-flat'}" data-notes>Baixar minhas explicações</button></div>` : ''}
         ${revision ? `<p class="rv-line">${revision}</p>` : ''}
       </div>
       <div class="ss-side" data-today>
@@ -367,7 +369,7 @@ export class Trail {
 
   stepHtml(step, i, now) {
     const kind = step.id === 'next' ? `<span class="kind" data-kind="${step.item.kind}">${KINDS[step.item.kind]}</span> ` : '';
-    const attrs = step.id === 'review' ? 'data-review' : 'data-next-open';
+    const attrs = { review: 'data-review', warm: 'data-warm' }[step.id] || 'data-next-open';
     const label = step.now ? 'Começar' : 'Ir direto';
     const look = step.now ? 'btn btn-primary btn-flat' : 'text-btn';
     const name = `${label}: ${escapeHtml(step.title)}`;

@@ -1,6 +1,6 @@
 # Caderno de IA aplicada
 
-Uma trilha para estudar IA do processo aleatório ao agente governado, com laboratórios interativos no navegador. Cada módulo parte de um problema de trabalho, passa por um laboratório ou por algo que você constrói, e termina com você explicando o assunto por escrito.
+Um caderno para melhorar um pouco por dia em duas frentes: **raciocínio** (conta e lógica, do papel até a cabeça) e **profissão** (uma trilha de IA, da matemática ao agente governado). Tudo com laboratórios interativos no navegador. Cada módulo parte de um problema de trabalho, passa por um laboratório ou por algo que você constrói, e termina com você explicando o assunto por escrito.
 
 Funciona direto no navegador. Não tem instalação, conta nem servidor: nada do que você digita ou cola sai do seu computador, e a página só fala com outro site se você clicar para assistir a uma aula no YouTube ou abrir um link de leitura.
 
@@ -11,6 +11,7 @@ Funciona direto no navegador. Não tem instalação, conta nem servidor: nada do
 | **Hoje e a trilha** (`index.html`) | A sessão de hoje, em até três passos, e embaixo o mapa das cinco fases. É a página inicial. |
 | **Revisão** (`revisar.html`) | Cartões de termos e das suas próprias explicações, no ritmo certo para não esquecer. |
 | **Entrega** (`entrega.html`) | Modelo para preencher e levar ao trabalho o que você estudou. Hoje há um: a ficha para avaliar um número anunciado por fornecedor. |
+| **Conta e lógica** (`raciocinio.html`) | Cinco perguntas por dia, e as quatro contas no papel, passo a passo, até caberem na cabeça. |
 | **Laboratório de Markov** (`markov.html`) | Modele qualquer processo como estados e chances, simule e pergunte ao modelo. |
 | **Do Markov ao LLM** (`llm.html`) | Treine um modelo de linguagem contando palavras e veja temperatura, top-k e top-p mudarem o sorteio. |
 | **Vetores e similaridade** (`vectors.html`) | Arraste setas no plano, compare produto escalar, cosseno e distância e faça uma busca por significado entre dez textos. |
@@ -32,6 +33,18 @@ Só a fase em andamento abre sozinha; as outras ficam recolhidas, com o título 
 **Conferir a própria resposta.** Nos módulos de vetores e de promessa de fornecedor, depois de escrever a explicação você abre a lista do que uma boa resposta traz, marca o que está lá e revê o que faltou.
 
 Ao lado ficam a semana de estudo (de segunda a domingo, com meta de 4 dias) e a sequência de dias. Conta como dia de estudo marcar um item, escrever uma frase numa explicação, revisar um cartão ou usar um laboratório (dez ações, ou um desafio concluído). **Procurar** (`Ctrl+K` ou `/`) acha um assunto, um laboratório ou um termo e leva até ele, abrindo a fase. Um termo já mostra a resposta na própria busca.
+
+### Conta e lógica
+
+Nasceu de um laboratório de divisão passo a passo, feito para relembrar como a conta é feita no papel. Hoje faz as quatro contas, em três jeitos:
+
+- **Ver**: cada algarismo aparece no seu quadrado, com a razão ao lado. Dá para ir e voltar.
+- **Prever**: antes de cada passo, você diz o que vai aparecer.
+- **De cabeça**: a folha some. Você vê onde os algarismos estão, não quais são, e no fim compara com o que imaginou.
+
+O **treino de hoje** abre a sessão: três contas, uma de lógica e uma de seguir um programa curto na cabeça, com situações de trabalho. Sem cronômetro. Depois de cada resposta vem o caminho de cabeça, que é o que se treina. Tudo certo sobe um nível; quase nada certo desce um.
+
+Um limite honesto: [a pesquisa sobre treino cerebral](https://www.psychologicalscience.org/news/releases/brain-training-claims-not-backed-by-science-report-shows.html) mostra que a pessoa melhora no que pratica, e há pouca prova de que isso se espalhe para o resto. Por isso as perguntas são do tipo que aparece no trabalho: estimar, conferir uma porcentagem, ler uma regra com E e OU, seguir um laço.
 
 ### Revisão espaçada
 
@@ -164,6 +177,7 @@ O padrão de código, de design e de texto, e o passo a passo para criar um labo
 | `js/platform/` | O que é comum a todos: a trilha (`syllabus.js`, que agrupa as fases em trilhas), o progresso, o registro de laboratórios, a revisão espaçada (`review.js`, `cards.js`, `ReviewSession.js`), a sessão de hoje (`session.js`), o menu (`SiteNav.js`), a autocorreção (`rubrics.js`), as entregas (`templates.js`, `WorkSheet.js`), o que conta como dia de estudo (`studyDay.js`), a busca (`search.js`, `Palette.js`), o store mínimo, o caderno de teoria, o dock de desafios e o índice dos painéis laterais |
 | `js/boot.js` | Script comum, carregado antes dos módulos: encaminha links antigos de modelo e avisa quando a página não consegue iniciar |
 | `js/llm/` | Laboratório de LLM: motor de n-gramas e de sorteio, estado, desafios, caderno e componentes |
+| `js/calc/` | Conta e lógica: o motor das contas no papel (`paper.js`), o gerador do treino (`drill.js`), estado e componentes |
 | `js/vectors/` | Laboratório de vetores: motor (produto escalar, cosseno, distância, ranking), estado, desafios, caderno e componentes do plano |
 | `js/math/` | Motor do Laboratório de Markov, sem dependências de interface: classificação da cadeia, π, absorção, tempos de chegada e estimativa a partir de dados |
 | `js/learn/` | Trilha de aulas do Laboratório de Markov: vídeos, etapas e o trecho que explica cada conceito |
