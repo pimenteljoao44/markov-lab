@@ -65,7 +65,7 @@ export class Curve {
     this.ball.setAttribute('transform', `translate(${here[0].toFixed(1)} ${here[1].toFixed(1)})`);
     this.ball.classList.toggle('out', !inside);
     this.ball.setAttribute('aria-label', 'Bola na curva do erro. Use as setas para mudar a.');
-    this.ball.setAttribute('aria-valuenow', num(this.a, 2).replace(',', '.'));
+    for (const [k, v] of [['min', this.lo], ['max', this.hi], ['now', Math.min(this.hi, Math.max(this.lo, this.a)).toFixed(2)]]) this.ball.setAttribute(`aria-value${k}`, v);
     this.ball.setAttribute('aria-valuetext', `a ${sign(num(this.a, 2))}, erro ${num(d.loss, 2)}${inside ? '' : ', fora do gráfico'}`);
 
     // A reta encostada: do mesmo comprimento na tela qualquer que seja a inclinação.

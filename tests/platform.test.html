@@ -59,6 +59,8 @@ import { GRAD_KEY, RATES, NEAR, createGradientStore, drop, setBad, walk } from '
 import { GRAD_CHALLENGES, context as gradContext } from '../js/gradient/challenges.js';
 import { GRAD_TIPS, GRAD_TOPICS } from '../js/gradient/tips.js';
 import { missesOf } from '../js/gradient/components/Points.js';
+import { GRAD_IDS } from '../js/gradient/progress.js';
+import { completedEverywhere } from '../js/platform/tinyStore.js';
 import { createVectorStore, sanitizeVector, snap, VEC_KEY, LIMIT, DEFAULTS as VEC_DEFAULTS } from '../js/vectors/state.js';
 import { VEC_CHALLENGES, context as vecContext } from '../js/vectors/challenges.js';
 import { VEC_TIPS, VEC_TOPICS } from '../js/vectors/tips.js';
@@ -951,8 +953,10 @@ t('curvas de nível: todo ponto delas tem o erro do nível, e as de dentro se fe
     const f = (p) => loss(p, ORDERS);
     const n = 72;
     const grid = gridOf(f, range, n);
-    const cuts = levels(bottom(id, ORDERS).loss, grid.max, 8);
-    assert(cuts.every((c, i) => !i || c > cuts[i - 1]), 'crescentes');
+    const cuts = levels(LANDS[id].every, 8, LANDS[id].first);
+    // De curva em curva o erro sobe sempre o mesmo tanto: é isso que faz "apertada" querer dizer "íngreme".
+    assert(cuts.every((c, i) => !i || Math.abs(c - cuts[i - 1] - LANDS[id].every) < 1e-9), `${id}: ${cuts}`);
+    assert(cuts[0] > bottom(id, ORDERS).loss && cuts.at(-1) < grid.max, `${id}: as curvas cabem no que se vê`);
     for (const cut of cuts) {
       const ends = new Map();
       for (const seg of contour(grid, cut)) {
@@ -1000,6 +1004,42 @@ t('gradiente/estado: salvamento estranho não quebra, e o que se faz é guardado
   store.save();
   const again = createGradientStore(storage).get();
   same([again.mode, again.rate, again.bad, again.at.dois.join()].join(), 'dois,0.1,true,2,10');
+  // Recarregar no meio de uma descida volta para onde ela começou: a bola não foi posta ali na mão.
+  store.update((s) => setBad(s, false));
+  store.update((s) => drop(s, [-1, 7]));
+  store.update((s) => walk(s, 30));
+  store.save();
+  same(createGradientStore(storage).get().at.dois.join(), '-1,7', 'recomeça de onde saiu');
+  assert(store.get().derived.rising === false, 'descendo');
+  store.update((s) => (s.rate = 0.25));
+  store.update((s) => drop(s, [0, 7]));
+  store.update((s) => walk(s, 6));
+  assert(store.get().derived.rising, 'subindo');
+  store.update((s) => (s.rate = 0.02));
+  store.update((s) => walk(s, 1));
+  assert(!store.get().derived.rising && store.get().derived.loss > store.get().derived.startLoss, 'já desce, mesmo acima de onde começou');
+});
+t('laboratórios: duas abas não apagam o que a outra concluiu, e a trilha conta os desafios certos', () => {
+  same(GRAD_IDS.join(), GRAD_CHALLENGES.map((c) => c.id).join(), 'a lista leve da trilha é a dos desafios');
+  for (const id of LABS.gradiente.progress[0].essential) assert(GRAD_IDS.includes(id), id);
+  for (const [name, key, create, ids] of [['gradiente', GRAD_KEY, createGradientStore, ['na-mao', 'sinal']], ['vetores', VEC_KEY, createVectorStore, ['opostas', 'distancia']], ['llm', LLM_KEY, createLlmStore, ['janela', 'zero']]]) {
+    const storage = memory();
+    const [a, b] = [create(storage), create(storage)];
+    a.update((s) => s.challenges.completed.push(...ids));
+    a.save();
+    b.update((s) => s);
+    b.save();
+    same(JSON.parse(storage.getItem(key)).completed.join(), ids.join(), `${name}: a outra aba só mexeu num controle`);
+  }
+  same(completedEverywhere(memory({ k: '{quebrado' }), 'k', ['a']).join(), 'a');
+  same(completedEverywhere(memory({ k: { completed: [1, 'b'] } }), 'k', ['a']).join(), 'a,b');
+  const storage = memory();
+  const [a, b] = [createGradientStore(storage), createGradientStore(storage)];
+  a.update((s) => (s.pits.deep = true));
+  a.save();
+  b.update((s) => (s.pits.shallow = true));
+  b.save();
+  same(JSON.stringify(createGradientStore(storage).get().pits), '{"deep":true,"shallow":true}', 'as covas também');
 });
 t('gradiente/desafios: nenhum nasce resolvido, e cada um se resolve do jeito que o texto diz', () => {
   const find = (id) => GRAD_CHALLENGES.find((c) => c.id === id);
@@ -1020,18 +1060,35 @@ t('gradiente/desafios: nenhum nasce resolvido, e cada um se resolve do jeito que
   assert(!play('em-25', mode('dois', 0.02), (s) => walk(s, 25)).done, 'a taxa de fábrica não chega');
   for (const rate of [0.1, 0.12, 0.15, 0.17]) assert(play('em-25', mode('dois', rate), (s) => walk(s, 25)).done, `a dica vale para ${rate}`);
   assert(!play('em-25', mode('dois'), (s) => drop(s, [2.1, 9.8]), (s) => walk(s, 5)).done, 'começar no fundo não vale');
+  // De (−1; 10) até a taxa de fábrica chega em 25: por isso a descida tem de sair de onde a bola nasce.
+  assert(!play('em-25', mode('dois', 0.02), (s) => drop(s, [-1, 10]), (s) => walk(s, 25)).done, 'nem escolher um atalho');
   assert(!play('em-25', mode('dois'), (s) => walk(s, 26)).done, 'passou de 25');
   for (const m of ['um', 'dois']) assert(play('zigue-zague', mode(m, 0.15), (s) => walk(s, 40)).done, `zigue-zague em ${m}`);
-  assert(!play('zigue-zague', mode('um', 0.05), (s) => walk(s, 40)).done, 'taxa baixa não pula');
+  for (const m of ['um', 'dois']) for (const rate of [0.05, 0.1, 0.12]) assert(!play('zigue-zague', mode(m, rate), (s) => walk(s, 60)).done, `taxa ${rate}: os pulos que não se veem não contam`);
+  // E o que o texto final afirma: o a vai e volta, e o erro cai em todo passo.
+  for (const rate of [0.15, 0.17, 0.18]) {
+    const errs = descend('dois', LANDS.dois.start, rate, ORDERS, 30).map((p) => LANDS.dois.loss(p, ORDERS));
+    assert(errs.every((e, i) => !i || e < errs[i - 1]), `taxa ${rate}: o erro cai sempre`);
+  }
   assert(play('explode', mode('dois', 0.21), (s) => walk(s, 40)).done && !play('explode', mode('dois', 0.19), (s) => walk(s, 40)).done, 'explode só acima do limite');
+  const stuck = createGradientStore(memory());
+  stuck.update((s) => Object.assign(s, { mode: 'dois', rate: 0.1 }));
+  stuck.update((s) => walk(s, 300));
+  stuck.update((s) => (s.rate = 0.25));
+  stuck.update((s) => walk(s, 40));
+  assert(/parada no fundo: aperte Recomeçar/.test(find('explode').check(gradContext(stuck.get())).live), 'do fundo taxa nenhuma move a bola, e a tela diz o que fazer');
   assert(!play('duas-covas', mode('covas'), (s) => walk(s, 60)).done, 'uma cova só');
   assert(play('duas-covas', mode('covas'), (s) => walk(s, 60), (s) => drop(s, [-1, 1]), (s) => walk(s, 60)).done, 'as duas');
   assert(!play('duas-covas', mode('covas'), (s) => drop(s, PITS.deep), (s) => drop(s, PITS.shallow)).done, 'soltar lá dentro não é descer');
   const bad = play('dado-errado', mode('dois'), (s) => setBad(s, true), (s) => walk(s, 40));
   assert(bad.done, 'dado errado');
+  assert(!play('dado-errado', mode('dois'), (s) => setBad(s, true), (s) => drop(s, [3.15, 12]), (s) => walk(s, 3)).done, 'soltar na cruz não é descer');
+  assert(!play('duas-covas', mode('covas'), (s) => drop(s, [1.8, 0.2]), (s) => walk(s, 60), (s) => drop(s, [-2.1, 0.2]), (s) => walk(s, 60)).done, 'nem na beira das covas');
   const said = createGradientStore(memory());
-  said.update((s) => Object.assign(s, { mode: 'dois', bad: true }));
-  assert(/3,15 minutos por item em vez de 2/.test(find('dado-errado').success(gradContext(said.get()))), 'a frase usa o fundo de agora');
+  for (const [m, b] of [['dois', true], ['dois', false], ['covas', false]]) {
+    said.update((s) => Object.assign(s, { mode: m, bad: b }));
+    assert(/3,15 minutos por item em vez de 2/.test(find('dado-errado').success(gradContext(said.get()))), `a frase é a mesma depois, em ${m}`);
+  }
   for (const c of GRAD_CHALLENGES.filter((x) => x.type === 'quiz')) same(c.quiz(gradContext(fresh.get())).options.filter((o) => o.correct).length, 1, c.id);
   same(LANDS.um.grad([0], ORDERS)[0].toFixed(1), '-20.8', 'o número citado na pergunta do sinal');
 });
@@ -1044,6 +1101,12 @@ t('gradiente/caderno: todo conceito usa os números da tela, e todo "?" aponta p
       assert(!/undefined|NaN|\[object/.test(html) && /<mark>|<b>/.test(html), `${id} em ${mode}: ${html}`);
       assert(GRAD_TOPICS.includes(tip.topic), id);
     }
+  }
+  // Em "Duas covas" não há reta nem pedidos: o caderno não pode falar deles como se fossem o que está na tela.
+  store.update((s) => (s.mode = 'covas'));
+  for (const id of ['taxa', 'convergir', 'dados']) {
+    const html = GRAD_TIPS[id].body(gradContext(store.get()));
+    assert(!/Nestes pedidos|nenhuma reta|agora, ele está/.test(html), `${id}: ${html}`);
   }
   let found = 0;
   for (const file of ['main.js', 'components/Stage.js', 'components/Panels.js']) {

@@ -1,7 +1,7 @@
 // Desafios do laboratório de gradiente: validadores puros sobre o estado.
 // check(ctx) → { done, progress ∈ [0,1], live? }   ctx = { s, d }  (d = s.derived)
 import { num } from '../util.js';
-import { BAD_MINUTES, LANDS } from './engine.js';
+import { BAD_MINUTES, LANDS, lineBest, ordersWith } from './engine.js';
 
 export const context = (s) => ({ s, d: s.derived });
 
@@ -12,8 +12,12 @@ const CLIMBS = 5;
 
 const lossesOf = ({ s, d }) => d.trail.map((p) => LANDS[s.mode].loss(p, d.orders));
 
-/** Quantas vezes a bola passou para o outro lado do fundo, em a. */
-const crossings = ({ d }) => d.trail.slice(1).filter((p, i) => (p[0] - d.best.at[0]) * (d.trail[i][0] - d.best.at[0]) < 0).length;
+/** Quantas vezes a bola passou para o outro lado do fundo, em a. Só conta o pulo que se vê: perto do fundo ele some na tela. */
+const SEEN = 0.1;
+const crossings = ({ d }) => d.trail.slice(1).filter((p, i) => {
+  const [now, before] = [p[0] - d.best.at[0], d.trail[i][0] - d.best.at[0]];
+  return now * before < 0 && Math.abs(now) > SEEN && Math.abs(before) > SEEN;
+}).length;
 
 /** Quantas subidas seguidas o erro teve no fim do caminho. */
 function climbs(ctx) {
@@ -31,7 +35,7 @@ export const GRAD_CHALLENGES = [
     id: 'na-mao',
     title: 'Ache o fundo na mão',
     desc: 'Em “Um número”, mude a até o erro ficar abaixo de 1,7. Ainda sem dar passos: só com a mão.',
-    hints: ['Arraste a bola na curva, ou use o controle de a. Olhe a reta nos pontos: ela melhora ou piora?', 'O fundo da curva fica entre 1,5 e 2,5.'],
+    hints: ['Arraste a bola pela curva; no teclado, foque nela e use as setas. Olhe a reta nos pontos: ela melhora ou piora?', 'O fundo da curva fica entre 1,5 e 2,5.'],
     check: ({ s, d }) => {
       const ok = s.mode === 'um' && !s.bad;
       return {
@@ -46,7 +50,7 @@ export const GRAD_CHALLENGES = [
     id: 'sinal',
     title: 'Para que lado?',
     type: 'quiz',
-    desc: 'Em a = 0, a inclinação do erro é −20,8: quanto maior o a, menor o erro. Para onde a descida leva o a?',
+    desc: 'Em a = 0, a inclinação do erro é −20,8. Para onde a descida leva o a?',
     hints: ['A descida anda contra a inclinação.', 'Menos com menos dá mais: 0 − taxa × (−20,8).'],
     quiz: () => ({
       options: [
@@ -60,15 +64,14 @@ export const GRAD_CHALLENGES = [
   {
     id: 'em-25',
     title: `Chegue em ${FEW} passos`,
-    desc: `Em “Dois números”, comece longe (erro acima de 20) e chegue ao fundo em até ${FEW} passos. A taxa de fábrica não dá conta.`,
-    hints: ['Dê 10 passos e veja quanto a bola andou. Dá para dar passos maiores?', 'Aumente a taxa para algo entre 0,1 e 0,17 e recomece de longe.'],
+    desc: `Em “Dois números”, saindo de onde a bola nasce, chegue ao fundo em até ${FEW} passos. A taxa de fábrica não dá conta.`,
+    hints: ['Dê 10 passos e veja quanto a bola andou. Dá para dar passos maiores?', 'Aumente a taxa para algo entre 0,1 e 0,17 e aperte Recomeçar.'],
     check: ({ s, d }) => {
       const ok = s.mode === 'dois' && !s.bad;
-      const far = d.startLoss > 20;
       return {
-        done: ok && far && d.steps > 0 && d.steps <= FEW && d.arrived,
-        progress: ok && far && d.steps ? fallen({ d }) : 0.05,
-        live: !ok ? (s.bad ? 'volte aos dados certos' : 'passe para “Dois números”') : !far ? 'solte a bola mais longe do fundo' : d.steps > FEW ? `${d.steps} passos: passou de ${FEW}. Mude a taxa e recomece` : `${d.steps} de ${FEW} passos · erro ${num(d.loss, 2)}`,
+        done: ok && d.fromStart && d.steps > 0 && d.steps <= FEW && d.arrived,
+        progress: ok && d.fromStart && d.steps ? fallen({ d }) : 0.05,
+        live: !ok ? (s.bad ? 'volte aos dados certos' : 'passe para “Dois números”') : !d.fromStart ? 'aperte Recomeçar: a bola precisa sair de onde nasce' : d.steps > FEW ? `${d.steps} passos: passou de ${FEW}. Mude a taxa e recomece` : `${d.steps} de ${FEW} passos · erro ${num(d.loss, 2)}`,
       };
     },
     success: 'Mesmos dados, mesmo modelo: só o tamanho do passo mudou. É um número que alguém escolhe antes do treino, e escolher mal custa tempo e dinheiro de máquina.',
@@ -87,16 +90,16 @@ export const GRAD_CHALLENGES = [
         live: ok ? `cruzou o fundo ${n} ${n === 1 ? 'vez' : 'vezes'}${n >= 4 && !d.arrived ? ' · falta chegar' : ''}` : 'volte para “Um número” ou “Dois números”',
       };
     },
-    success: 'Cada passo passou do ponto, mas errou por menos que o anterior. É o que um gráfico de treino mostra quando o erro cai sacudindo: a taxa está alta, perto do limite.',
+    success: 'A bola foi e voltou, e mesmo assim o erro caiu em todo passo: cada pulo errou por menos que o anterior. A taxa está alta, perto do limite. Num treino de verdade o gráfico do erro também treme, mas em boa parte porque cada passo usa só alguns exemplos.',
   },
   {
     id: 'explode',
     title: 'Faça o treino explodir',
-    desc: `Aumente a taxa até o erro subir ${CLIMBS} passos seguidos.`,
-    hints: ['Se cada pulo cai mais longe do fundo que o anterior, o erro só cresce.', 'Passe de 0,2.'],
+    desc: `Longe do fundo, aumente a taxa até o erro subir ${CLIMBS} passos seguidos.`,
+    hints: ['Se cada pulo cai mais longe do fundo que o anterior, o erro só cresce.', 'Passe de 0,2. Se a bola já estiver parada no fundo, aperte Recomeçar: lá a inclinação é zero, e taxa nenhuma a move.'],
     check: (ctx) => {
       const n = climbs(ctx);
-      return { done: n >= CLIMBS || ctx.d.blown, progress: Math.max(0.05, Math.min(1, n / CLIMBS)), live: n ? `o erro subiu ${n} ${n === 1 ? 'vez seguida' : 'vezes seguidas'}` : 'o erro ainda não está subindo' };
+      return { done: n >= CLIMBS || ctx.d.blown, progress: Math.max(0.05, Math.min(1, n / CLIMBS)), live: n ? `o erro subiu ${n} ${n === 1 ? 'vez seguida' : 'vezes seguidas'}` : ctx.d.arrived ? 'a bola está parada no fundo: aperte Recomeçar' : 'o erro ainda não está subindo' };
     },
     success: 'O modelo não ficou “burro” e os dados não mudaram: o passo é que ficou maior que a ladeira. Quando alguém disser que o treino divergiu, a primeira pergunta é qual foi a taxa.',
   },
@@ -118,9 +121,10 @@ export const GRAD_CHALLENGES = [
     hints: ['O botão fica embaixo dos pontos.', 'Com a taxa em 0,1, uns 20 passos bastam. Depois compare a com 2.'],
     check: ({ s, d }) => {
       const ok = s.mode === 'dois' && s.bad;
-      return { done: ok && d.steps > 0 && d.arrived, progress: ok ? fallen({ d }) : 0.05, live: s.mode !== 'dois' ? 'passe para “Dois números”' : !s.bad ? 'ligue o pedido digitado errado' : `a = ${num(d.p[0], 2)} · erro ${num(d.loss, 2)}` };
+      const near = ok && d.startLoss - d.best.loss < 5;
+      return { done: ok && !near && d.steps > 0 && d.arrived, progress: ok ? fallen({ d }) : 0.05, live: s.mode !== 'dois' ? 'passe para “Dois números”' : !s.bad ? 'ligue o pedido digitado errado' : near ? 'solte a bola mais longe do fundo, e desça' : `a = ${num(d.p[0], 2)} · erro ${num(d.loss, 2)}` };
     },
-    success: ({ d }) => `O treino funcionou: chegou ao fundo. Só que o fundo mudou de lugar, e a reta agora diz ${num(d.best.at[0], 2)} minutos por item em vez de 2. Descer bem não conserta dado ruim.`,
+    success: () => `O treino funcionou: chegou ao fundo. Só que o fundo tinha mudado de lugar, e a reta passou a dizer ${num(lineBest(ordersWith(true))[0], 2)} minutos por item em vez de 2. Descer bem não conserta dado ruim.`,
   },
   {
     id: 'quem-ajusta',

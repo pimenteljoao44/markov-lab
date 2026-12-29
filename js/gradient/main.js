@@ -1,5 +1,5 @@
 // Ponto de entrada do laboratório "Descida de gradiente".
-import { createGradientStore, drop, look, setBad, walk, MODES, RATES } from './state.js';
+import { clean, createGradientStore, drop, look, setBad, walk, MODES, RATES } from './state.js';
 import { LANDS } from './engine.js';
 import { GRAD_CHALLENGES, context } from './challenges.js';
 import { GRAD_TIPS, GRAD_TOPICS } from './tips.js';
@@ -35,21 +35,34 @@ document.addEventListener('click', (e) => {
 // ── a descida: ver a bola andar é o conteúdo, então os dez passos vão um a um; quem pediu menos movimento vê o fim direto
 const PACE = 110;
 let running = null;
+let left = 0;
 function halt() {
   clearInterval(running);
   running = null;
+  left = 0;
 }
 function run(n) {
-  halt();
+  // Pedir mais passos com a bola andando soma ao que falta.
+  if (running) return void (left += n);
   const go = (k) => update((s) => walk(s, k), 'point');
   if (n === 1 || matchMedia('(prefers-reduced-motion: reduce)').matches) return go(n);
-  let left = n;
+  left = n;
   const tick = () => {
     go(1);
     if (--left <= 0 || store.get().derived.blown) halt();
   };
   running = setInterval(tick, PACE);
   tick();
+}
+
+/** Cada desafio abre com a bola onde nasce e os dados certos: o que sobrou do anterior não pode resolvê-lo nem travá-lo. */
+let challenge = null;
+function onChallenge(id) {
+  if (challenge !== null && id !== challenge) {
+    halt();
+    update(clean, 'point');
+  }
+  challenge = id;
 }
 
 new Stage(
@@ -87,7 +100,9 @@ new SideNav(document.querySelector('.side'), [
   { id: 'panel-step', label: 'A conta' },
   { id: 'panel-work', label: 'No trabalho' },
 ]);
-new LabDock($('challenge-dock'), { store, challenges: GRAD_CHALLENGES, context, color: 'var(--lv1)', colorInk: 'var(--lv1-ink)', exit: () => afterLab('gradiente') });
+// Antes da barra de desafios: ela confere o desafio assim que ele abre, e tem de encontrar a bola já no começo.
+store.subscribe((s, t) => t.has('challenge') && onChallenge(dock.active(s).id));
+const dock = new LabDock($('challenge-dock'), { store, challenges: GRAD_CHALLENGES, context, color: 'var(--lv1)', colorInk: 'var(--lv1-ink)', exit: () => afterLab('gradiente') });
 placeDock($('challenge-dock'), document.querySelector('main'));
 initSiteNav();
 initShortcuts(

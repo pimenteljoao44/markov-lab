@@ -45,22 +45,22 @@ export const GRAD_TIPS = {
   taxa: {
     topic: 'A descida',
     title: 'Taxa de aprendizado',
-    body: ({ s }) => `<p>A <mark>taxa</mark> multiplica a inclinação para dar o tamanho do passo. Está em <b>${num(s.rate, 3)}</b>. Pequena demais, a bola chega, mas leva passos sem fim. Grande demais, ela pula o fundo.</p>
-      <p>Nestes dados há um limite exato: acima de ${num(RATE_LIMIT, 3)}, cada pulo cai mais longe que o anterior e o erro explode. Num modelo grande ninguém sabe o limite de antemão: experimenta-se, e costuma-se diminuir a taxa ao longo do treino.</p>`,
+    body: ({ s, d }) => `<p>A <mark>taxa</mark> multiplica a inclinação para dar o tamanho do passo. Está em <b>${num(s.rate, 3)}</b>. Pequena demais, a bola chega, mas leva passos sem fim. Grande demais, ela pula o fundo.</p>
+      <p>${d.line ? `Nestes pedidos há um limite exato: acima de ${num(RATE_LIMIT, 3)}, cada pulo cai mais longe que o anterior e o erro explode.` : 'O limite depende de quão fechada é a cova: a mesma taxa pode servir numa e pular para fora de outra.'} Num modelo grande ninguém sabe o limite de antemão: experimenta-se, e costuma-se diminuir a taxa ao longo do treino.</p>`,
     math: ({ s, d }) => tex(`\\text{novo} = ${texNum(d.p[0])} - ${texNum(s.rate, 3)} \\times (${texNum(d.grad[0])}) = ${texNum(d.next[0])}`),
   },
   convergir: {
     topic: 'A descida',
     title: 'Convergir e parar',
-    body: ({ d }) => `<p>Perto do fundo a inclinação some, e os passos também: a descida <mark>converge</mark>. O menor erro possível aqui é ${num(d.best.loss, 2)}, e não zero: nenhuma reta passa por todos os pontos.</p>
-      <p>Esse resto não é defeito do treino. É o que o modelo escolhido não consegue explicar. Mais passos não resolvem; outro modelo ou outros dados, talvez.</p>`,
+    body: ({ d }) => `<p>Perto do fundo a inclinação some, e os passos também: a descida <mark>converge</mark>. ${d.line ? `O menor erro possível aqui é ${num(d.best.loss, 2)}, e não zero: nenhuma reta passa por todos os pontos.` : 'Aqui ela pode convergir em duas covas, e só uma é a mais funda.'}</p>
+      <p>${d.line ? 'Esse resto não é defeito do treino. É o que o modelo escolhido não consegue explicar. Mais passos não resolvem; outro modelo ou outros dados, talvez.' : 'Convergir quer dizer que a bola parou, não que ela achou o melhor lugar.'}</p>`,
   },
 
   // ───────── A paisagem ─────────
   mapa: {
     topic: 'A paisagem',
     title: 'Curvas de nível',
-    body: () => `<p>O mapa é a tigela vista de cima. Cada <mark>curva de nível</mark> liga os lugares de mesmo erro, como num mapa de montanha. Curvas apertadas são ladeira forte; afastadas, terreno suave.</p>
+    body: () => `<p>O mapa é a tigela vista de cima. Cada <mark>curva de nível</mark> liga os lugares de mesmo erro, como num mapa de montanha. De uma para a outra o erro sobe sempre o mesmo tanto; por isso curvas apertadas são ladeira forte, e afastadas, terreno suave.</p>
       <p>A figura em 3D serve para ver a forma. Para ler valores e posições, use o mapa: numa vista inclinada o olho se engana.</p>`,
   },
   covas: {
@@ -74,20 +74,20 @@ export const GRAD_TIPS = {
     topic: 'A paisagem',
     title: 'Descer demais: sobreajuste',
     body: () => `<p>Aqui a bola desce o erro dos <em>cinco pedidos do treino</em>. Um modelo com pesos demais para poucos dados consegue levar esse erro quase a zero decorando os exemplos, e aí erra nos pedidos novos: é o <mark>sobreajuste</mark>.</p>
-      <p>Com uma reta e cinco pontos ele quase não aparece. Num modelo grande, é por causa dele que se separa uma parte dos dados que o treino nunca vê, e se mede o erro nela.</p>`,
+      <p>Até uma reta erra, em média, mais em pedidos novos do que nos do treino, porque foi ajustada a eles. Num modelo com muitos pesos a diferença pode ser enorme. Por isso se separa uma parte dos dados que o treino nunca vê, e se mede o erro nela.</p>`,
   },
 
   // ───────── No trabalho ─────────
   treinar: {
     topic: 'No trabalho',
     title: 'Treinar um modelo',
-    body: () => `<p><mark>Treinar</mark> é isto que você está fazendo: escolher uma forma de modelo, medir o erro nos dados, e ajustar os pesos passo a passo, contra o gradiente. O resto é escala.</p>
-      <p>Num modelo de linguagem, os dados são textos, o erro mede o quanto ele se surpreende com a próxima palavra, e cada passo usa só um punhado de exemplos por vez, porque usar todos seria caro demais.</p>`,
+    body: () => `<p><mark>Treinar</mark> é isto que você está fazendo: escolher uma forma de modelo, medir o erro nos dados, e ajustar os pesos passo a passo, contra o gradiente. É o princípio de qualquer rede neural.</p>
+      <p>Num modelo de linguagem muda quase todo o resto: a forma do modelo, a quantidade de dados e as etapas de ajuste depois do treino principal. Lá os dados são textos, o erro mede o quanto ele se surpreende com a próxima palavra, e cada passo usa só um punhado de exemplos por vez, porque usar todos seria caro demais.</p>`,
   },
   dados: {
     topic: 'No trabalho',
     title: 'Dado errado, fundo errado',
-    body: ({ d }) => `<p>Um único <mark>dado errado</mark> muda a tigela inteira. Com ele, o fundo vai para a = 3,15 em vez de 2; agora ele está em ${d.land.names[0]} = ${num(d.best.at[0], 2)}. A descida chega lá com a mesma confiança.</p>
+    body: ({ d }) => `<p>Um único <mark>dado errado</mark> tira a tigela do lugar. Digitando 25 minutos onde eram 15, o fundo vai de a = 2 para a = 3,15${d.line ? `; nos pedidos de agora, ele está em a = ${num(d.best.at[0], 2)}` : ''}. A descida chega lá com a mesma confiança.</p>
       <p>O erro ao quadrado agrava: um valor muito fora puxa a reta com força. Antes de treinar, vale mais uma tarde conferindo os extremos do que uma semana trocando de modelo.</p>`,
   },
   trabalho: {

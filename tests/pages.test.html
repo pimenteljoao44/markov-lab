@@ -2343,6 +2343,7 @@ const TESTS = [
     $('[data-bad]').click();
     assert($('[data-bad]').checked && cross() !== first && $('.gr-order.bad'), 'o fundo mudou de lugar');
     assert(/^Na mão/.test(text('[data-status]')), 'e o caminho recomeça');
+    $('[data-restart]').click();
     for (let i = 0; i < 25; i++) $('[data-step="1"]').click();
     assert(/Chegou ao fundo/.test(text('[data-status]')) && /Cada item a mais: 3,2 min/.test(text('[data-read]')), text('[data-read]'));
   }],
@@ -2356,7 +2357,7 @@ const TESTS = [
     ball.focus();
     for (let i = 0; i < 6; i++) pressKey(ball, 'ArrowLeft', { shiftKey: true });
     for (let i = 0; i < 50; i++) $('[data-step="1"]').click();
-    assert(/parou na cova mais funda/.test(text('#panel-points')) && !/○/.test(text('#panel-points')), text('#panel-points'));
+    assert(/está na cova mais funda/.test(text('#panel-points')) && !/○/.test(text('#panel-points')), text('#panel-points'));
     $('[data-mode="dois"]').click();
     $('#panel-step summary').click();
     $('[data-step="1"]').click();
@@ -2369,6 +2370,57 @@ const TESTS = [
     assert($('#gr-map .gr-ball').classList.contains('out') && /fora do mapa/.test($('#gr-map .gr-ball').getAttribute('aria-valuetext')), 'fora do mapa, avisa');
     assert(/Está subindo/.test(text('[data-status]')), text('[data-status]'));
     assert(!/NaN|Infinity|undefined/.test($('#gr-map svg').innerHTML), 'o desenho não quebra');
+  }],
+  ['Gradiente: os oito desafios, em sequência, só com o que a tela oferece', async () => {
+    await boot('gradiente.html');
+    await ready();
+    const rate = (v) => {
+      const r = $('[data-rate]');
+      r.value = String(v);
+      r.dispatchEvent(new (win().Event)('input', { bubbles: true }));
+    };
+    const steps = (n) => {
+      for (let i = 0; i < n && !$('[data-step="1"]').disabled; i++) $('[data-step="1"]').click();
+    };
+    const answer = (rx) => $$('.dock [data-quiz]').find((b) => rx.test(b.textContent)).click();
+    const drag = (key, times) => {
+      const ball = $$('.gr-ball').find((b) => b.getClientRects().length);
+      for (let i = 0; i < times; i++) pressKey(ball, key, { shiftKey: true });
+    };
+    const mode = (m) => $(`[data-mode="${m}"]`).click();
+    const plays = [
+      () => drag('ArrowRight', 4),
+      () => answer(/maior/),
+      () => (mode('dois'), rate(8), steps(25)), // a mesma descida serviria ao próximo desafio: ele tem de abrir do zero
+      () => (rate(8), steps(30)),
+      () => (rate(14), steps(20)),
+      () => (mode('covas'), rate(6), steps(50), drag('ArrowLeft', 6), steps(50)),
+      () => (mode('dois'), $('[data-bad]').click(), steps(30)),
+      () => answer(/números que ele usa/),
+    ];
+    for (const [i, play] of plays.entries()) {
+      same(text('.ch-tag'), `desafio ${i + 1} de 8`, 'nenhum abre já resolvido pelo que sobrou do anterior');
+      play();
+      assert(/concluído/.test(text('.ch-tag')), `desafio ${i + 1}: ${text('.dock')}`);
+      assert(text('.ch-desc').length > 60, 'e diz o que se viu');
+      $('.dock [data-nav="1"]')?.click();
+    }
+    assert($('.dock [data-exit]'), 'no fim, há para onde ir');
+    await until(() => saved(GRAD_KEY)?.completed?.length === 8, 'salvar');
+  }],
+  ['Gradiente: na cova rasa a tela não diz que é o fundo, e mais dez passos somam aos que faltam', async () => {
+    await boot('gradiente.html', { storage: { [GRAD_KEY]: { mode: 'covas', rate: 0.1, at: { covas: [1.83, 0] } } } });
+    await ready();
+    assert(/Este é um fundo, mas não o mais fundo/.test(text('[data-status]')), text('[data-status]'));
+    assert(/A bola está na cova mais rasa/.test(text('#panel-points')) && /○ na mais rasa/.test(text('#panel-points')), text('#panel-points'));
+    $('[data-mode="dois"]').click();
+    $('[data-step="10"]').click();
+    await sleep(150);
+    $('[data-step="10"]').click();
+    const count = () => Number(text('[data-status]').match(/Passo (\d+)/)?.[1] || 0);
+    await until(() => count() === 20, 'os vinte passos');
+    await until(() => /^Passo 20/.test(text('[data-live]')), 'o resultado ser dito uma vez, no fim');
+    for (const b of $$('.gr-ball')) if (b.getClientRects().length) assert(['min', 'max', 'now'].every((k) => Number.isFinite(Number(b.getAttribute(`aria-value${k}`)))), 'a bola diz os seus limites');
   }],
   ['Gradiente: cabe no notebook sem rolar o desenho, e no celular sem rolagem lateral', async () => {
     await boot('gradiente.html', { width: 1366, height: 633 });
@@ -2383,6 +2435,10 @@ const TESTS = [
       const bar = $('[data-status]').getBoundingClientRect();
       assert(bar.bottom <= $('.stage').getBoundingClientRect().bottom + 1, `${mode}: os controles cabem (${Math.round(bar.bottom)})`);
     }
+    // A frase do leitor de tela atrasa de propósito: se aparecesse, a pessoa leria um passo que já passou.
+    await until(() => text('[data-live]'), 'a frase para quem ouve');
+    const spoken = $('[data-live]').getBoundingClientRect();
+    assert(spoken.width <= 1 && spoken.height <= 1, `a frase de quem ouve aparece na tela: ${spoken.width}×${spoken.height}`);
     same(doc().scrollingElement.scrollHeight, doc().scrollingElement.clientHeight, 'a página não rola');
     await boot('gradiente.html', { width: 360, height: 700, storage: { [GRAD_KEY]: { mode: 'dois' } } });
     await ready();

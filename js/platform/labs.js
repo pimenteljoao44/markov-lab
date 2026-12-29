@@ -8,8 +8,7 @@ import { LLM_CHALLENGES } from '../llm/challenges.js';
 import { LLM_KEY } from '../llm/state.js';
 import { VEC_CHALLENGES } from '../vectors/challenges.js';
 import { VEC_KEY } from '../vectors/state.js';
-import { GRAD_CHALLENGES } from '../gradient/challenges.js';
-import { GRAD_KEY } from '../gradient/state.js';
+import { GRAD_IDS, GRAD_KEY } from '../gradient/progress.js';
 import { CALC_KEY, GOALS } from '../calc/state.js';
 
 export const LABS = {
@@ -60,7 +59,7 @@ export const LABS = {
     tags: 'treinar modelo, derivada, taxa de aprendizado, perda, loss, mínimo local, regressão, peso, parâmetro',
     storage: [GRAD_KEY, 'gradlab:caderno'],
     counts: 'desafios',
-    progress: [{ key: GRAD_KEY, field: 'completed', ids: GRAD_CHALLENGES.map((c) => c.id), essential: ['na-mao', 'sinal', 'em-25', 'explode', 'quem-ajusta'] }],
+    progress: [{ key: GRAD_KEY, field: 'completed', ids: GRAD_IDS, essential: ['na-mao', 'sinal', 'em-25', 'explode', 'quem-ajusta'] }],
   },
   recuperacao: { title: 'Recuperação de brinquedo', blurb: 'Cortar um documento em trechos, buscar os mais parecidos e ver onde o RAG erra.' },
   agente: { title: 'O laço do agente', blurb: 'Pensar, chamar ferramenta, observar: o agente como máquina de estados.' },

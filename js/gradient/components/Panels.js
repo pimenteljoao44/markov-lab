@@ -24,8 +24,8 @@ export class PointsPanel {
       <label class="gr-check"><input type="checkbox" data-bad ${s.bad ? 'checked' : ''}> um pedido digitado errado (${BAD_MINUTES} min no lugar de 15)</label>`
       : `<div class="card-head"><h2>Uma paisagem com duas covas ${help('covas', 'Explicar o mínimo local')}</h2></div>
       <p class="card-sub">Aqui não há reta nem pedidos: a superfície foi inventada para mostrar o que acontece quando o erro tem mais de um fundo, como nos modelos grandes.</p>
-      <p class="gr-read">${d.pit ? `A bola parou na cova mais ${d.pit === 'deep' ? 'funda' : 'rasa'}. Erro: ${n(d.loss)}.` : 'Solte a bola em lugares diferentes do mapa e desça.'}</p>
-      <p class="card-sub">${s.pits.deep ? '✓' : '○'} parou na mais funda · ${s.pits.shallow ? '✓' : '○'} parou na mais rasa</p>`;
+      <p class="gr-read">${d.pit ? `A bola está na cova mais ${d.pit === 'deep' ? 'funda' : 'rasa'}. Erro: ${n(d.loss)}.` : 'Solte a bola em lugares diferentes do mapa e desça.'}</p>
+      <p class="card-sub">Descendo, você já chegou: ${s.pits.deep ? '✓' : '○'} na mais funda · ${s.pits.shallow ? '✓' : '○'} na mais rasa</p>`;
     keepFocus(this.el, () => (this.el.innerHTML = html));
   }
 }
@@ -67,7 +67,7 @@ export class StepPanel {
 
 export function renderWorkPanel(el) {
   const items = [
-    ['“Treinado com os seus dados”', 'quer dizer: os números do modelo foram ajustados para errar menos nesses dados. Pergunte quais dados, e quem conferiu.'],
+    ['“Treinado com os seus dados”', 'deveria querer dizer: os números do modelo foram ajustados para errar menos nesses dados. Confirme, porque às vezes ele só consulta os seus documentos. Se treinou mesmo: quais dados, e quem conferiu?'],
     ['“O treino não convergiu”', 'antes de culpar os dados, pergunte pela taxa: um passo grande demais explode com qualquer dado.'],
     ['“O erro caiu 30%”', 'em qual erro, e medido onde? Cair nos dados do treino é o mínimo. O que conta é cair em dados que ele não viu.'],
   ];

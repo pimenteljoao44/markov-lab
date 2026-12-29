@@ -2,7 +2,7 @@
 // arrastando, tocando ou com as setas do teclado.
 import { num } from '../../util.js';
 import { band } from '../surface.js';
-import { BANDS, crisp } from './palette.js';
+import { BANDS, INK, crisp } from './palette.js';
 
 const PAD = { left: 34, right: 10, top: 10, bottom: 30 };
 /** Tamanho do bloco de cor, em pixels: menor que isso não se nota, e custaria mais. */
@@ -79,7 +79,7 @@ export class LossMap {
     this.ball.setAttribute('transform', `translate(${edge[0].toFixed(1)} ${edge[1].toFixed(1)})`);
     this.ball.classList.toggle('out', out);
     this.ball.setAttribute('aria-label', 'Bola no mapa do erro. Use as setas para mudar de lugar.');
-    this.ball.setAttribute('aria-valuenow', num(d.loss, 2).replace(',', '.'));
+    for (const [k, v] of [['min', 0], ['max', Math.ceil(d.grid.max)], ['now', Math.min(d.grid.max, d.loss).toFixed(2)]]) this.ball.setAttribute(`aria-value${k}`, v);
     this.ball.setAttribute('aria-valuetext', `${d.land.names.map((n, i) => `${n} ${sign(num(d.p[i], 2))}`).join(', ')}, erro ${num(d.loss, 2)}${out ? ', fora do mapa' : ''}`);
     this.arrow($('arrow'), at, d, out);
   }
@@ -95,6 +95,31 @@ export class LossMap {
     const turn = Math.atan2(end[1] - a[1], end[0] - a[0]);
     const wing = (k) => `${(end[0] - 9 * Math.cos(turn + k)).toFixed(1)} ${(end[1] - 9 * Math.sin(turn + k)).toFixed(1)}`;
     el.innerHTML = `<path class="gr-arrow" d="M${a.map((v) => v.toFixed(1)).join(' ')}L${end.map((v) => v.toFixed(1)).join(' ')}M${wing(0.45)}L${end.map((v) => v.toFixed(1)).join(' ')}L${wing(-0.45)}"/>`;
+  }
+
+  /** O erro de algumas curvas, escrito em cima delas: sem isso o mapa mostra a forma e não o valor. */
+  numbers(ctx, { land, grid, best, orders }, side) {
+    const [[x0, x1], [y0, y1]] = land.range;
+    const [dx, dy] = land.labels;
+    ctx.font = '600 11px "Atkinson Hyperlegible Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    let last = -Infinity;
+    for (const cut of grid.cuts) {
+      // Do fundo para fora, o primeiro lugar em que o erro chega ao nível.
+      let t = 0;
+      while (land.loss([best.at[0] + dx * t, best.at[1] + dy * t], orders) < cut) t += 0.01;
+      const [px, py] = [PAD.left + ((best.at[0] + dx * t - x0) / (x1 - x0)) * side, PAD.top + ((y1 - best.at[1] - dy * t) / (y1 - y0)) * side];
+      const along = t * (side / (x1 - x0));
+      if (px > PAD.left + side - 10 || py < PAD.top + 24 || along - last < 24) continue;
+      last = along;
+      ctx.strokeStyle = 'rgba(255,255,255,.92)';
+      ctx.lineWidth = 4;
+      ctx.strokeText(num(cut, cut % 1 ? 1 : 0), px, py);
+      ctx.fillStyle = INK;
+      ctx.fillText(num(cut, cut % 1 ? 1 : 0), px, py);
+    }
   }
 
   paint(d, width, height) {
@@ -120,6 +145,7 @@ export class LossMap {
       }
     }
     ctx.stroke();
+    this.numbers(ctx, d, side);
     this.svg.setAttribute('width', width);
     this.svg.setAttribute('height', height);
     this.svg.setAttribute('viewBox', `0 0 ${width} ${height}`);

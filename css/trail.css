@@ -44,7 +44,6 @@
 .trail-intro p { margin: 6px 0 0; max-width: 68ch; font-size: 15px; color: var(--ink-2); }
 .trail-intro .trail-tools { margin-top: 4px; }
 .trail-tools .text-btn { padding-left: 0; }
-.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* ───────── Fases ───────── */
 .phases { margin: 18px 0 0; padding: 0; list-style: none; display: grid; gap: 16px; }

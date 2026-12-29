@@ -1,5 +1,5 @@
 // Estado do laboratório "Vetores e similaridade": o que a pessoa edita, o que é calculado e o salvamento.
-import { createStore } from '../platform/tinyStore.js';
+import { completedEverywhere, createStore } from '../platform/tinyStore.js';
 import { clamp } from '../util.js';
 import { DOCS, METRICS, dot, norm, cosine, angleDegrees, isZero, rank, topOf } from './engine.js';
 
@@ -57,7 +57,7 @@ export function createVectorStore(storage = localStorage) {
   store.save = () => {
     const s = store.get();
     try {
-      storage.setItem(VEC_KEY, JSON.stringify({ mode: s.mode, a: s.a, b: s.b, q: s.q, metric: s.metric, completed: s.challenges.completed, active: s.challenges.active }));
+      storage.setItem(VEC_KEY, JSON.stringify({ mode: s.mode, a: s.a, b: s.b, q: s.q, metric: s.metric, completed: completedEverywhere(storage, VEC_KEY, s.challenges.completed), active: s.challenges.active }));
     } catch {
       /* armazenamento indisponível */
     }

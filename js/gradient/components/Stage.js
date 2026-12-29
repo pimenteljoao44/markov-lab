@@ -25,7 +25,7 @@ export class Stage {
     });
     els.curve.innerHTML = `<h3 class="gr-h">Erro para cada valor de a ${help('erro', 'Explicar o erro')}</h3><div class="gr-box"><svg role="group" aria-label="Curva do erro"></svg></div><p class="gr-cap">Arraste a bola. A reta tracejada é a inclinação ${help('inclinacao', 'Explicar a inclinação')} naquele ponto; a seta, o próximo passo.</p>`;
     els.bowl.innerHTML = `<div class="gr-top"><h3 class="gr-h">A forma do erro</h3><div class="gr-turn" role="group" aria-label="Girar a superfície">${[['−1,0', '◀', 'Girar para a esquerda'], ['1,0', '▶', 'Girar para a direita'], ['0,1', '▲', 'Ver mais de cima'], ['0,−1', '▼', 'Ver mais de lado']].map(([by, icon, name]) => `<button type="button" class="btn btn-sm" data-turn="${by.replace(/−/g, '-')}" aria-label="${name}" title="${name}">${icon}</button>`).join('')}</div></div><div class="gr-box"><canvas role="img"></canvas></div>`;
-    els.map.innerHTML = `<h3 class="gr-h">O mapa, visto de cima ${help('mapa', 'Explicar as curvas de nível')}</h3><div class="gr-box gr-map"><canvas aria-hidden="true"></canvas><svg role="group" aria-label="Mapa do erro"></svg></div><p class="gr-cap">Toque para soltar a bola. Cruz: o fundo.</p>`;
+    els.map.innerHTML = `<h3 class="gr-h">O mapa, visto de cima ${help('mapa', 'Explicar as curvas de nível')}</h3><div class="gr-box gr-map"><canvas aria-hidden="true"></canvas><svg role="group" aria-label="Mapa do erro"></svg></div><p class="gr-cap">Toque para soltar a bola. Cruz: o ponto mais fundo.</p>`;
     this.curve = new Curve(els.curve.querySelector('.gr-box'), { onDrop: handlers.onDrop });
     this.bowl = new Bowl(els.bowl.querySelector('.gr-box'), { onTurn: handlers.onTurn });
     this.map = new LossMap(els.map.querySelector('.gr-box'), { onDrop: handlers.onDrop });
@@ -40,7 +40,7 @@ export class Stage {
       <label class="gr-rate"><span>Taxa: <b data-rate-text></b> ${help('taxa', 'Explicar a taxa de aprendizado')}</span>
         <input type="range" min="0" max="${RATES.length - 1}" step="1" data-rate aria-label="Taxa de aprendizado"></label>
       <div class="gr-buttons"><button type="button" class="btn btn-primary btn-flat" data-step="1" aria-label="Dar 1 passo">1 passo</button><button type="button" class="btn" data-step="10" aria-label="Dar 10 passos">10 passos</button><button type="button" class="btn btn-quiet" data-restart>Recomeçar</button></div>
-      <p class="gr-status" data-status role="status"></p>`;
+      <p class="gr-status" data-status></p><p class="sr" data-live role="status"></p>`;
     this.rate = els.bar.querySelector('[data-rate]');
     this.rate.addEventListener('input', () => handlers.onRate(RATES[Number(this.rate.value)]));
     els.bar.addEventListener('click', (e) => {
@@ -102,16 +102,21 @@ export class Stage {
     this.rate.setAttribute('aria-valuetext', rate);
     this.els.bar.querySelector('[data-rate-text]').textContent = rate;
     for (const b of this.els.bar.querySelectorAll('[data-step]')) b.disabled = d.blown;
-    this.els.bar.querySelector('[data-status]').innerHTML = this.status(s);
+    const status = this.els.bar.querySelector('[data-status]');
+    status.innerHTML = this.status(s);
+    // Dez passos correndo seriam dez avisos por segundo: para quem ouve, só o resultado, quando a bola para.
+    clearTimeout(this.telling);
+    this.telling = setTimeout(() => (this.els.bar.querySelector('[data-live]').textContent = status.textContent), 400);
   }
 
   status(s) {
     const { derived: d } = s;
     const now = `erro <b>${d.blown ? 'enorme' : num(d.loss, 2)}</b>`;
     if (d.blown) return `<b>O treino explodiu</b> no passo ${d.steps}. Diminua a taxa e recomece.`;
-    if (!d.steps) return `Na mão: ${now}.${d.arrived ? ' Este é o fundo.' : ''}`;
+    const place = d.pit === 'shallow' ? 'um fundo, mas não o mais fundo' : 'o fundo';
+    if (!d.steps) return `Na mão: ${now}.${d.arrived ? ` Este é ${place}.` : ''}`;
     const since = `Passo ${d.steps}: ${now}, começou em ${num(d.startLoss, 2)}.`;
-    if (d.arrived) return `${since} <b>Chegou${d.pit === 'shallow' ? ' a um fundo, mas não ao mais fundo' : ' ao fundo'}.</b>`;
-    return d.loss > d.startLoss ? `${since} <b>Está subindo.</b>` : since;
+    if (d.arrived) return `${since} <b>Chegou ${d.pit === 'shallow' ? 'a um fundo, mas não ao mais fundo' : 'ao fundo'}.</b>`;
+    return d.rising ? `${since} <b>Está subindo.</b>` : since;
   }
 }

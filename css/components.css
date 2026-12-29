@@ -475,3 +475,6 @@ tr.just-fixed .gauge { animation: fixed-pop .6s var(--ease); }
   .phase-tag { display: none; }
   .gen-wrap { overflow: visible; }
 }
+
+/* Só para quem ouve a página: existe em todas, então mora aqui */
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

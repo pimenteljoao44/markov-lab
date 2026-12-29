@@ -55,7 +55,8 @@ const KNOWN_B = 10;
 
 /**
  * As três paisagens. `range` é o pedaço que se vê, com o mesmo tamanho nos dois eixos: só assim a descida cruza as curvas
- * de nível em ângulo reto também na tela; `start`, onde a bola nasce; `loss` e `grad` recebem o ponto e os pedidos.
+ * de nível em ângulo reto também na tela; `every`, de quanto em quanto sobem as curvas de nível, e `labels`, para que lado do fundo ficam os números delas;
+ * `start`, onde a bola nasce; `loss` e `grad` recebem o ponto e os pedidos.
  */
 export const LANDS = {
   um: {
@@ -71,6 +72,8 @@ export const LANDS = {
     dims: 2,
     names: ['a', 'b'],
     range: [[-2, 6], [6, 14]],
+    every: 10,
+    labels: [1, 0],
     start: [-1, 7],
     loss: lineLoss,
     grad: lineGrad,
@@ -80,6 +83,9 @@ export const LANDS = {
     dims: 2,
     names: ['peso 1', 'peso 2'],
     range: [[-3, 3], [-3, 3]],
+    every: 1.5,
+    first: 3,
+    labels: [0, 1],
     start: [0.6, 1.8],
     loss: (p) => pitLoss(p),
     grad: (p) => pitGrad(p),

@@ -1,10 +1,11 @@
 // Estado do laboratório de gradiente: onde a bola está, o caminho que ela fez, a taxa e o que se calcula disso.
-import { createStore } from '../platform/tinyStore.js';
+import { completedEverywhere, createStore } from '../platform/tinyStore.js';
+import { GRAD_KEY } from './progress.js';
 import { clamp } from '../util.js';
 import { BLOWN, LANDS, PITS, bottom, descend, ordersWith } from './engine.js';
 import { contour, levels, sample, turn } from './surface.js';
 
-export const GRAD_KEY = 'gradlab:v1';
+export { GRAD_KEY };
 export const MODES = Object.keys(LANDS);
 /** A taxa de fábrica é pequena de propósito: quem aperta "10 passos" vê que mal saiu do lugar, e mexe nela. */
 export const DEFAULTS = { mode: 'um', rate: 0.02, bad: false, camera: { yaw: -0.6, pitch: 0.75 } };
@@ -20,6 +21,7 @@ const FINE = 72;
 /** Perto o bastante do fundo para dizer que chegou. */
 export const NEAR = 0.05;
 
+const far = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
 const inside = (id, p) => p.map((v, i) => clamp(v, ...LANDS[id].range[i]));
 /** Duas casas: números que se leem, e que se podem repetir à mão. */
 const round = (p) => p.map((v) => Math.round(v * 100) / 100);
@@ -45,7 +47,8 @@ function gridOf(mode, bad, orders) {
   if (!grids.has(key)) {
     const grid = sample((p) => LANDS[mode].loss(p, orders), LANDS[mode].range, GRID);
     const low = bottom(mode, orders).loss;
-    const cuts = levels(low, grid.max, CUTS);
+    const { every, first } = LANDS[mode];
+    const cuts = levels(every, CUTS, first);
     const fine = sample((p) => LANDS[mode].loss(p, orders), LANDS[mode].range, FINE);
     // Cada curva em posições de 0 a 1 nos dois eixos.
     const lines = cuts.map((cut) => ({ cut, segments: contour(fine, cut).map((ends) => ends.map((q) => q.map((v) => v / FINE))) }));
@@ -71,7 +74,9 @@ function derive(s, tags) {
   d.startLoss = land.loss(d.trail[0], d.orders);
   d.line = land.line ? land.line(d.p) : null;
   // Chegou: a bola está no fundo de alguma cova, a mais funda ou não.
-  d.pit = s.mode !== 'covas' ? null : Object.keys(PITS).find((k) => Math.hypot(d.p[0] - PITS[k][0], d.p[1] - PITS[k][1]) < 0.1) || null;
+  d.pit = s.mode !== 'covas' ? null : Object.keys(PITS).find((k) => far(d.p, PITS[k]) < 0.1) || null;
+  d.rising = d.steps > 0 && d.loss > land.loss(d.trail.at(-2) ?? d.p, d.orders);
+  d.fromStart = d.trail[0].every((v, i) => v === land.start[i]);
   d.arrived = s.mode === 'covas' ? Boolean(d.pit) : d.loss - d.best.loss < NEAR;
   d.grid = land.dims === 2 ? gridOf(s.mode, s.bad && s.mode !== 'covas', d.orders) : null;
   tags.add('derived');
@@ -95,13 +100,20 @@ export function walk(s, n = 1) {
   s.trail[mode] = all.length > MAX_TRAIL ? [all[0], ...all.slice(1 - MAX_TRAIL)] : all;
   s.at[mode] = path.at(-1);
   s.steps[mode] += path.length - 1;
-  if (mode === 'covas') for (const k of Object.keys(PITS)) if (Math.hypot(s.at.covas[0] - PITS[k][0], s.at.covas[1] - PITS[k][1]) < 0.1) s.pits[k] = true;
+  // Só vale a cova a que se chegou descendo: soltar a bola na beirada dela não mostra nada.
+  if (mode === 'covas') for (const k of Object.keys(PITS)) if (far(s.at.covas, PITS[k]) < 0.1 && far(s.trail.covas[0], PITS[k]) > 0.5) s.pits[k] = true;
 }
 
 /** Trocar os dados muda a paisagem: o caminho feito na antiga não vale na nova. */
 export function setBad(s, bad) {
   s.bad = bad;
   for (const mode of ['um', 'dois']) drop(s, s.at[mode], mode);
+}
+
+/** Tudo como no começo: é assim que cada desafio abre, para nenhum nascer resolvido pelo que sobrou do anterior. */
+export function clean(s) {
+  s.bad = false;
+  for (const mode of MODES) drop(s, LANDS[mode].start, mode);
 }
 
 export const look = (s, dYaw, dPitch) => (s.camera = turn(s.camera, dYaw, dPitch));
@@ -129,7 +141,11 @@ export function createGradientStore(storage = localStorage) {
   store.save = () => {
     const s = store.get();
     try {
-      storage.setItem(GRAD_KEY, JSON.stringify({ mode: s.mode, rate: s.rate, bad: s.bad, at: Object.fromEntries(MODES.map((id) => [id, sanitizePoint(id, s.at[id])])), pits: s.pits, completed: s.challenges.completed, active: s.challenges.active }));
+      // Grava de onde a descida saiu, não onde está: ao recarregar ela recomeça dali, em vez de fingir que a bola foi posta na mão.
+      const at = Object.fromEntries(MODES.map((id) => [id, sanitizePoint(id, s.trail[id][0])]));
+      const before = loadSaved(storage).pits;
+      const pits = { deep: s.pits.deep || before?.deep === true, shallow: s.pits.shallow || before?.shallow === true };
+      storage.setItem(GRAD_KEY, JSON.stringify({ mode: s.mode, rate: s.rate, bad: s.bad, at, pits, completed: completedEverywhere(storage, GRAD_KEY, s.challenges.completed), active: s.challenges.active }));
     } catch {
       /* armazenamento indisponível */
     }

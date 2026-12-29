@@ -25,10 +25,11 @@ export function sample(loss, [[x0, x1], [y0, y1]], n) {
   return { n, values, min: Math.min(...flat), max: Math.max(...flat) };
 }
 
-/** Níveis de erro para as curvas. Numa tigela, espaçar pela raiz deixa as curvas igualmente afastadas no mapa. */
-export function levels(min, max, count) {
-  return Array.from({ length: count }, (_, k) => min + (max - min) * ((k + 1) / (count + 1)) ** 2);
-}
+/**
+ * Níveis de erro para as curvas: de tanto em tanto, como num mapa de montanha. É o que faz valer a leitura de sempre, curvas
+ * apertadas onde a ladeira é forte.
+ */
+export const levels = (every, count, from = every) => Array.from({ length: count }, (_, k) => from + k * every);
 
 /** Em que faixa um valor cai: 0 é a mais funda. A mesma faixa tem a mesma cor na superfície e no mapa. */
 export const band = (value, cuts) => {

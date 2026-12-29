@@ -1,5 +1,5 @@
 // Estado do laboratório "Do Markov ao LLM": o que a pessoa edita, o que é calculado a partir disso e o salvamento.
-import { createStore } from '../platform/tinyStore.js';
+import { completedEverywhere, createStore } from '../platform/tinyStore.js';
 import { mulberry32, randomSeed } from '../math/rng.js';
 import { tokenize, train, nextCounts, copiedFraction, contextsSeen, EOS, MAX_ORDER, MAX_TEXT } from './ngram.js';
 import { distribution, entropy, effectiveChoices, MAX_TEMPERATURE } from './sampling.js';
@@ -91,7 +91,7 @@ export function createLlmStore(storage = localStorage) {
     try {
       storage.setItem(LLM_KEY, JSON.stringify({
         corpus: s.corpus.id, custom: s.corpus.custom, settings: s.settings, prompt: s.prompt,
-        completed: s.challenges.completed, active: s.challenges.active, bridged: s.flags.bridged,
+        completed: completedEverywhere(storage, LLM_KEY, s.challenges.completed), active: s.challenges.active, bridged: s.flags.bridged,
       }));
     } catch {
       /* armazenamento indisponível */

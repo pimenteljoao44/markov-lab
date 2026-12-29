@@ -25,3 +25,16 @@ export function createStore(initial, derive) {
     },
   };
 }
+
+/**
+ * Os desafios concluídos aqui, mais os que outra aba gravou nesse meio-tempo: concluir não se desfaz, então a união é a
+ * verdade. Sem isto, mexer na taxa numa aba apagaria o que a pessoa acabou de concluir na outra.
+ */
+export function completedEverywhere(storage, key, mine) {
+  try {
+    const saved = JSON.parse(storage.getItem(key))?.completed;
+    return [...new Set([...mine, ...(Array.isArray(saved) ? saved.filter((x) => typeof x === 'string') : [])])];
+  } catch {
+    return mine;
+  }
+}
