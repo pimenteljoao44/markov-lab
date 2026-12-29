@@ -116,7 +116,10 @@ export function buildSet(levels, rand) {
  * Com `decimals`, aceita também vírgula, e o ponto de quem digita "197.4" no teclado do celular.
  */
 export function readAnswer(text, { decimals = false } = {}) {
-  const s = String(text ?? '').trim().replace(decimals ? /^(-?\d+)\.(\d{1,2}|\d{4,})$/ : /^$/, '$1,$2').replace(/[\s.]/g, '').replace('−', '-').replace(/^R\$/i, '').replace(/,0+$/, '');
+  let s = String(text ?? '').trim();
+  // "0.025" nunca é milhar; "1.200" é.
+  if (decimals && /^-?(0\.\d+|\d+\.(\d{1,2}|\d{4,}))$/.test(s)) s = s.replace('.', ',');
+  s = s.replace(/[\s.]/g, '').replace('−', '-').replace(/^R\$/i, '').replace(/,0+$/, '');
   return (decimals ? /^-?\d{1,12}(,\d{1,6})?$/ : /^-?\d{1,12}$/).test(s) ? Number(s.replace(',', '.')) : null;
 }
 

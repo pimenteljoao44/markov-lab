@@ -5,7 +5,12 @@
 //            funcionam igual em todos. `eq` é a linha que fica anotada; `hold`, os números que é preciso guardar depois
 //            deste passo porque ainda vão ser usados. O que está escrito na conta não conta: ela fica à vista.
 //   picture  o que figure.js precisa para desenhar, quando há desenho que ensine
-//   asks     quantas contas pequenas; load, quantos números guardar ao mesmo tempo, no pior momento
+//   asks     quantas contas: cada soma, subtração, multiplicação ou divisão cujo resultado é preciso achar
+//   load     quantos números guardar ao mesmo tempo, no pior momento, se nada for escrito
+//   keep     o número que define o caminho (o 25 de "vezes 100, dividido por 4"), para sortear outra conta dele
+//   stops    o caminho para no resto, enquanto o do papel segue depois da vírgula
+//
+// As duas medidas usam a mesma régua em todos, inclusive no papel: senão a comparação elege um vencedor que não existe.
 //
 // Um caminho só aparece quando serve para aqueles números: oferecer "vezes 100, dividido por 4" para 48 × 37 não ensina nada.
 import { OPS } from './paper.js';
@@ -17,9 +22,9 @@ const plural = (n, one, many) => (n < 2 ? one : many);
 const list = (items) => (items.length > 1 ? `${items.slice(0, -1).join(', ')} e ${items.at(-1)}` : items[0]);
 
 /** Junta os passos de um caminho e mede quanto ele pede da cabeça. */
-function route(id, name, steps, picture = null) {
+function route(id, name, steps, picture = null, more = {}) {
   const full = steps.map((s) => ({ ask: null, hold: [], ...s }));
-  return { id, name, steps: full, picture: picture && { ...picture, steps: full }, asks: full.filter((s) => s.ask).length, load: Math.max(...full.map((s) => s.hold.length)) };
+  return { id, name, steps: full, picture: picture && { ...picture, steps: full }, asks: full.filter((s) => s.ask).length, load: Math.max(...full.map((s) => s.hold.length)), ...more };
 }
 
 /** Um passo de conta: a pergunta com os números e a mesma pergunta para quem está com eles na cabeça. */
@@ -33,16 +38,28 @@ const calc = (left, answer, places, { say, blind, hold = [], ...rest }) => ({
 
 // ── o papel, feito sem papel: o que seria preciso guardar
 
-/** Conta, passo a passo do algoritmo, os números que teriam de ficar na cabeça se nada fosse escrito. */
+/**
+ * Percorre o algoritmo e conta, depois de cada conta, o que ainda vai ser usado e não está escrito no enunciado.
+ * Os algarismos do resultado já achados valem um número só; o "vai um" (ou o emprestado) vale outro.
+ */
 function paperLoad(sheet) {
   const { A, B } = sheet.nums;
   const digits = (n) => String(n).split('').reverse().map(Number);
   let most = 0;
   const now = (n) => (most = Math.max(most, n));
   if (sheet.op === 'div') {
-    // O quociente até ali, o que se está dividindo e o produto que se vai tirar. Na primeira rodada o dividendo está à vista.
-    const rounds = sheet.steps.filter((s) => s.part).length / 2;
-    return rounds > 1 ? 3 : rounds ? 2 : 1;
+    const last = sheet.steps.length - 1;
+    let cur = 0; // o número que se divide agora, quando ele não está à vista: 1 se veio de um resto
+    sheet.steps.forEach((s, k) => {
+      if (!s.part) return;
+      const subtract = sheet.steps[k - 1].part?.t === s.part.t;
+      const over = k === last - 1 || (sheet.steps[k + 1].free && k + 1 === last - 1);
+      if (subtract) {
+        cur = s.ask.answer ? 1 : 0;
+        if (!over) now(1 + cur);
+      } else if (!over) now(sheet.steps[k + 1].free ? 1 : 2 + cur); // quociente, produto e o número de agora
+    });
+    return most;
   }
   if (sheet.op !== 'mul') {
     const [x, y] = [digits(Math.max(A, B)), digits(Math.min(A, B))];
@@ -50,22 +67,30 @@ function paperLoad(sheet) {
     x.slice(0, -1).forEach((d, i) => {
       const sum = sheet.op === 'add' ? d + (y[i] || 0) + carry : d - (y[i] || 0) - carry;
       carry = sheet.op === 'add' ? Number(sum > 9) : Number(sum < 0);
-      now(1 + carry); // os algarismos já achados, e o "vai um" ou o emprestado
+      now(1 + carry);
     });
     return most;
   }
-  let rows = 0;
-  for (const y of digits(B)) {
-    if (!y) continue;
+  const rows = [];
+  digits(B).forEach((y, j) => {
+    if (!y) return;
     let carry = 0;
     digits(A).forEach((x, i, all) => {
       carry = Math.floor((x * y + carry) / 10);
-      if (i < all.length - 1) now(rows + 1 + (carry ? 1 : 0));
+      if (i < all.length - 1) now(rows.length + 1 + Number(carry > 0));
     });
-    rows++;
+    rows.push(A * y * 10 ** j);
+    if (rows.length > 1) now(rows.length);
+  });
+  // Somando as linhas: cada uma fica na cabeça enquanto ainda tiver algarismo para somar.
+  if (rows.length > 1) {
+    let carry = 0;
+    for (let i = 0; 10 ** (i + 1) <= A * B; i++) {
+      carry = Math.floor((rows.reduce((sum, r) => sum + (Math.floor(r / 10 ** i) % 10), 0) + carry) / 10);
+      now(rows.filter((r) => r >= 10 ** (i + 1)).length + 1 + Number(carry > 0));
+    }
   }
-  // Somando as linhas: elas continuam na cabeça enquanto o total se forma.
-  return rows > 1 ? now(rows + 1) : most;
+  return most;
 }
 
 // ── somar
@@ -98,7 +123,7 @@ function roundUp(n) {
 }
 
 function addByRounding({ A, B, pa: p }) {
-  const found = [[A, B], [B, A]].map(([x, other]) => ({ x, other, ...roundUp(x) })).filter((f) => f.up && nonzero(f.up) < nonzero(f.x)).sort((f, g) => nonzero(f.up) - nonzero(g.up) || f.gap - g.gap)[0];
+  const found = [[A, B], [B, A]].map(([x, other]) => ({ x, other, ...roundUp(x) })).filter((f) => f.up && nonzero(f.up) < nonzero(f.x) && f.other >= 10 * f.gap).sort((f, g) => nonzero(f.up) - nonzero(g.up) || f.gap - g.gap)[0];
   if (!found) return null;
   const { x, other, up, gap } = found;
   const n = (u) => label(u, p);
@@ -143,7 +168,7 @@ function subByRounding(nums) {
   const { pa: p } = nums;
   const [top, low] = both(nums);
   const near = roundUp(low);
-  if (!near || near.up > top || nonzero(near.up) >= nonzero(low)) return null;
+  if (!near || top - near.up < 10 * near.gap || nonzero(near.up) >= nonzero(low)) return null;
   const { up, gap } = near;
   const n = (u) => label(u, p);
   const under = top - up;
@@ -160,11 +185,11 @@ function subByRounding(nums) {
   );
 }
 
-/** Subtrair é medir a distância entre dois números: subo do menor até o maior, parando num redondo. */
+/** Subtrair é medir a distância entre dois números: subo do menor até o maior, parando num redondo. Serve quando estão perto. */
 function subByReaching(nums) {
   const { pa: p } = nums;
   const [top, low] = both(nums);
-  if (!low) return null;
+  if (low * 2 < top) return null;
   let stop = 0;
   for (let k = String(top).length; k > 0 && !stop; k--) {
     const next = Math.ceil(low / 10 ** k) * 10 ** k;
@@ -191,7 +216,7 @@ function subByReaching(nums) {
 
 function mulByParts({ A, B, pa, pb }) {
   const [up, low] = [placeParts(A), placeParts(B)];
-  const pieces = up.flatMap((a) => low.map((b) => ({ a, b, units: a.units * b.units })));
+  const pieces = up.flatMap((a) => low.map((b) => ({ a, b, units: a.units * b.units }))).sort((x, y) => y.units - x.units);
   if (pieces.length < 2 || pieces.length > 6) return null;
   const p = pa + pb;
   const n = (u) => label(u, p);
@@ -218,7 +243,7 @@ const TIMES = ['', 'tirar a metade', 'tirar a metade duas vezes', 'tirar a metad
 function mulByEasy({ A, B, pa, pb }) {
   if (pa || pb) return null;
   const [n, f] = EASY[B] ? [A, B] : [B, A];
-  if (!EASY[f] || n < 3) return null;
+  if (!EASY[f] || n < 11) return null; // abaixo disso é tabuada
   const [big, halves] = EASY[f];
   let at = n * big;
   const steps = [
@@ -231,7 +256,7 @@ function mulByEasy({ A, B, pa, pb }) {
     steps.push(calc(`${label(from)} ÷ 2`, at, 0, { say: `Metade de ${label(from)}: ${label(at)}.`, blind: 'Tire a metade do que você tem. Quanto dá?', hold: k < halves - 1 ? [label(at)] : [] }));
   }
   steps.push({ say: `Pronto: ${label(at)}.` });
-  return route('facil', `Vezes ${label(big)}, dividido por ${2 ** halves}`, steps);
+  return route('facil', `Vezes ${label(big)}, dividido por ${2 ** halves}`, steps, null, { keep: EASY[B] ? 'b' : 'a' });
 }
 
 function mulByRounding({ A, B, pa, pb }) {
@@ -252,7 +277,7 @@ function mulByRounding({ A, B, pa, pb }) {
     calc(`${n(other)} × ${n(up)}`, over, 0, { hold: [n(over)] }),
   ];
   if (gap > 1) steps.push(calc(`${gap} × ${n(other)}`, extra, 0, { say: `Contei a mais: ${gap} × ${n(other)} = ${n(extra)}.`, hold: [n(over), n(extra)] }));
-  steps.push(calc(`${n(over)} − ${n(extra)}`, over - extra, 0, { say: `Tiro o que contei a mais: ${n(over)} − ${n(extra)} = ${n(over - extra)}.`, blind: gap > 1 ? 'Tire o segundo do primeiro. Quanto dá?' : `Tire ${n(other)} do que você tem. Quanto dá?` }));
+  steps.push(calc(`${n(over)} − ${n(extra)}`, over - extra, 0, { say: `Tiro o que contei a mais: ${n(over)} − ${n(extra)} = ${n(over - extra)}.`, blind: gap > 1 ? 'Tire o que você contou a mais. Quanto dá?' : `Tire ${n(other)} do que você tem. Quanto dá?` }));
   steps.push({ say: `Pronto: ${n(over - extra)}.` });
   return route('redondo', 'Arredondar e corrigir', steps);
 }
@@ -275,8 +300,8 @@ function mulByHalving({ A, B, pa, pb }) {
   const steps = [{ say: `Se um fator cai pela metade e o outro dobra, o resultado não muda. Faço isso até um deles ficar redondo.` }];
   for (let k = 0; k < best.k; k++) {
     const [half, twice] = [a / 2, b * 2];
-    steps.push(calc(`${n(a)} ÷ 2`, half, 0, { say: `Metade de ${n(a)}: ${n(half)}.`, blind: k ? 'Tire mais uma metade do primeiro. Quanto dá?' : undefined, hold: k ? [n(half), n(b)] : [n(half)] }));
-    steps.push(calc(`${n(b)} × 2`, twice, 0, { say: `Dobro de ${n(b)}: ${n(twice)}. A conta virou ${n(half)} × ${n(twice)}.`, blind: k ? 'Dobre o segundo mais uma vez. Quanto dá?' : undefined, hold: [n(half), n(twice)] }));
+    steps.push(calc(`${n(a)} ÷ 2`, half, 0, { say: `Metade de ${n(a)}: ${n(half)}.`, blind: k ? 'Corte pela metade, de novo, o que você já cortou. Quanto dá?' : undefined, hold: k ? [n(half), n(b)] : [n(half)] }));
+    steps.push(calc(`${n(b)} × 2`, twice, 0, { say: `Dobro de ${n(b)}: ${n(twice)}. A conta virou ${n(half)} × ${n(twice)}.`, blind: k ? 'Dobre, de novo, o que você já dobrou. Quanto dá?' : undefined, hold: [n(half), n(twice)] }));
     [a, b] = [half, twice];
   }
   steps.push(calc(`${n(a)} × ${n(b)}`, a * b, 0, { blind: 'Multiplique os dois. Quanto dá?' }));
@@ -286,38 +311,41 @@ function mulByHalving({ A, B, pa, pb }) {
 
 // ── dividir
 
-const FULL = ['', 'dezenas cheias: 10, 20, 30…', 'centenas cheias: 100, 200, 300…', 'milhares cheios: 1.000, 2.000…', 'dezenas de milhar: 10.000, 20.000…', 'centenas de milhar: 100.000, 200.000…'];
+const FULL = ['', 'dezenas cheias: a resposta termina em 0', 'centenas cheias: a resposta termina em 00', 'milhares cheios: a resposta termina em 000', 'dezenas de milhar: a resposta termina em 0000', 'centenas de milhar: a resposta termina em 00000'];
 
-function divByParts({ A: D, B: d, pa }) {
+function divByParts({ A: D, B: d, pa }, whole) {
   if (pa || D < d) return null;
   const q = Math.floor(D / d);
   const text = String(q);
   const parts = placeParts(q);
   if (parts.length < 2 || parts.length > 4) return null;
   const n = label;
-  const steps = [{ say: `Tiro do ${n(D)} os maiores pedaços redondos em que ${n(d)} cabe, e vou somando quantas vezes coube.` }];
+  const steps = [{ say: `Vejo quantas vezes ${n(d)} cabe em ${n(D)}, em números redondos. Tiro esse tanto, repito com o que falta e somo as vezes.` }];
   let [left, done] = [D, 0];
-  parts.forEach((q10, k) => {
-    const [from, times, product] = [left, q10.units, q10.units * d];
+  parts.forEach((p10, k) => {
+    const [from, times, product, before] = [left, p10.units, p10.units * d, done];
     left -= product;
     done += times;
     const last = k === parts.length - 1;
-    const part = { t: text.length - 1 - q10.i };
-    const seen = k ? [n(from)] : []; // o dividendo do começo está à vista
-    const so = k ? ` Já são ${n(done - times)} + ${n(times)} = ${n(done)} vezes.` : '';
-    const ends = last && !left;
+    const part = { t: text.length - 1 - p10.i };
+    const cur = k ? [n(from)] : []; // o dividendo do começo está à vista
+    const rest = last && !left ? [] : [n(product), ...cur]; // para achar o que falta
+    const count = p10.i ? ` Conte só ${FULL[p10.i]}.` : '';
+    const q1 = `Quantas vezes ${n(d)} cabe em ${n(from)}?${count}`;
     steps.push({
       eq: `${n(times)} × ${n(d)} = ${n(product)}`,
-      say: `${n(d)} cabe ${n(times)} ${plural(times, 'vez', 'vezes')} em ${n(from)}, porque ${n(times)} × ${n(d)} = ${n(product)}.${so}`,
-      ask: { q: `Quantas vezes ${n(d)} cabe em ${n(from)}?${q10.i ? ` Responda em ${FULL[q10.i]}` : ''}`, blind: k ? `Quantas vezes ${n(d)} cabe no que falta?${q10.i ? ` Responda em ${FULL[q10.i]}` : ''}` : undefined, answer: times },
-      hold: ends ? [] : [n(done), n(product), ...seen],
+      say: `${n(d)} cabe ${n(times)} ${plural(times, 'vez', 'vezes')} em ${n(from)}, porque ${n(times)} × ${n(d)} = ${n(product)}.`,
+      ask: { q: q1, blind: k ? `Quantas vezes ${n(d)} cabe no que falta?${count}` : q1, answer: times },
+      hold: [...(k ? [n(before)] : []), n(times), ...rest],
       part,
     });
-    steps.at(-1).ask.blind ??= steps.at(-1).ask.q;
-    if (!ends) steps.push(calc(`${n(from)} − ${n(product)}`, left, 0, { say: `${n(from)} − ${n(product)} = ${n(left)}: ${last ? `não cabe mais ${n(d)}, então sobra` : 'é o que ainda falta dividir'}${last ? ` ${n(left)}` : ''}.`, blind: 'Tire o que você acabou de achar. Quanto falta?', hold: last ? [] : [n(done), n(left)], part }));
+    // A soma é uma conta como as outras: de cabeça, é ela que costuma escapar.
+    const sum = () => k && steps.push(calc(`${n(before)} + ${n(times)}`, done, 0, { say: `Junto as vezes: ${n(before)} + ${n(times)} = ${n(done)}.`, blind: 'Junte às vezes que você já tinha. Quanto dá?', hold: last ? (left ? [n(done), n(left)] : []) : [n(done), n(left)], see: `Até aqui, ${n(done)} de largura.` }));
+    if (left) steps.push(calc(`${n(from)} − ${n(product)}`, left, 0, { say: `${n(from)} − ${n(product)} = ${n(left)}: ${last ? `não cabe mais ${n(d)}, então sobra ${n(left)}` : 'é o que ainda falta dividir'}.`, blind: 'Tire o que você acabou de achar. Quanto falta?', hold: [...(k ? [n(before)] : []), n(times), n(left)], part }));
+    sum();
   });
-  steps.push({ say: left ? `Pronto: ${n(q)}, e sobra ${n(left)}. Para continuar depois da vírgula, use o papel.` : `Pronto: ${n(q)}.` });
-  return route('partes', 'Por partes', steps, { op: 'div', nums: { A: D, B: d, pa: 0, pb: 0 }, result: text, rest: left, exact: !left, across: true });
+  steps.push({ say: left ? `Pronto: ${n(q)}, e sobra ${n(left)}.${whole ? '' : ' Para continuar depois da vírgula, use o papel.'}` : `Pronto: ${n(q)}.` });
+  return route('partes', 'Por partes', steps, { op: 'div', nums: { A: D, B: d, pa: 0, pb: 0 }, result: text, rest: left, exact: !left, across: true }, { stops: Boolean(left) && !whole });
 }
 
 /** Divide um valor com vírgula sem perder casa: metade de 163 é 81,5. */
@@ -345,38 +373,38 @@ const endOf = (steps) => ({ say: `Pronto: ${show(steps.at(-1).at)}.` });
 
 function divByHalving({ A: D, B: d, pa }, exactOnly) {
   const k = { 4: 2, 8: 3, 16: 4 }[d];
-  if (pa || !k || D < d || (exactOnly && D % d)) return null;
+  if (pa || !k || D < 10 * d || (exactOnly && D % d)) return null;
   const steps = chain(D, Array.from({ length: k }, () => ['÷', 2, 'Metade de']));
   if (steps.at(-1).at.places > 2) return null;
-  return route('metade', 'De metade em metade', [{ say: `Dividir por ${d} é ${TIMES[k] || 'tirar a metade quatro vezes'}.` }, ...steps, endOf(steps)]);
+  return route('metade', 'De metade em metade', [{ say: `Dividir por ${d} é ${TIMES[k] || 'tirar a metade quatro vezes'}.` }, ...steps, endOf(steps)], null, { keep: 'b' });
 }
 
 function divByEasy({ A: D, B: d, pa }, exactOnly) {
   const plan = { 5: [1, 10], 25: [2, 100], 50: [1, 100] }[d];
-  if (pa || !plan || D < 3 || (exactOnly && D % d)) return null;
+  if (pa || !plan || D <= d || (D < 10 * d && D % d === 0) || (exactOnly && D % d)) return null;
   const [twice, big] = plan;
   const steps = chain(D, [...Array.from({ length: twice }, () => ['×', 2, 'Dobro de']), ['÷', big]]);
-  return route('facil', `Vezes ${2 ** twice}, dividido por ${big}`, [{ say: `${d} é ${big} ÷ ${2 ** twice}. Então multiplico por ${2 ** twice}${twice > 1 ? ', que é dobrar duas vezes,' : ''} e divido por ${big}, que é só andar com a vírgula.` }, ...steps, endOf(steps)]);
+  return route('facil', `Vezes ${2 ** twice}, dividido por ${big}`, [{ say: `${d} é ${big} ÷ ${2 ** twice}. Então multiplico por ${2 ** twice}${twice > 1 ? ', que é dobrar duas vezes,' : ''} e divido por ${big}, que é só andar com a vírgula.` }, ...steps, endOf(steps)], null, { keep: 'b' });
 }
-
-const FACTOR = { 10: ['tiro um zero de cada', 'Tire um zero dos dois.'], 2: ['a metade de cada', 'Tire a metade dos dois.'], 5: ['divido cada um por 5', 'Divida os dois por 5.'], 3: ['divido cada um por 3', 'Divida os dois por 3.'] };
 
 /** Se os dois diminuem na mesma proporção, o quociente não muda: 816 ÷ 24 é 408 ÷ 12. */
 function divByShrinking({ A: D, B: d, pa }) {
   if (pa || d < 12 || D % d || D === d) return null;
   let [a, b] = [D, d];
   const n = label;
+  const cutBy = (by) => (by === 2 ? 'a metade' : by === 3 ? 'um terço' : by === 5 ? 'um quinto' : 'um décimo');
   const steps = [{ say: 'Se os dois números diminuem na mesma proporção, o resultado não muda. Diminuo até o divisor ficar pequeno.' }];
   while (b > 9) {
     const by = [10, 2, 5, 3].find((f) => a % f === 0 && b % f === 0);
     if (!by) return null;
     const [x, y] = [a / by, b / by];
-    steps.push(calc(`${n(a)} ÷ ${by}`, x, 0, { eq: `${n(a)} ÷ ${n(b)} = ${n(x)} ÷ ${n(y)}`, say: `${n(a)} ÷ ${n(b)} é o mesmo que ${n(x)} ÷ ${n(y)}: ${FACTOR[by][0]}.`, blind: steps.length > 1 ? `${FACTOR[by][1]} Quanto fica o primeiro?` : undefined, hold: [n(x), n(y)] }));
+    const again = steps.length > 1;
+    steps.push(calc(`${n(a)} ÷ ${by}`, x, 0, { say: `Do ${n(a)}, ${cutBy(by)}: ${n(x)}.`, blind: again ? `Agora ${cutBy(by)} do dividendo. Quanto dá?` : undefined, hold: again ? [n(x), n(b)] : [n(x)] }));
+    steps.push(calc(`${n(b)} ÷ ${by}`, y, 0, { say: `Do ${n(b)}, ${cutBy(by)} também: ${n(y)}. A conta virou ${n(x)} ÷ ${n(y)}.`, blind: again ? `E ${cutBy(by)} do divisor. Quanto dá?` : undefined, hold: y > 1 ? [n(x), n(y)] : [] }));
     [a, b] = [x, y];
   }
-  if (steps.length > 5 || (b > 1 && nonzero(a / b) > 2)) return null;
-  if (b > 1) steps.push(calc(`${n(a)} ÷ ${n(b)}`, a / b, 0, { blind: 'Agora divida o primeiro pelo segundo. Quanto dá?' }));
-  else steps.at(-1).hold = [];
+  if (steps.length > 7 || (b > 1 && nonzero(a / b) > 2)) return null;
+  if (b > 1) steps.push(calc(`${n(a)} ÷ ${n(b)}`, a / b, 0, { blind: 'Agora divida um pelo outro. Quanto dá?' }));
   steps.push({ say: `Pronto: ${n(a / b)}.` });
   return route('menores', 'Diminuir os dois juntos', steps);
 }
@@ -390,7 +418,7 @@ const WAYS = {
 
 /** Os caminhos que servem para esta folha. O do papel vem sempre primeiro. */
 export function waysOf(sheet) {
-  const paper = { id: 'papel', name: 'No papel', steps: sheet.steps, picture: sheet, asks: sheet.steps.filter((s) => s.ask).length, load: paperLoad(sheet) };
+  const paper = { id: 'papel', name: 'No papel', steps: sheet.steps, picture: sheet, asks: sheet.steps.filter((s) => s.ask && !s.free).length, load: paperLoad(sheet) };
   // Quem pediu para parar no resto não quer um caminho que entra na vírgula.
   const whole = sheet.op === 'div' && sheet.rest !== null;
   return [paper, ...WAYS[sheet.op].map((make) => make(sheet.nums, whole)).filter(Boolean)];

@@ -58,6 +58,8 @@ export class Paper {
     this.b = String(form.get('b'));
     this.decimals = this.op !== 'div' || form.has('decimals');
     this.load();
+    // O caminho não serve para estes números: a escolha passa a ser o papel, e "Sortear outra" não volta ao antigo sozinha.
+    this.way = this.route.id;
     if (!this.error) this.focusAction();
   }
 
@@ -78,13 +80,14 @@ export class Paper {
   random() {
     const [ra, rb] = RANGES[this.way] || RANGES[this.op];
     const n = ([lo, hi]) => lo + Math.floor(this.rand() * (hi - lo + 1));
-    // Quem está num caminho recebe números em que ele serve; senão o botão levaria de volta ao papel.
+    // Quem está num caminho recebe números em que ele serve, e a mesma técnica: em "vezes 100, dividido por 4" o 25 fica.
+    const { keep, name } = this.way === 'papel' ? {} : this.route;
     for (let i = 0; i < 500; i++) {
-      this.a = String(n(ra));
-      this.b = String(n(rb));
+      if (keep !== 'a') this.a = String(n(ra));
+      if (keep !== 'b') this.b = String(n(rb));
       if (this.way === 'papel') break;
       const sheet = build(this.op, this.a, this.b, { decimals: this.decimals });
-      if (!sheet.error && waysOf(sheet).some((w) => w.id === this.way)) break;
+      if (!sheet.error && waysOf(sheet).some((w) => w.id === this.way && w.name === name)) break;
     }
     this.load();
   }
@@ -184,12 +187,10 @@ export class Paper {
   /** Com a conta pronta, os caminhos lado a lado. Antes disso seria pedir para escolher sem ter feito nenhum. */
   waysHtml() {
     if (this.ways.length < 2) return '';
-    const [asks, load] = ['asks', 'load'].map((k) => Math.min(...this.ways.map((w) => w[k])));
-    const best = (v, min) => (v === min ? `<b>${v}</b><span class="sr"> (o menor)</span>` : v);
-    const rows = this.ways.map((w) => `<tr class="${w === this.route ? 'here' : ''}"><th scope="row">${escapeHtml(w.name)}${this.walked.ways.has(w.id) ? ' <span class="kind">feito</span>' : ''}</th><td>${best(w.asks, asks)}</td><td>${best(w.load, load)}</td><td>${w === this.route ? '' : `<button type="button" class="btn" data-follow="${w.id}" aria-label="Fazer: ${escapeHtml(w.name)}">Fazer assim</button>`}</td></tr>`).join('');
+    const rows = this.ways.map((w) => `<tr class="${w === this.route ? 'here' : ''}"><th scope="row">${escapeHtml(w.name)}${this.walked.ways.has(w.id) ? ' <span class="kind">feito</span>' : ''}${w.stops ? '<small>para no resto</small>' : ''}</th><td>${w.asks}</td><td>${w.load}</td><td>${w === this.route ? '' : `<button type="button" class="btn" data-follow="${w.id}" aria-label="Fazer: ${escapeHtml(w.name)}">Fazer assim</button>`}</td></tr>`).join('');
     return `<section class="pp-ways"><h3 tabindex="-1">Os caminhos de ${escapeHtml(titleOf(this.sheet))}</h3>
       <table><thead><tr><th scope="col">Caminho</th><th scope="col">Contas</th><th scope="col">Para guardar</th><td></td></tr></thead><tbody>${rows}</tbody></table>
-      <p>“Para guardar” é quantos números ficam na cabeça ao mesmo tempo, no pior momento, se você não escrever nada. As contas do papel são de um algarismo; as dos outros caminhos são maiores, mas em geral mais redondas. O melhor é o que funciona para você: faça por dois e compare.</p></section>`;
+      <p>“Contas” são as operações feitas; elas têm tamanhos diferentes, então menos contas nem sempre é mais fácil. “Para guardar” é quantos números ficam na cabeça ao mesmo tempo, no pior momento, se você não escrever nada. O melhor caminho é o que funciona para você: faça por dois e compare.</p></section>`;
   }
 
   actionHtml() {

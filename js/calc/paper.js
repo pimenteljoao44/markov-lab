@@ -5,7 +5,8 @@
 // Uma folha: { op, a, b, result, cols, cells, rules, steps }.
 //   cells: { r, c, ch, at, until?, kind, commaAt? }  algarismo na linha r, coluna c, visível a partir do passo `at`
 //   rules: { r, from, to, at }                        traço embaixo da linha r
-//   steps: { say, ask?: { q, blind, answer }, focus?, part? } o que se diz e, quando dá para prever, a pergunta de antes.
+//   steps: { say, ask?: { q, blind, answer }, focus?, part?, free? } o que se diz e, quando dá para prever, a pergunta de antes.
+//          `free` marca a pergunta que não é uma conta (descer um algarismo, tirar um número dele mesmo).
 //          `part` é o pedaço da conta de que o passo trata (posições dos algarismos), para a figura acender junto.
 //          `blind` é a mesma pergunta sem os números do caminho: com o papel escondido, eles têm de estar na cabeça
 //
@@ -55,8 +56,8 @@ class Sheet {
     return this.steps.length - 1;
   }
 
-  step(say, { ask = null, focus = null, part = null } = {}) {
-    this.steps.push({ say, ask, focus, part });
+  step(say, { ask = null, focus = null, part = null, free = false } = {}) {
+    this.steps.push({ say, ask, focus, part, free });
   }
 
   put(r, c, ch, kind = 'work', extra = {}) {
@@ -280,12 +281,12 @@ function division(D, d, decimals, scaled) {
   let cur = D;
   if (D < d && !lead) {
     // Dividendo zero, ou menor que o divisor numa divisão que para no resto.
-    s.step(D ? `${D} é menor que ${d}: não cabe nem uma vez. O quociente é 0.` : 'Zero dividido por qualquer número é zero.', { ask: { q: `Quantas vezes ${d} cabe em ${D}?`, blind: `Quantas vezes ${d} cabe em ${D}?`, answer: 0 } });
+    s.step(D ? `${D} é menor que ${d}: não cabe nem uma vez. O quociente é 0.` : 'Zero dividido por qualquer número é zero.', { ask: { q: `Quantas vezes ${d} cabe em ${D}?`, blind: `Quantas vezes ${d} cabe em ${D}?`, answer: 0 }, free: true });
     addQ(0);
     return finish(D);
   }
   if (lead) {
-    s.step(`${D} é menor que ${d}: não cabe nem uma vez. Escrevo 0 e a vírgula no quociente.`, { ask: { q: `Quantas vezes ${d} cabe em ${D}?`, blind: `Quantas vezes ${d} cabe em ${D}?`, answer: 0 }, focus: { r: 0, from: 0, to: col } });
+    s.step(`${D} é menor que ${d}: não cabe nem uma vez. Escrevo 0 e a vírgula no quociente.`, { ask: { q: `Quantas vezes ${d} cabe em ${D}?`, blind: `Quantas vezes ${d} cabe em ${D}?`, answer: 0 }, focus: { r: 0, from: 0, to: col }, free: true });
     addQ(0);
     addComma();
     for (let z = 1; z <= lead; z++) {
@@ -308,7 +309,7 @@ function division(D, d, decimals, scaled) {
     s.step(`${d} cabe ${times(k)} em ${cur}, porque ${k} × ${d} = ${k * d}${k < 9 ? ` e ${k + 1} × ${d} = ${(k + 1) * d} já passa` : ''}.`, { ask: { q: `Quantas vezes ${d} cabe em ${cur}?`, blind: `Quantas vezes ${d} cabe no número de agora?`, answer: k }, focus: { r: row, from, to: col }, part: { t: q.length } });
     addQ(k);
     const rest = cur - k * d;
-    s.step(`Tiro ${k * d} de ${cur}: sobra ${rest}.`, { ask: { q: `${cur} − ${k * d} = ?`, blind: 'Quanto sobra?', answer: rest }, focus: { r: row, from, to: col }, part: { t: q.length - 1 } });
+    s.step(`Tiro ${k * d} de ${cur}: sobra ${rest}.`, { ask: { q: `${cur} − ${k * d} = ?`, blind: 'Quanto sobra?', answer: rest }, focus: { r: row, from, to: col }, part: { t: q.length - 1 }, free: !rest });
     const taken = s.number(row + 1, col, k * d, 'taken');
     s.put(row + 1, taken[0].c - 1, '−', 'sign');
     s.rule(row + 1, Math.min(from, taken[0].c), col);
@@ -324,7 +325,7 @@ function division(D, d, decimals, scaled) {
       const before = cur;
       cur = cur * 10 + (digit ?? 0);
       const how = digit === null ? `${commaAfter === null ? 'Acabaram os algarismos: ponho a vírgula no quociente e desço um zero' : 'Desço mais um zero'}: ${cur}.` : `Desço o ${digit}: ${cur}.`;
-      s.step(cur < d ? `${how} ${d} não cabe em ${cur}: escrevo 0 no quociente.` : how, { ask: { q: `${digit === null ? 'Desce um zero' : `Desce o ${digit}`} ao lado do ${before}. Que número fica?`, blind: `${digit === null ? 'Desce um zero' : 'Desce o próximo algarismo'}: que número fica?`, answer: cur }, focus: { r: row, from: Math.max(0, col - String(cur).length + 1), to: col } });
+      s.step(cur < d ? `${how} ${d} não cabe em ${cur}: escrevo 0 no quociente.` : how, { ask: { q: `${digit === null ? 'Desce um zero' : `Desce o ${digit}`} ao lado do ${before}. Que número fica?`, blind: `${digit === null ? 'Desce um zero' : 'Desce o próximo algarismo'}: que número fica?`, answer: cur }, focus: { r: row, from: Math.max(0, col - String(cur).length + 1), to: col }, free: true });
       s.put(row, col, digit ?? 0, 'bring');
       if (digit === null && commaAfter === null) addComma();
       if (cur >= d) break;

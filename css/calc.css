@@ -93,7 +93,7 @@
 .pp-ways thead th { font-size: 13px; color: var(--ink-2); }
 .pp-ways tbody th { font-weight: 600; }
 .pp-ways tbody td { font-family: var(--mono); font-size: 17px; }
-.pp-ways td b { padding: 1px 8px; margin-left: -8px; border-radius: 6px; background: var(--ok-soft); color: var(--ok-ink); }
+.pp-ways small { display: block; font-size: 13px; font-weight: 400; color: var(--ink-2); }
 .pp-ways td:last-child { width: 1%; padding-right: 0; white-space: nowrap; }
 .pp-ways .btn { font-family: var(--body); }
 .pp-ways > p { margin: 10px 0 0; font-size: 13.5px; color: var(--ink-2); }

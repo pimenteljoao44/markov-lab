@@ -1802,6 +1802,29 @@ const TESTS = [
     $('#paper [name=b]').value = '7';
     $('[data-setup]').requestSubmit();
     same($('[data-ways]').value, 'papel', 'dividir por 7 não tem atalho');
+    $('#paper [name=b]').value = '5';
+    $('[data-setup]').requestSubmit();
+    same($('[data-ways]').value, 'papel', 'e o caminho antigo não volta sozinho');
+    // Sortear outra conserva a técnica: em "vezes 4, dividido por 100", o 25 fica.
+    mount('div', '987', '25');
+    choose('facil');
+    for (let i = 0; i < 5; i++) {
+      $('#paper [data-random]').click();
+      same($('#paper [name=b]').value, '25', 'o mesmo caminho, com outro número');
+      same($('[data-ways]').selectedOptions[0].textContent, 'Vezes 4, dividido por 100');
+    }
+    // Dividir por partes: a soma dos pedaços também é pergunta.
+    mount('div', '816', '8');
+    choose('partes');
+    $('#paper [data-next]')?.click();
+    for (const v of ['100', '16', '2']) send(v);
+    same(text('.pp-ask label'), '100 + 2 = ?', 'falta juntar as vezes');
+    send('102');
+    assert(/Pronto: 102\./.test(text('.pp-say')), text('.pp-say'));
+    mount('div', '987', '5');
+    choose('partes');
+    walk();
+    assert(/para no resto/.test(text('.pp-ways tr.here')), 'a comparação avisa que este caminho para antes');
     mount('mul', '7', '8');
     assert(!$('[data-ways]') && $('.pp-sheet'), 'tabuada não oferece caminho');
     noOverflow();

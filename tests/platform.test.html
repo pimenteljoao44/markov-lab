@@ -1454,7 +1454,16 @@ t('caminhos: todos chegam ao resultado da folha, e cada linha anotada é uma con
         assert(q === x / y && rest === x % y, `${name}: ${whole}`);
       } else same(micro(numbers(whole).at(-1)), micro(sheet.result.replace('−', '')), `${name}: ${whole}`);
       same(/−/.test(whole), op === 'sub' && sheet.result.startsWith('−'), `${name}: o sinal`);
+      // Toda operação anotada é uma pergunta, e toda pergunta é uma operação: a soma dos quocientes já escapou daqui.
       same(w.asks, eqs.length, name);
+      if (op === 'div' && w.id === 'partes') {
+        const found = eqs.filter((s) => s.eq.includes('×')).map((s) => micro(s.eq.split(' × ')[0]));
+        same(eqs.filter((s) => s.eq.includes('+')).length, found.length - 1, `${name}: as vezes são somadas à vista`);
+        const [last] = eqs.filter((s) => s.eq.includes('+')).slice(-1);
+        same(micro(last.eq.split(' = ')[1]), found.reduce((s, x) => s + x, 0n), `${name}: a última soma é o quociente`);
+      }
+      same(Boolean(w.stops), op === 'div' && w.id === 'partes' && sheet.rest === null && sheet.nums.A % sheet.nums.B !== 0, `${name}: avisa quando para no resto`);
+      same(/use o papel/.test(whole), Boolean(w.stops), `${name}: só manda ao papel quando o papel continua`);
       if (w.picture) {
         const figure = figureOf(w.picture);
         assert(!figure.none, `${name}: ${figure.none}`);
@@ -1465,47 +1474,98 @@ t('caminhos: todos chegam ao resultado da folha, e cada linha anotada é uma con
   }
   same(Object.keys(seen).sort().join(', '), 'add partes, add redondo, div facil, div menores, div metade, div partes, mul facil, mul metade, mul partes, mul redondo, sub completar, sub partes, sub redondo', 'todos os caminhos foram exercitados');
 });
-t('caminhos: o que é preciso guardar é exatamente o que ainda vai ser usado, e a pergunta às cegas não entrega', () => {
+t('caminhos: o que é preciso guardar é exatamente o que ainda vai ser usado, e nada na tela entrega a próxima resposta', () => {
   for (let i = 0; i < 4000; i++) {
     const op = ['add', 'sub', 'mul', 'div'][i % 4];
     const [a, b] = friendly(i);
-    const sheet = build(op, a, b);
+    const sheet = build(op, a, b, { decimals: i % 8 < 4 });
     if (sheet.error) continue;
     for (const w of waysOf(sheet).slice(1)) {
       const name = `${sheet.a} ${op} ${sheet.b}, ${w.name}`;
+      const figure = w.picture && figureOf(w.picture);
       // À vista: os números da conta e o que o caminho anuncia antes de começar.
-      const inView = new Set(['2', '10', '100', '1.000', ...numbers(`${label(sheet.nums.A, sheet.nums.pa)} ${label(sheet.nums.B, sheet.nums.pb)} ${w.steps[0].say}`)]);
+      const known = new Set(['2', '3', '5', '10', '100', '1.000', ...numbers(`${label(sheet.nums.A, sheet.nums.pa)} ${label(sheet.nums.B, sheet.nums.pb)} ${w.steps[0].say}`)]);
+      const inView = new Set(known);
+      const end = numbers(w.steps.at(-1).say);
       w.steps.forEach((s, k) => {
         const before = w.steps[k - 1]?.hold || [];
         if (s.eq) {
-          const [left] = s.eq.split(' = ');
-          for (const x of numbers(left)) {
-            const own = op === 'div' && w.id === 'partes'; // o "quantas vezes" é a própria resposta
-            assert(inView.has(x) || before.includes(x) || (own && micro(x) / U12 === BigInt(s.ask.answer)), `${name}: ${s.eq} usa ${x}, que ninguém mandou guardar (${before})`);
-          }
+          const [left, right] = s.eq.split(' = ');
+          const times = op === 'div' && w.id === 'partes' && left.includes('×');
+          const answer = times ? numbers(left)[0] : right;
+          for (const x of numbers(left)) assert(inView.has(x) || before.includes(x) || (times && x === answer), `${name}: ${s.eq} usa ${x}, que ninguém mandou guardar (${before})`);
           for (const x of numbers(s.ask.blind)) assert(inView.has(x) || !before.includes(x), `${name}: “${s.ask.blind}” entrega ${x}`);
+          // Antes de responder, a pessoa vê a pergunta, as linhas, o que guarda e a figura: a resposta não pode estar ali.
+          const screen = [s.ask.q, s.ask.blind, ...before];
+          if (figure) {
+            const now = shown(figure, w.picture, k - 1, { quiet: true });
+            screen.push(now.say, now.left?.text || '', ...(now.cells || []).map((c) => c.text), ...(now.jumps || []).map((j) => `${j.text} ${j.land}`));
+          }
+          if (!known.has(answer)) assert(!numbers(screen.join(' ; ')).includes(answer), `${name}: antes de ${s.eq}, a tela já mostra ${answer}: ${screen.join(' ; ')}`);
+          for (const x of [...numbers(left), right]) known.add(x);
         }
-        const later = w.steps.slice(k + 1).map((n) => `${n.eq || ''} ${n.say}`).join(' ');
-        for (const x of s.hold) assert(numbers(later).includes(x), `${name}: guardar ${x} depois de “${s.eq}” não serve para nada`);
+        // Guardar é para usar: o número já apareceu e entra numa conta seguinte, ou é a própria resposta em duas partes.
+        const used = w.steps.slice(k + 1).flatMap((n) => (n.eq ? numbers(`${n.eq.split(' = ')[0]} ; ${n.ask.q}`) : []));
+        for (const x of s.hold) assert(known.has(x) && (used.includes(x) || (w.picture?.rest && end.includes(x))), `${name}: guardar ${x} depois de “${s.eq}” não serve para nada`);
       });
-      same(w.load, Math.max(...w.steps.map((s) => s.hold.length)), name);
     }
   }
 });
-t('caminhos: a resposta aceita vírgula, ponto de milhar e o ponto do teclado', () => {
-  same(['197,4', '197.4', '1.200', '1200', '1.200,50', '0,25', 'x', ''].map((x) => readAnswer(x, { decimals: true })).join(), '197.4,197.4,1200,1200,1200.5,0.25,,');
+t('caminhos: papel e caminhos são contados com a mesma régua', () => {
+  // Contado à mão, conta por conta: descer algarismo e tirar um número dele mesmo não são contas.
+  for (const [op, a, b, asks, load] of [
+    ['add', '478', '356', 3, 2], // 8+6, 7+5+1, 4+3+1; guarda "34" e o 1
+    ['add', '123', '456', 3, 1],
+    ['sub', '502', '298', 3, 2],
+    ['mul', '48', '25', 6, 4], // somando 240 e 960: as duas linhas, "00" e o 1
+    ['mul', '12', '3', 2, 1],
+    ['mul', '7', '8', 1, 0],
+    ['div', '816', '8', 2, 1], // 8 em 8, 8 em 16; guarda o quociente
+    ['div', '816', '24', 3, 2], // 24 em 81, 81−72, 24 em 96
+    ['div', '432', '12', 3, 2],
+    ['div', '987', '5', 7, 3], // a partir da segunda rodada: quociente, 48 e 45
+    ['div', '56', '8', 1, 0],
+  ]) {
+    const [paper] = waysOf(build(op, a, b));
+    same(`${paper.asks} contas, guarda ${paper.load}`, `${asks} contas, guarda ${load}`, `${a} ${op} ${b} no papel`);
+  }
+  const of = (op, a, b, id) => waysOf(build(op, a, b)).find((w) => w.id === id);
+  for (const [op, a, b, id, asks, load] of [
+    ['div', '816', '24', 'partes', 4, 2], // 24 em 816, 816−720, 24 em 96, 30+4
+    ['div', '816', '24', 'menores', 5, 2], // 816÷2, 24÷2, 408÷2, 12÷2, 204÷6
+    ['div', '816', '8', 'metade', 3, 1],
+    ['mul', '48', '25', 'partes', 7, 2],
+    ['mul', '48', '25', 'facil', 3, 1],
+    ['mul', '48', '25', 'metade', 3, 2],
+    ['add', '478', '356', 'partes', 3, 1],
+  ]) {
+    const w = of(op, a, b, id);
+    same(`${w.asks} contas, guarda ${w.load}`, `${asks} contas, guarda ${load}`, `${a} ${op} ${b}, ${id}`);
+  }
 });
-t('caminhos: cada um aparece quando serve, e a conta do papel é contada direito', () => {
+t('caminhos: a resposta aceita vírgula, ponto de milhar e o ponto do teclado', () => {
+  same(['197,4', '197.4', '1.200', '1200', '1.200,50', '0,25', '0.025', 'x', ''].map((x) => readAnswer(x, { decimals: true })).join(), '197.4,197.4,1200,1200,1200.5,0.25,0.025,,');
+});
+t('caminhos: cada um aparece quando serve, e some quando só atrapalha', () => {
   const ids = (op, a, b, o) => waysOf(build(op, a, b, o)).map((w) => w.id).join();
   for (const [op, a, b, want, o] of [
     ['mul', '48', '25', 'papel,partes,facil,redondo,metade'],
     ['mul', '47', '36', 'papel,partes'],
     ['mul', '7', '8', 'papel'],
+    ['mul', '8', '5', 'papel'],
+    ['div', '56', '8', 'papel'],
+    ['div', '30', '5', 'papel'],
     ['mul', '30', '40', 'papel'],
     ['add', '356', '298', 'papel,partes,redondo'],
-    ['add', '478', '6', 'papel,redondo'],
+    ['add', '478', '6', 'papel'],
+    ['add', '0', '298', 'papel'],
+    ['add', '999999', '1', 'papel'],
     ['add', '300', '200', 'papel'],
-    ['sub', '502', '487', 'papel,partes,redondo,completar'],
+    ['sub', '502', '298', 'papel,partes,redondo,completar'],
+    ['sub', '502', '487', 'papel,partes,completar'],
+    ['sub', '502', '37', 'papel,partes,redondo'],
+    ['sub', '300', '298', 'papel,partes'],
+    ['sub', '1000', '1', 'papel'],
     ['sub', '5', '0', 'papel'],
     ['div', '816', '8', 'papel,partes,metade'],
     ['div', '987', '5', 'papel,partes,facil'],
@@ -1514,11 +1574,6 @@ t('caminhos: cada um aparece quando serve, e a conta do papel é contada direito
     ['div', '0', '5', 'papel'],
     ['div', '0,3', '0,05', 'papel'],
   ]) same(ids(op, a, b, o), want, `${a} ${op} ${b}`);
-  // Contado à mão: algarismos já escritos (um número), "vai um", linhas prontas, quociente, resto e produto.
-  for (const [op, a, b, asks, load] of [['add', '478', '356', 3, 2], ['add', '123', '456', 3, 1], ['mul', '48', '25', 6, 3], ['mul', '12', '3', 2, 1], ['mul', '7', '8', 1, 0], ['div', '816', '8', 6, 3]]) {
-    const [paper] = waysOf(build(op, a, b));
-    same(`${paper.asks} contas, ${paper.load}`, `${asks} contas, ${load}`, `${a} ${op} ${b} no papel`);
-  }
 });
 t('papel: lê número como se escreve aqui e explica o que não dá para fazer', () => {
   same(JSON.stringify([parseNumber('1.234,5'), parseNumber('12.5'), parseNumber(' 1.200 '), parseNumber('0,50'), parseNumber('007')]), '[{"units":12345,"places":1},{"units":125,"places":1},{"units":1200,"places":0},{"units":5,"places":1},{"units":7,"places":0}]');
