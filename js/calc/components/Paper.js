@@ -1,14 +1,15 @@
-// A conta no papel, em três jeitos: ver cada passo, prever o próximo, e fazer com o papel escondido.
-// Os três usam a mesma folha (paper.js). O que muda é quanto dela a pessoa enxerga: o apoio vai saindo
-// até a conta caber na cabeça.
+// A conta no papel, em três posturas: aprender (ver cada passo), praticar (prever o próximo) e sozinho (papel escondido).
+// As três usam a mesma folha (paper.js) e a mesma conta: trocar de postura não troca os números. O que muda é quanto
+// a pessoa enxerga, até a conta caber na cabeça. Ao lado, a mesma conta como figura (figure.js).
 import { escapeHtml } from '../../util.js';
 import { OPS, build, visibleCells } from '../paper.js';
 import { readAnswer } from '../drill.js';
+import { drawFigure } from './Figure.js';
 
 export const MODES = [
-  { id: 'ver', label: 'Ver', tip: 'Acompanhe cada algarismo aparecer no lugar.' },
-  { id: 'prever', label: 'Prever', tip: 'Antes de cada passo, diga o que vai aparecer.' },
-  { id: 'esconder', label: 'De cabeça', tip: 'O papel some. Imagine onde cada algarismo está: no fim, a folha aparece para você comparar.' },
+  { id: 'ver', label: 'Aprender', tip: 'Um passo de cada vez: o algarismo entra na folha e a figura mostra quanto ele vale.' },
+  { id: 'prever', label: 'Praticar', tip: 'Antes de cada passo, diga o que vai aparecer.' },
+  { id: 'esconder', label: 'Sozinho', tip: 'O papel some. Imagine onde cada algarismo está: no fim, a folha e a figura aparecem para você comparar.' },
 ];
 const NAMES = { add: 'Somar', sub: 'Subtrair', mul: 'Multiplicar', div: 'Dividir' };
 /** Exemplos para "outra conta": tamanho que cabe na cabeça depois de alguma prática. */
@@ -26,6 +27,13 @@ export class Paper {
     });
     el.addEventListener('click', (e) => this.onClick(e));
     document.addEventListener('keydown', (e) => this.onKey(e));
+    // A figura tem posições em pixels: refaz quando a largura muda, inclusive quando a aba deixa de estar escondida.
+    let width = 0;
+    new ResizeObserver(() => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      this.figure();
+    }).observe(el);
   }
 
   /** Abre uma conta pronta (vinda do treino). */
@@ -86,7 +94,7 @@ export class Paper {
         ${this.op === 'div' ? `<label class="pp-dec"><input type="checkbox" name="decimals" ${this.decimals ? 'checked' : ''}> continuar depois da vírgula</label>` : ''}
         ${this.error ? `<p class="pp-error" role="alert">${escapeHtml(this.error)}</p>` : ''}
       </form>
-      <div class="pp-modes"><div class="seg" role="group" aria-label="Jeito de fazer">${MODES.map((m) => `<button type="button" data-mode="${m.id}" class="${m.id === mode ? 'active' : ''}" aria-pressed="${m.id === mode}">${m.label}</button>`).join('')}</div>
+      <div class="pp-modes"><div class="seg" role="group" aria-label="Quanto apoio você quer">${MODES.map((m) => `<button type="button" data-mode="${m.id}" class="${m.id === mode ? 'active' : ''}" aria-pressed="${m.id === mode}">${m.label}</button>`).join('')}</div>
         <p>${MODES.find((m) => m.id === mode).tip}</p></div>
       <div class="pp-desk">
         <div class="pp-talk">
@@ -95,7 +103,14 @@ export class Paper {
           ${this.actionHtml()}
         </div>
         <div class="pp-scroll">${this.sheetHtml()}</div>
+        ${this.hidden ? '' : '<div class="pp-figure"></div>'}
       </div>`;
+    this.figure();
+  }
+
+  figure() {
+    const box = this.el.querySelector('.pp-figure');
+    if (box) drawFigure(box, this.sheet, this.step, { quiet: this.mode === 'prever' });
   }
 
   sheetHtml() {
@@ -126,7 +141,7 @@ export class Paper {
   }
 
   endHtml() {
-    const after = { ver: ['prever', 'Agora prever os passos'], prever: ['esconder', 'Agora de cabeça'] }[this.mode];
+    const after = { ver: ['prever', 'Praticar com outros números'], prever: ['esconder', 'Tentar sozinho, de cabeça'] }[this.mode];
     const score = this.asked ? `<p class="pp-score">Você acertou de primeira ${this.alone} de ${this.asked} passos.${this.mode === 'esconder' ? ' Compare a folha com a que você imaginou.' : ''}</p>` : '';
     const go = this.next();
     return `${score}<div class="tool-row">${
@@ -182,6 +197,8 @@ export class Paper {
     this.render();
     if (this.finished) this.onGoal(this.mode);
     this.focusAction();
+    // Fala, folha e figura só se explicam juntas: no começo da conta, a mesa inteira entra na tela.
+    if (step === 1) this.el.querySelector('.pp-desk').scrollIntoView({ block: 'nearest' });
   }
 
   check(text) {

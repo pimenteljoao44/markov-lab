@@ -36,13 +36,15 @@ Ao lado ficam a semana de estudo (de segunda a domingo, com meta de 4 dias) e a 
 
 ### Conta e lógica
 
-Nasceu de um laboratório de divisão passo a passo, feito para relembrar como a conta é feita no papel. Hoje faz as quatro contas, em três jeitos:
+Nasceu de um laboratório de divisão passo a passo, feito para relembrar como a conta é feita no papel. Hoje faz as quatro contas, em três posturas, sempre com os mesmos números na mesa:
 
-- **Ver**: cada algarismo aparece no seu quadrado, com a razão ao lado. Dá para ir e voltar.
-- **Prever**: antes de cada passo, você diz o que vai aparecer.
-- **De cabeça**: a folha some. Você vê onde os algarismos estão, não quais são, e no fim compara com o que imaginou.
+- **Aprender**: cada algarismo aparece no seu quadrado, com a razão ao lado, e acende o pedaço da figura que ele representa. Dá para ir e voltar.
+- **Praticar**: antes de cada passo, você diz o que vai aparecer.
+- **Sozinho**: a folha some. Você vê onde os algarismos estão, não quais são, e no fim compara com o que imaginou.
 
-O **treino de hoje** abre a sessão: três contas, uma de lógica e uma de seguir um programa curto na cabeça, com situações de trabalho. Sem cronômetro. Depois de cada resposta vem o caminho de cabeça, que é o que se treina. Tudo certo sobe um nível; quase nada certo desce um.
+A **figura** mostra o que os algarismos valem: multiplicar e dividir são áreas de retângulo, somar e subtrair são saltos na reta. Em 64 × 28, o “2 × 4 = 8” da folha é o pedaço 20 × 4 = 80.
+
+O **treino de hoje** abre a sessão: três contas, uma de lógica e uma de seguir um programa curto na cabeça, com situações de trabalho. As perguntas são geradas na hora, com centenas de variações por nível, para ninguém decorar as respostas. Sem cronômetro. Depois de cada resposta vem o caminho de cabeça, que é o que se treina. Tudo certo sobe um nível; quase nada certo desce um.
 
 Um limite honesto: [a pesquisa sobre treino cerebral](https://www.psychologicalscience.org/news/releases/brain-training-claims-not-backed-by-science-report-shows.html) mostra que a pessoa melhora no que pratica, e há pouca prova de que isso se espalhe para o resto. Por isso as perguntas são do tipo que aparece no trabalho: estimar, conferir uma porcentagem, ler uma regra com E e OU, seguir um laço.
 

@@ -1691,7 +1691,7 @@ const TESTS = [
     same([1, 2, 3, 4, 5].map(row).join(' | '), '8168 | −8102 | 016 | −16 | 0', 'a folha pronta');
     assert(/A conta fechou|a conta fechou/.test(text('.pp-say')) && /102 × 8 = 816/.test(text('.pp-say')), 'com a prova');
     same(saved(CALC_KEY).completed.join(), 'ver', 'meta alcançada');
-    same(text('#paper [data-step-up]'), 'Agora prever os passos', 'e o passo seguinte é tirar um pouco do apoio');
+    same(text('#paper [data-step-up]'), 'Praticar com outros números', 'e o passo seguinte é tirar um pouco do apoio');
     $('[data-mode="ver"]').click();
     doc().activeElement.blur();
     pressKey(doc().body, 'ArrowRight');
@@ -1699,6 +1699,39 @@ const TESTS = [
     assert(/^Passo 3 de/.test(text('.pp-count')), text('.pp-count'));
     pressKey(doc().body, 'ArrowLeft');
     assert(/^Passo 2 de/.test(text('.pp-count')), 'e volta');
+  }],
+  ['conta: a figura acende o pedaço do passo, a postura muda sem trocar a conta, e sozinho ela só aparece no fim', async () => {
+    await boot('raciocinio.html', { hash: '#papel' });
+    await ready();
+    const mount = (op, a, b) => {
+      $(`[data-op="${op}"]`).click();
+      $('#paper [name=a]').value = a;
+      $('#paper [name=b]').value = b;
+      $('[data-setup]').requestSubmit();
+    };
+    const lit = () => $$('.fg-piece.now text, .fg-jump.now text').map((t) => t.textContent).join();
+    mount('mul', '64', '28');
+    same(lit(), '', 'no começo só há o retângulo vazio');
+    for (let i = 0; i < 3; i++) $('#paper [data-next]').click();
+    assert(/^2 × 4 = 8\./.test(text('.pp-say')), text('.pp-say'));
+    same(lit(), '80', 'o 2 da folha vale 20 na figura');
+    same(text('.fg-say'), '20 × 4 = 80.');
+    $('[data-mode="prever"]').click();
+    same($('#paper [name=a]').value + $('#paper [name=b]').value, '6428', 'praticar é com a mesma conta');
+    same($$('.fg-piece text').length, 0, 'e recomeça sem entregar nenhum pedaço');
+    $('[data-mode="esconder"]').click();
+    assert(!$('.pp-figure'), 'sozinho, sem figura');
+    for (let i = 0; i < 30 && !/Conta pronta/.test(text('.pp-count')); i++) ($('#paper [data-tell]') || $('#paper [data-next]')).click();
+    assert(/1\.792/.test(text('.fg-say')) && $$('.fg-piece.done').length === 4, `no fim ela aparece para comparar: ${text('.fg-say')}`);
+    $('[data-mode="ver"]').click();
+    mount('div', '816', '8');
+    assert($$('.fg-piece').length === 1 && /816/.test(text('.fg-piece')), 'na divisão a largura começa desconhecida');
+    while ($('#paper [data-next]')) $('#paper [data-next]').click();
+    same($$('.fg-side').map((t) => t.textContent).join(), '100,2,8', 'e é descoberta faixa por faixa');
+    // Montada com a parte escondida, a figura espera a pessoa abrir.
+    $('[data-tab="treino"]').click();
+    $('[data-tab="papel"]').click();
+    assert($('.fg'), 'e continua lá depois de trocar de parte');
   }],
   ['conta: o que não dá para fazer é explicado, sem apagar a folha nem virar HTML', async () => {
     await boot('raciocinio.html', { hash: '#papel' });
@@ -1776,6 +1809,7 @@ const TESTS = [
       assert(next.bottom < 740, `${op}: o botão de seguir fica à vista (${Math.round(next.bottom)} px)`);
       while ($('#paper [data-next]')) $('#paper [data-next]').click();
       noOverflow();
+      assert(text('.pp-figure').length > 15, `${op}: figura ou o motivo de não haver uma`);
     }
     for (const b of $$('#paper .btn, #paper .seg button')) assert(b.getBoundingClientRect().height >= 40, `${text_(b)}: ${b.getBoundingClientRect().height}px`);
     await boot('raciocinio.html', { width: 360, height: 740, storage: { [CALC_KEY]: 'lixo' } });

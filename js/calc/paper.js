@@ -5,7 +5,8 @@
 // Uma folha: { op, a, b, result, cols, cells, rules, steps }.
 //   cells: { r, c, ch, at, until?, kind, commaAt? }  algarismo na linha r, coluna c, visível a partir do passo `at`
 //   rules: { r, from, to, at }                        traço embaixo da linha r
-//   steps: { say, ask?: { q, blind, answer }, focus? } o que se diz e, quando dá para prever, a pergunta de antes.
+//   steps: { say, ask?: { q, blind, answer }, focus?, part? } o que se diz e, quando dá para prever, a pergunta de antes.
+//          `part` é o pedaço da conta de que o passo trata (posições dos algarismos), para a figura acender junto.
 //          `blind` é a mesma pergunta sem os números do caminho: com o papel escondido, eles têm de estar na cabeça
 //
 // Tudo é feito com inteiros: a vírgula é tirada no começo e recolocada no fim, como no papel.
@@ -54,8 +55,8 @@ class Sheet {
     return this.steps.length - 1;
   }
 
-  step(say, { ask = null, focus = null } = {}) {
-    this.steps.push({ say, ask, focus });
+  step(say, { ask = null, focus = null, part = null } = {}) {
+    this.steps.push({ say, ask, focus, part });
   }
 
   put(r, c, ch, kind = 'work', extra = {}) {
@@ -112,7 +113,7 @@ function addition(A, B, places) {
     const expr = terms.join(' + ');
     s.step(
       terms.length === 1 ? `Só há o ${sum} nesta coluna: desce.` : `${expr} = ${sum}. ${next && !last ? `Escrevo ${sum % 10} e vai ${next} para a próxima coluna.` : `Escrevo ${sum}.`}`,
-      { ask: terms.length > 1 ? { q: `${expr} = ?`, blind: `${nth(i)} coluna, da direita: quanto dá, contando o que tiver vindo?`, answer: sum } : null, focus: { c } }
+      { ask: terms.length > 1 ? { q: `${expr} = ?`, blind: `${nth(i)} coluna, da direita: quanto dá, contando o que tiver vindo?`, answer: sum } : null, focus: { c }, part: { i } }
     );
     s.put(3, c, sum % 10, 'result', places && i === places ? { commaAt: s.now } : {});
     if (next) s.put(last ? 3 : 0, c - 1, next, last ? 'result' : 'carry');
@@ -152,7 +153,7 @@ function subtraction(A, B, places) {
       y === undefined
         ? `${start}${lend ? `Peço 1 emprestado ao vizinho: fica ${have}. ` : ''}${writes ? `Desce o ${diff}.` : 'Não sobra nada para escrever.'}`
         : `${start}${lend ? `Para tirar ${y}, peço 1 emprestado ao vizinho: fica ${have}. ` : ''}${have} − ${y} = ${diff}. ${tail}`,
-      { ask: y === undefined ? null : { q: `${have} − ${y} = ?${lend ? ' (já com o emprestado)' : ''}`, blind: `${nth(i)} coluna, da direita: quanto fica?`, answer: diff }, focus: { c } }
+      { ask: y === undefined ? null : { q: `${have} − ${y} = ?${lend ? ' (já com o emprestado)' : ''}`, blind: `${nth(i)} coluna, da direita: quanto fica?`, answer: diff }, focus: { c }, part: { i } }
     );
     if (lend || borrow) s.put(0, c, have, 'carry');
     if (writes) s.put(3, c, diff, 'result', places && i === places ? { commaAt: s.now } : {});
@@ -203,7 +204,7 @@ function multiplication(A, B, pa, pb) {
         const last = i === da.length - 1;
         const next = Math.floor(p / 10);
         const expr = `${y} × ${x}${carry ? ` + ${carry}` : ''}`;
-        s.step(`${expr} = ${p}. ${next && !last ? `Escrevo ${p % 10} e vai ${next}.` : `Escrevo ${p}.`}`, { ask: { q: `${expr} = ?`, blind: `${y} vezes o ${nth(i, 'º')} algarismo de cima, da direita, contando o que tiver vindo: quanto dá?`, answer: p }, focus: { c: n - i, r: 1, with: { r: 2, c: end } } });
+        s.step(`${expr} = ${p}. ${next && !last ? `Escrevo ${p % 10} e vai ${next}.` : `Escrevo ${p}.`}`, { ask: { q: `${expr} = ?`, blind: `${y} vezes o ${nth(i, 'º')} algarismo de cima, da direita, contando o que tiver vindo: quanto dá?`, answer: p }, focus: { c: n - i, r: 1, with: { r: 2, c: end } }, part: { i, j } });
         s.put(row, end - i, p % 10, single ? 'result' : 'work');
         if (next && last) s.put(row, end - i - 1, next, single ? 'result' : 'work');
         if (next && !last) carries.push(s.put(0, n - i - 1, next, 'carry'));
@@ -304,10 +305,10 @@ function division(D, d, decimals, scaled) {
   for (;;) {
     const from = col - String(cur).length + 1;
     const k = Math.floor(cur / d);
-    s.step(`${d} cabe ${times(k)} em ${cur}, porque ${k} × ${d} = ${k * d}${k < 9 ? ` e ${k + 1} × ${d} = ${(k + 1) * d} já passa` : ''}.`, { ask: { q: `Quantas vezes ${d} cabe em ${cur}?`, blind: `Quantas vezes ${d} cabe no número de agora?`, answer: k }, focus: { r: row, from, to: col } });
+    s.step(`${d} cabe ${times(k)} em ${cur}, porque ${k} × ${d} = ${k * d}${k < 9 ? ` e ${k + 1} × ${d} = ${(k + 1) * d} já passa` : ''}.`, { ask: { q: `Quantas vezes ${d} cabe em ${cur}?`, blind: `Quantas vezes ${d} cabe no número de agora?`, answer: k }, focus: { r: row, from, to: col }, part: { t: q.length } });
     addQ(k);
     const rest = cur - k * d;
-    s.step(`Tiro ${k * d} de ${cur}: sobra ${rest}.`, { ask: { q: `${cur} − ${k * d} = ?`, blind: 'Quanto sobra?', answer: rest }, focus: { r: row, from, to: col } });
+    s.step(`Tiro ${k * d} de ${cur}: sobra ${rest}.`, { ask: { q: `${cur} − ${k * d} = ?`, blind: 'Quanto sobra?', answer: rest }, focus: { r: row, from, to: col }, part: { t: q.length - 1 } });
     const taken = s.number(row + 1, col, k * d, 'taken');
     s.put(row + 1, taken[0].c - 1, '−', 'sign');
     s.rule(row + 1, Math.min(from, taken[0].c), col);
@@ -342,14 +343,16 @@ export function build(op, aText, bText, { decimals = true } = {}) {
   const A = a.units * 10 ** (places - a.places);
   const B = b.units * 10 ** (places - b.places);
   const show = { a: format(a.units, a.places), b: format(b.units, b.places) };
-  if (op === 'add') return { ...addition(A, B, places), ...show };
-  if (op === 'sub') return { ...subtraction(A, B, places), ...show };
+  // Os números já sem vírgula, para quem desenha a conta não precisar ler texto.
+  const nums = op === 'mul' ? { A: a.units, B: b.units, pa: a.places, pb: b.places } : { A, B, pa: places, pb: places };
+  if (op === 'add') return { ...addition(A, B, places), ...show, nums };
+  if (op === 'sub') return { ...subtraction(A, B, places), ...show, nums };
   if (op === 'mul') {
     if (String(b.units).length > 4) return { error: 'Na multiplicação, o de baixo pode ter até 4 algarismos. Troque a ordem: o resultado é o mesmo.' };
-    return { ...multiplication(a.units, b.units, a.places, b.places), ...show };
+    return { ...multiplication(a.units, b.units, a.places, b.places), ...show, nums };
   }
   if (!B) return { error: `Não existe divisão por zero: nenhum número vezes 0 dá ${show.a}.` };
-  return { ...division(A, B, decimals, places ? 10 ** places : 0), ...show };
+  return { ...division(A, B, decimals, places ? 10 ** places : 0), ...show, nums };
 }
 
 /** Os algarismos à vista num passo. */

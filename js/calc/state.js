@@ -6,10 +6,10 @@ export const CALC_KEY = 'raciocinio:v1';
 
 /** Metas do laboratório: os três jeitos de fazer uma conta, do papel até a cabeça, e o primeiro treino. */
 export const GOALS = [
-  { id: 'ver', title: 'Ver uma conta inteira no papel' },
-  { id: 'prever', title: 'Prever cada passo antes de ele aparecer' },
-  { id: 'esconder', title: 'Fazer uma conta com o papel escondido' },
-  { id: 'treino', title: 'Terminar um treino de cinco perguntas' },
+  { id: 'ver', title: 'Aprender: ver uma conta inteira, passo a passo' },
+  { id: 'prever', title: 'Praticar: prever cada passo antes de ele aparecer' },
+  { id: 'esconder', title: 'Sozinho: fazer uma conta com o papel escondido' },
+  { id: 'treino', title: 'Treino: terminar as cinco perguntas de um dia' },
 ];
 const MAX_DAYS = 120;
 const level = (v) => (Number.isInteger(v) && v >= 1 && v <= MAX_LEVEL ? v : 1);

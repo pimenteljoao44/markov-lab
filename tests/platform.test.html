@@ -25,6 +25,7 @@ import { RUBRICS } from '../js/platform/rubrics.js';
 import { TEMPLATES, docProgress, docMarkdown } from '../js/platform/templates.js';
 import { CALC_KEY, GOALS, loadCalc, updateCalc } from '../js/calc/state.js';
 import { build, visibleCells, parseNumber } from '../js/calc/paper.js';
+import { figureOf, caption, layout, pieceState } from '../js/calc/figure.js';
 import { SET, question, buildSet, nextLevels, readAnswer, isRight } from '../js/calc/drill.js';
 import { solveLogic, solveTrace } from './hooks/solve.js';
 import { WORK_KEY, loadWork, updateWork, isChecked } from '../js/platform/work.js';
@@ -1267,6 +1268,87 @@ t('papel: dois algarismos nunca caem no mesmo quadrado, e toda pergunta tem a re
       }
     }
   }
+});
+t('figura: os pedaços somam a conta, e cada frase dela é uma conta certa', () => {
+  // "1.234,5" como inteiro de milionésimos de bilionésimo: a conferência não passa pelo motor.
+  const big = (s) => {
+    const [whole, frac = ''] = s.replace(/\./g, '').split(',');
+    return BigInt(whole + frac.padEnd(12, '0'));
+  };
+  const U = 10n ** 12n;
+  const kinds = new Set();
+  for (let i = 0; i < 3000; i++) {
+    const op = ['add', 'sub', 'mul', 'div'][i % 4];
+    const { a, b } = calcPair();
+    const sheet = build(op, a, b, { decimals: i % 8 < 4 });
+    if (sheet.error) continue;
+    const name = `${sheet.a} ${op} ${sheet.b}`;
+    const figure = figureOf(sheet);
+    if (figure.none) {
+      assert(figure.none.length > 20, name);
+      continue;
+    }
+    kinds.add(op);
+    const [x, y] = [big(sheet.a), big(sheet.b)];
+    const sum = (list) => list.reduce((t, s) => t + big(s), 0n);
+    for (const p of figure.pieces) {
+      const [, l, sign, r, z] = p.say.match(/^([\d.,]+) ([+−×]) ([\d.,]+) = ([\d.,]+)$/);
+      same(sign === '×' ? (big(l) * big(r)) / U : sign === '+' ? big(l) + big(r) : big(l) - big(r), big(z), `${name}: ${p.say}`);
+      assert(p.from >= 1 && p.to >= p.from && p.to < sheet.steps.length, `${name}: todo pedaço tem o seu passo`);
+    }
+    if (op === 'mul') same(sum(figure.pieces.map((p) => p.text)), (x * y) / U, `${name}: a área`);
+    else if (op === 'div') {
+      const scale = big(figure.whole) * y === x * big(figure.down[0].text) ? 1n : 0n;
+      same(scale, 1n, `${name}: área e altura na mesma proporção da conta`);
+      same(sum(figure.pieces.map((p) => p.text)) + (figure.rest ? big(figure.rest) : 0n), big(figure.whole), `${name}: faixas e sobra`);
+    } else {
+      const last = figure.pieces.at(-1)?.land.text ?? figure.start.text;
+      same(big(last), op === 'add' ? x + y : x > y ? x - y : y - x, `${name}: onde para`);
+    }
+    for (let step = 0; step < sheet.steps.length; step++) {
+      const say = caption(figure, sheet, step);
+      assert(/[.?]$/.test(say) && !/undefined|NaN|null/.test(say), `${name}, passo ${step}: “${say}”`);
+      const now = figure.pieces.filter((p) => pieceState(p, step) === 'now');
+      assert(now.length <= 1, `${name}: um pedaço por vez`);
+      // O algarismo de que o passo fala é o que o pedaço vale: "2 × 4" na folha, "20 × 4" na figura.
+      if (!now.length) continue;
+      const lead = (s) => s.replace(/[.,]/g, '').replace(/^0+/, '')[0];
+      const [l, r] = now[0].say.split(/ [+−×=] /);
+      if (op === 'mul') assert(sheet.steps[step].say.startsWith(`${lead(l)} × ${lead(r)}`), `${name}: folha “${sheet.steps[step].say}”, figura “${now[0].say}”`);
+      if (op === 'div' && step === now[0].from) assert(sheet.steps[step].say.includes(` cabe ${lead(r)} vez`), `${name}: folha “${sheet.steps[step].say}”, figura “${now[0].say}”`);
+      if (op === 'add') assert(new RegExp(`\\b${lead(r)}\\b`).test(sheet.steps[step].say), `${name}: folha “${sheet.steps[step].say}”, figura “${now[0].say}”`);
+      assert(!/Falta/.test(caption(figure, sheet, step, { quiet: true })), `${name}: prevendo, a figura não entrega o que falta`);
+    }
+  }
+  same([...kinds].sort().join(), 'add,div,mul,sub');
+});
+t('figura: em qualquer largura os números cabem nos pedaços, ou ela diz que não cabe', () => {
+  let [drawn, tight] = [0, 0];
+  for (let i = 0; i < 3000; i++) {
+    const { a, b } = calcPair();
+    const sheet = build(['add', 'sub', 'mul', 'div'][i % 4], a, b);
+    const figure = sheet.error ? { none: 1 } : figureOf(sheet);
+    if (figure.none) continue;
+    const width = [290, 320, 360, 700][Math.floor(i / 4) % 4];
+    const g = layout(figure, width);
+    const name = `${sheet.a} ${sheet.op} ${sheet.b} em ${width}px`;
+    if (!g) {
+      tight++;
+      continue;
+    }
+    drawn++;
+    const size = (s) => s.length * g.font * 0.6;
+    assert(g.font >= 11, `${name}: letra de ${g.font}px`);
+    if (figure.type === 'line') {
+      const marks = [figure.start.text, ...figure.pieces.map((p) => p.land.text)].map((s, k) => ({ l: g.points[k] - size(s) / 2, r: g.points[k] + size(s) / 2 })).sort((p, q) => p.l - q.l);
+      assert(marks[0].l >= -1 && marks.at(-1).r <= width + 1, `${name}: sai da tela`);
+      marks.slice(1).forEach((m, k) => assert(m.l >= marks[k].r, `${name}: números encostados na reta`));
+    } else {
+      for (const p of figure.pieces) assert(size(p.text) <= g.w[p.col] - 2, `${name}: ${p.text} não cabe em ${g.w[p.col]}px`);
+      assert(Math.abs(g.x[0] + g.w.reduce((s, w) => s + w, 0) + g.extra - (width - 2)) < 1, `${name}: usa a largura toda`);
+    }
+  }
+  assert(drawn > 1200 && tight < drawn / 3, `${drawn} desenhadas, ${tight} sem espaço`);
 });
 t('papel: lê número como se escreve aqui e explica o que não dá para fazer', () => {
   same(JSON.stringify([parseNumber('1.234,5'), parseNumber('12.5'), parseNumber(' 1.200 '), parseNumber('0,50'), parseNumber('007')]), '[{"units":12345,"places":1},{"units":125,"places":1},{"units":1200,"places":0},{"units":5,"places":1},{"units":7,"places":0}]');
