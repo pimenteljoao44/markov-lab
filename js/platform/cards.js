@@ -89,8 +89,9 @@ const CARDS = [
   term('confianca-demais', 'capacitacao', 'Por que confiar demais na IA pode custar tanto quanto não usar?', 'Porque, quando ela acerta quase sempre, as pessoas param de conferir e o erro raro passa. Treine mostrando erros reais e dizendo em que casos conferir é obrigatório.', 'viés de automação'),
 ];
 
-/** Conceito do laboratório do módulo que explica cada cartão. Só o módulo de vetores, por enquanto. */
-const TIPS = { cosseno: 'cosseno', 'produto-escalar': 'produto', norma: 'norma', embedding: 'embedding', 'distancia-reta': 'distancia', normalizar: 'normalizar', 'parecido-verdadeiro': 'limite' };
+/** Conceito do laboratório do módulo que explica cada cartão. Por enquanto, os módulos de vetores e de gradiente. */
+const TIPS = { cosseno: 'cosseno', 'produto-escalar': 'produto', norma: 'norma', embedding: 'embedding', 'distancia-reta': 'distancia', normalizar: 'normalizar', 'parecido-verdadeiro': 'limite',
+  gradiente: 'gradiente', 'taxa-aprendizado': 'taxa', treinar: 'treinar', derivada: 'inclinacao', 'minimo-local': 'covas', sobreajuste: 'sobreajuste' };
 
 const ENGLISH = {
   'sem-memoria': 'memoryless, Markov property', absorvente: 'absorbing state', estacionaria: 'stationary distribution', amostra: 'sample size', 'matriz-transicao': 'transition matrix', correlacao: 'correlation vs. causation',

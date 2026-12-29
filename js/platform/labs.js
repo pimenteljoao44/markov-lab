@@ -8,6 +8,8 @@ import { LLM_CHALLENGES } from '../llm/challenges.js';
 import { LLM_KEY } from '../llm/state.js';
 import { VEC_CHALLENGES } from '../vectors/challenges.js';
 import { VEC_KEY } from '../vectors/state.js';
+import { GRAD_CHALLENGES } from '../gradient/challenges.js';
+import { GRAD_KEY } from '../gradient/state.js';
 import { CALC_KEY, GOALS } from '../calc/state.js';
 
 export const LABS = {
@@ -51,7 +53,15 @@ export const LABS = {
     counts: 'desafios',
     progress: [{ key: VEC_KEY, field: 'completed', ids: VEC_CHALLENGES.map((c) => c.id) }],
   },
-  gradiente: { title: 'Descida de gradiente', blurb: 'O que significa treinar um modelo, sem derivar na mão.' },
+  gradiente: {
+    title: 'Descida de gradiente',
+    href: 'gradiente.html',
+    blurb: 'Ajuste uma reta a cinco pedidos, veja o erro virar uma tigela em 3D e desça até o fundo passo a passo.',
+    tags: 'treinar modelo, derivada, taxa de aprendizado, perda, loss, mínimo local, regressão, peso, parâmetro',
+    storage: [GRAD_KEY, 'gradlab:caderno'],
+    counts: 'desafios',
+    progress: [{ key: GRAD_KEY, field: 'completed', ids: GRAD_CHALLENGES.map((c) => c.id), essential: ['na-mao', 'sinal', 'em-25', 'explode', 'quem-ajusta'] }],
+  },
   recuperacao: { title: 'Recuperação de brinquedo', blurb: 'Cortar um documento em trechos, buscar os mais parecidos e ver onde o RAG erra.' },
   agente: { title: 'O laço do agente', blurb: 'Pensar, chamar ferramenta, observar: o agente como máquina de estados.' },
   permissao: { title: 'Simulador de permissão', blurb: 'Perfil herdado contra perfil dedicado, e o que acontece quando entrada não confiável encontra poder de ação.' },

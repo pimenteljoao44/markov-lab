@@ -44,11 +44,12 @@ index.html          a trilha (página inicial)
 markov.html         Laboratório de Markov
 llm.html            Do Markov ao LLM
 vectors.html        Vetores e similaridade
+gradiente.html      Descida de gradiente
 raciocinio.html     Conta e lógica: treino diário e contas no papel
 revisar.html        Revisão espaçada
 entrega.html        Folha para preencher uma entrega
 js/platform/        o que é comum: trilha, progresso, registro de laboratórios, store, caderno e dock
-js/llm/, js/vectors/ um laboratório cada: motor, estado, desafios, caderno, componentes
+js/llm/, js/vectors/, js/gradient/ um laboratório cada: motor, estado, desafios, caderno, componentes
 js/math, js/models, js/coach, js/components, js/levels, js/challenges, js/learn
                     o Laboratório de Markov (anterior à plataforma; mantém a estrutura original)
 css/tokens.css      cores, fontes e raios; nenhum outro arquivo define cor solta sem motivo
@@ -126,6 +127,12 @@ O diário de palpites (`guess.js`) só diz que a intuição mudou quando a difer
 A revisão guarda também `moves`: quantas vezes cada nota foi dada em cada caixa. São só contagens, para mais tarde estimar a chance de lembrar em cada caixa.
 
 A figura (`figure.js`) é geometria pura e se liga à folha pelo campo `part` de cada passo: o algarismo e o pedaço que ele vale acendem juntos. Figura fora de escala avisa que está; número que não cabe legível não é desenhado, e a tela diz por quê. Ao praticar, a figura não pode mostrar a resposta da pergunta seguinte.
+
+### Descida de gradiente: o que muda
+
+A superfície em 3D tem projeção própria (`surface.js`), sem biblioteca: ortográfica, para o que está longe não parecer mais baixo. Ela mostra a forma; os valores se leem no mapa ao lado, que usa as mesmas faixas de cor. O mapa tem a mesma escala nos dois eixos, senão a descida não cruzaria as curvas de nível em ângulo reto. Canvas não é lido por leitor de tela: a posição e o erro estão sempre em texto. No celular, arrastar o dedo sobre o desenho rola a página; só a bola se arrasta.
+
+Os pedidos foram escolhidos para dar conta de cabeça (o fundo é a = 2 e b = 10). Mudar um deles muda as frases dos desafios e do caderno. A superfície de “Duas covas” é inventada, e a tela diz isso.
 
 ### Quando não criar um laboratório
 

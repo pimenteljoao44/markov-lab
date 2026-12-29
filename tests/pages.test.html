@@ -26,6 +26,8 @@ import { externalRequests } from './hooks/external.js';
 import { TRAIL_KEY, TRAIL_UI_KEY, MIN_EXPLAIN } from '../js/platform/progress.js';
 import { LLM_KEY } from '../js/llm/state.js';
 import { VEC_KEY } from '../js/vectors/state.js';
+import { GRAD_KEY } from '../js/gradient/state.js';
+import { GRAD_CHALLENGES } from '../js/gradient/challenges.js';
 import { VEC_CHALLENGES } from '../js/vectors/challenges.js';
 import { VEC_TIPS } from '../js/vectors/tips.js';
 import { REVIEW_KEY, LOG_KEY, NEW_PER_DAY, dayKey, addDays } from '../js/platform/review.js';
@@ -45,7 +47,7 @@ import { COURSE } from '../js/learn/course.js';
 
 const NOTEBOOK = 'llmlab:caderno';
 const VEC_NOTEBOOK = 'vectorlab:caderno';
-const KEYS = [TRAIL_KEY, TRAIL_UI_KEY, REVIEW_KEY, LOG_KEY, WORK_KEY, CALC_KEY, LLM_KEY, NOTEBOOK, VEC_KEY, VEC_NOTEBOOK, 'markovlab:v3', 'markovlab:course', 'markovlab:coach'];
+const KEYS = [TRAIL_KEY, TRAIL_UI_KEY, REVIEW_KEY, LOG_KEY, WORK_KEY, CALC_KEY, LLM_KEY, NOTEBOOK, VEC_KEY, VEC_NOTEBOOK, GRAD_KEY, 'gradlab:caderno', 'markovlab:v3', 'markovlab:course', 'markovlab:coach'];
 const BASE = new URL('../', location.href).href;
 const out = document.getElementById('out');
 const backup = Object.fromEntries(KEYS.map((k) => [k, localStorage.getItem(k)]));
@@ -179,6 +181,7 @@ const WARM = { [CALC_KEY]: { completed: GOALS.map((g) => g.id), level: { conta: 
 const PHASE0_DONE = {
   ...WARM,
   [VEC_KEY]: { completed: VEC_CHALLENGES.map((c) => c.id) },
+  [GRAD_KEY]: { completed: GRAD_CHALLENGES.map((c) => c.id) },
   'markovlab:v3': { completed: CHALLENGES.map((c) => c.id) },
   'markovlab:course': { done: COURSE.map((s) => s.id) },
   [TRAIL_KEY]: {
@@ -208,7 +211,7 @@ function captureDownloads() {
 const TESTS = [
   // ── 0. Só o que é da página
   ['as páginas trazem a política que barra conteúdo de fora', async () => {
-    for (const page of ['index.html', 'markov.html', 'llm.html', 'vectors.html', 'revisar.html', 'entrega.html', 'raciocinio.html']) {
+    for (const page of ['index.html', 'markov.html', 'llm.html', 'vectors.html', 'gradiente.html', 'revisar.html', 'entrega.html', 'raciocinio.html']) {
       const source = await (await fetch(`${BASE}${page}`)).text();
       const policy = source.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1] || '';
       assert(/default-src 'self'/.test(policy), `${page}: sem política`);
@@ -280,7 +283,8 @@ const TESTS = [
     same($('[data-item="lab-markov"] [data-open]').getAttribute('href'), 'markov.html', 'link do laboratório');
     assert(/^0 de 7/.test(text('[data-item="lab-vetores"] [data-lab-count]')), text('[data-item="lab-vetores"] [data-lab-count]'));
     same($('[data-item="lab-vetores"] [data-open]').getAttribute('href'), 'vectors.html', 'link do laboratório de vetores');
-    assert(!$('[data-item="lab-gradiente"] [data-open]'), 'laboratório planejado não tem botão de abrir');
+    same($('[data-item="lab-gradiente"] [data-open]').getAttribute('href'), 'gradiente.html', 'link do laboratório de gradiente');
+    assert(!$('[data-item="lab-recuperacao"] [data-open]'), 'laboratório planejado não tem botão de abrir');
   }],
   ['trilha: "Começar" num passo da própria página leva ao item e põe o foco nele', async () => {
     await boot('index.html', { storage: PHASE0_DONE });
@@ -440,9 +444,9 @@ const TESTS = [
     same($$('.toast').filter((t) => /Não consegui guardar/.test(t.textContent)).length, 1, 'avisa uma vez só');
     assert($('[data-item="3b1b-algebra"]').classList.contains('done'), 'a página continua funcionando sem guardar');
   }],
-  ['atalhos: o "?" abre a lista nas cinco páginas, e dentro de um campo é só um caractere', async () => {
+  ['atalhos: o "?" abre a lista em todas as páginas, e dentro de um campo é só um caractere', async () => {
     const press = (key, target = doc().body, opts = {}) => target.dispatchEvent(new (win().KeyboardEvent)('keydown', { key, bubbles: true, cancelable: true, ...opts }));
-    for (const [page, extra] of [['index.html', 'Trilha'], ['markov.html', 'Desfaz'], ['llm.html', 'Sorteia'], ['vectors.html', 'Setas do plano'], ['revisar.html', 'Mostra a resposta']]) {
+    for (const [page, extra] of [['index.html', 'Trilha'], ['markov.html', 'Desfaz'], ['llm.html', 'Sorteia'], ['vectors.html', 'Setas do plano'], ['gradiente.html', 'Bola na curva'], ['revisar.html', 'Mostra a resposta']]) {
       await boot(page, { storage: { 'markovlab:v3': { level: 3 } } });
       await ready();
       assert(!$('dialog.shortcuts[open]'), `${page}: nada aberto de início`);
@@ -1289,7 +1293,7 @@ const TESTS = [
     assert($('[data-check="lgpd"]').checked, 'o progresso continua');
   }],
   ['topo: nenhum link fica escondido atrás de outra peça, em nenhuma largura de computador', async () => {
-    for (const page of ['index.html', 'markov.html', 'llm.html', 'vectors.html', 'revisar.html', 'entrega.html', 'raciocinio.html']) {
+    for (const page of ['index.html', 'markov.html', 'llm.html', 'vectors.html', 'gradiente.html', 'revisar.html', 'entrega.html', 'raciocinio.html']) {
       await boot(page);
       await ready();
       await doc().fonts.ready;
@@ -1317,7 +1321,7 @@ const TESTS = [
 
   // ── A jornada: uma tela leva à outra, sem beco e sem procurar
   ['menu: é o mesmo em todas as páginas, diz onde a pessoa está e fecha como um menu', async () => {
-    const pages = ['index.html', 'revisar.html', 'entrega.html', 'raciocinio.html', 'markov.html', 'llm.html', 'vectors.html'];
+    const pages = ['index.html', 'revisar.html', 'entrega.html', 'raciocinio.html', 'markov.html', 'llm.html', 'vectors.html', 'gradiente.html'];
     const navs = [];
     for (const page of pages) navs.push((await (await fetch(`${BASE.replace(location.origin, `${location.origin}/__raw`)}${page}`)).text()).match(/<nav class="site-nav"[\s\S]*?<\/nav>/)?.[0].replace(/\r/g, ''));
     for (const [i, nav] of navs.entries()) same(nav, navs[0], `menu de ${pages[i]}`);
@@ -1370,6 +1374,7 @@ const TESTS = [
       ...WARM,
       [LLM_KEY]: { completed: LLM_CHALLENGES.map((c) => c.id) },
       [VEC_KEY]: { completed: VEC_CHALLENGES.map((c) => c.id) },
+      [GRAD_KEY]: { completed: GRAD_CHALLENGES.map((c) => c.id) },
       [TRAIL_KEY]: { checks: items.map((i) => i.id), notes: Object.fromEntries(items.filter((i) => i.kind === 'explica').map((i) => [i.id, LONG])) },
     };
     await boot('index.html', { storage: rest });
@@ -1390,7 +1395,7 @@ const TESTS = [
     }
   }],
   ['fim de laboratório: o último desafio leva a explicar, e nunca sobra botão apagado', async () => {
-    for (const [page, key, list, explain] of [['vectors.html', VEC_KEY, VEC_CHALLENGES, 'explica-vetores'], ['llm.html', LLM_KEY, LLM_CHALLENGES, 'explica-mecanica']]) {
+    for (const [page, key, list, explain] of [['vectors.html', VEC_KEY, VEC_CHALLENGES, 'explica-vetores'], ['gradiente.html', GRAD_KEY, GRAD_CHALLENGES, 'explica-gradiente'], ['llm.html', LLM_KEY, LLM_CHALLENGES, 'explica-mecanica']]) {
       const ids = list.map((c) => c.id);
       await boot(page, { storage: { [key]: { completed: ids, active: ids.at(-1) } } });
       await ready();
@@ -1438,7 +1443,7 @@ const TESTS = [
     same($$('#review .btn-primary').length, 1, 'um só botão principal');
   }],
   ['celular: o desafio aparece antes do laboratório, sem rolar', async () => {
-    for (const page of ['markov.html', 'llm.html', 'vectors.html']) {
+    for (const page of ['markov.html', 'llm.html', 'vectors.html', 'gradiente.html']) {
       await boot(page, { width: 375, height: 812 });
       await ready();
       const desc = $('.dock .ch-desc').getBoundingClientRect();
@@ -2239,6 +2244,150 @@ const TESTS = [
     $('#goals').scrollIntoView({ block: 'center' });
     same(Math.round($('.topbar').getBoundingClientRect().top), 0, 'o topo fica no lugar');
     same(doc().scrollingElement.scrollHeight, doc().scrollingElement.clientHeight, 'nada vaza para fora da área que rola');
+  }],
+  // ── Descida de gradiente
+  ['Gradiente: abre, não fala com outro site, todo controle tem nome e o que se fez volta ao recarregar', async () => {
+    await boot('gradiente.html');
+    await ready();
+    await noExternalRequests('gradiente.html');
+    namedControls();
+    assert(!$('#gr-curve').hidden && $('#gr-bowl').hidden && $('#gr-map').hidden, 'começa pela curva de um número');
+    $('.gr-ball').focus();
+    pressKey(doc().activeElement, 'ArrowRight', { shiftKey: true });
+    pressKey(doc().activeElement, 'ArrowRight');
+    assert(/a 0,60, erro/.test($('#gr-curve .gr-ball').getAttribute('aria-valuetext')), $('#gr-curve .gr-ball').getAttribute('aria-valuetext'));
+    assert(/Cada item a mais: 0,6 min/.test(text('[data-read]')), 'a reta acompanha');
+    $('[data-mode="dois"]').click();
+    namedControls();
+    const rate = $('[data-rate]');
+    rate.value = '6';
+    rate.dispatchEvent(new (win().Event)('input', { bubbles: true }));
+    same(text('[data-rate-text]'), '0,10');
+    $('[data-step="1"]').click();
+    assert(/^Passo 1: erro/.test(text('[data-status]')), text('[data-status]'));
+    await until(() => saved(GRAD_KEY)?.mode === 'dois' && saved(GRAD_KEY).rate === 0.1, 'salvar');
+    await reload();
+    same([text('.gr-modes .active'), text('[data-rate-text]')].join(), 'Dois números,0,10');
+    await boot('gradiente.html', { storage: { [GRAD_KEY]: { mode: 7, at: 'x', completed: 3 } } });
+    await ready();
+    assert(!$('#boot-error') && !$('#gr-curve').hidden, 'salvamento quebrado não quebra a página');
+  }],
+  ['Gradiente: na mão, com a conta à mostra, e o treino que explode avisa e tem saída', async () => {
+    await boot('gradiente.html');
+    await ready();
+    assert(/0,00 − 0,02 × \(−20,80\) = 0,42/.test(text('#panel-step')), text('#panel-step'));
+    // O erro anunciado é o que acontece.
+    const said = text('#panel-step').match(/O erro vai de ([\d,]+) para ([\d,]+)/);
+    $('[data-step="1"]').click();
+    assert(text('[data-status]').includes(`erro ${said[2]}`), `${said[2]} / ${text('[data-status]')}`);
+    $('[data-restart]').click();
+    $('#gr-curve .gr-ball').focus();
+    for (let i = 0; i < 4; i++) pressKey(doc().activeElement, 'ArrowRight', { shiftKey: true });
+    assert(/✓/.test(text('.ch-num')), 'primeiro desafio feito na mão');
+    const rate = $('[data-rate]');
+    rate.value = '14';
+    rate.dispatchEvent(new (win().Event)('input', { bubbles: true }));
+    $('[data-restart]').click();
+    for (let i = 0; i < 40 && !$('[data-step="1"]').disabled; i++) $('[data-step="1"]').click();
+    assert($('[data-step="1"]').disabled && $('[data-step="10"]').disabled, 'para de dar passos');
+    assert(/explodiu.*Diminua a taxa e recomece/.test(text('[data-status]')) && /explodiu/.test(text('#panel-step')), text('[data-status]'));
+    assert(!/NaN|Infinity/.test(doc().body.innerText), 'sem número quebrado na tela');
+    $('[data-restart]').click();
+    assert(!$('[data-step="1"]').disabled && /erro 22,40/.test(text('[data-status]')), 'recomeçar resolve');
+  }],
+  ['Gradiente: dez passos andam um a um, mudar de paisagem para tudo, e girar a tigela não é progresso', async () => {
+    await boot('gradiente.html', { storage: { [GRAD_KEY]: { mode: 'dois', rate: 0.05 } } });
+    await ready();
+    const steps = () => Number(text('[data-status]').match(/Passo (\d+)/)?.[1] || 0);
+    $('[data-step="10"]').click();
+    assert(steps() >= 1 && steps() < 10, 'a descida se vê');
+    await until(() => steps() === 10, 'os dez passos');
+    await sleep(300);
+    same(steps(), 10, 'e param');
+    const label = $('#gr-bowl canvas').getAttribute('aria-label');
+    assert(/A bola está em a igual a/.test(label), label);
+    const picture = () => $('#gr-bowl canvas').toDataURL().length;
+    const before = $('#gr-bowl canvas').toDataURL();
+    $('[data-turn="1,0"]').click();
+    assert(picture() > 5000 && $('#gr-bowl canvas').toDataURL() !== before, 'a figura gira');
+    same(steps(), 10);
+    $('[data-step="10"]').click();
+    $('[data-mode="covas"]').click();
+    const [there, now] = [steps(), text('[data-status]')];
+    await sleep(300);
+    same([steps(), text('[data-status]')].join(), [there, now].join(), 'trocar de paisagem para a descida');
+    $('[data-mode="dois"]').click();
+    assert(steps() < 20, 'a outra ficou onde parou');
+  }],
+  ['Gradiente: no mapa se solta a bola, e um pedido digitado errado muda o fundo', async () => {
+    await boot('gradiente.html', { storage: { [GRAD_KEY]: { mode: 'dois', rate: 0.1 } } });
+    await ready();
+    const box = $('#gr-map svg').getBoundingClientRect();
+    const at = { clientX: box.left + box.width * 0.75, clientY: box.top + box.height * 0.25, bubbles: true, pointerId: 1 };
+    const fire = (type, extra = {}) => $('#gr-map svg').dispatchEvent(new (win().PointerEvent)(type, { ...at, ...extra }));
+    $('#gr-map svg').setPointerCapture = () => {};
+    fire('pointerdown', { pointerType: 'mouse' });
+    fire('pointerup', { pointerType: 'mouse' });
+    const [a, b] = $('#gr-map .gr-ball').getAttribute('aria-valuetext').match(/−?\d+,\d+/g).map((v) => Number(v.replace('−', '-').replace(',', '.')));
+    assert(a > 3 && a < 5 && b > 11 && b < 13, `bola em ${a}, ${b}`);
+    // No toque, encostar para rolar a página não mexe na bola; um toque curto, sim.
+    const where = () => $('#gr-map .gr-ball').getAttribute('aria-valuetext');
+    const kept = where();
+    fire('pointerdown', { pointerType: 'touch', clientX: box.left + box.width * 0.4 });
+    same(where(), kept, 'encostar não solta');
+    fire('click', { pointerType: 'touch', clientX: box.left + box.width * 0.4 });
+    assert(where() !== kept, 'tocar solta');
+    assert(win().getComputedStyle($('#gr-map svg')).touchAction === 'pan-y', 'a página rola por cima do mapa');
+    const cross = () => $('.gr-best').getAttribute('d');
+    const first = cross();
+    $('[data-bad]').click();
+    assert($('[data-bad]').checked && cross() !== first && $('.gr-order.bad'), 'o fundo mudou de lugar');
+    assert(/^Na mão/.test(text('[data-status]')), 'e o caminho recomeça');
+    for (let i = 0; i < 25; i++) $('[data-step="1"]').click();
+    assert(/Chegou ao fundo/.test(text('[data-status]')) && /Cada item a mais: 3,2 min/.test(text('[data-read]')), text('[data-read]'));
+  }],
+  ['Gradiente: as duas covas, a bola fora do mapa, e a tabela de onde vem a inclinação', async () => {
+    await boot('gradiente.html', { storage: { [GRAD_KEY]: { mode: 'covas', rate: 0.1 } } });
+    await ready();
+    assert(/a superfície foi inventada/.test(text('#panel-points')), 'diz que não é um modelo de verdade');
+    for (let i = 0; i < 50; i++) $('[data-step="1"]').click();
+    assert(/mas não ao mais fundo/.test(text('[data-status]')), text('[data-status]'));
+    const ball = $('#gr-map .gr-ball');
+    ball.focus();
+    for (let i = 0; i < 6; i++) pressKey(ball, 'ArrowLeft', { shiftKey: true });
+    for (let i = 0; i < 50; i++) $('[data-step="1"]').click();
+    assert(/parou na cova mais funda/.test(text('#panel-points')) && !/○/.test(text('#panel-points')), text('#panel-points'));
+    $('[data-mode="dois"]').click();
+    $('#panel-step summary').click();
+    $('[data-step="1"]').click();
+    assert($('#panel-step details').open, 'a tabela continua aberta de um passo para o outro');
+    same($$('.gr-table tbody tr').length, 6);
+    const rate = $('[data-rate]');
+    rate.value = '14';
+    rate.dispatchEvent(new (win().Event)('input', { bubbles: true }));
+    for (let i = 0; i < 11; i++) $('[data-step="1"]').click();
+    assert($('#gr-map .gr-ball').classList.contains('out') && /fora do mapa/.test($('#gr-map .gr-ball').getAttribute('aria-valuetext')), 'fora do mapa, avisa');
+    assert(/Está subindo/.test(text('[data-status]')), text('[data-status]'));
+    assert(!/NaN|Infinity|undefined/.test($('#gr-map svg').innerHTML), 'o desenho não quebra');
+  }],
+  ['Gradiente: cabe no notebook sem rolar o desenho, e no celular sem rolagem lateral', async () => {
+    await boot('gradiente.html', { width: 1366, height: 633 });
+    await ready();
+    for (const mode of ['um', 'dois', 'covas']) {
+      $(`[data-mode="${mode}"]`).click();
+      const wrap = $('.gr-wrap').getBoundingClientRect();
+      for (const sheet of $$('.gr-sheets .gen-sheet').filter((x) => !x.hidden)) {
+        const r = sheet.getBoundingClientRect();
+        assert(r.bottom <= wrap.bottom + 1 && r.right <= wrap.right + 1, `${mode}: folha até ${Math.round(r.bottom)}, área até ${Math.round(wrap.bottom)}`);
+      }
+      const bar = $('[data-status]').getBoundingClientRect();
+      assert(bar.bottom <= $('.stage').getBoundingClientRect().bottom + 1, `${mode}: os controles cabem (${Math.round(bar.bottom)})`);
+    }
+    same(doc().scrollingElement.scrollHeight, doc().scrollingElement.clientHeight, 'a página não rola');
+    await boot('gradiente.html', { width: 360, height: 700, storage: { [GRAD_KEY]: { mode: 'dois' } } });
+    await ready();
+    noOverflow();
+    for (const b of $$('#simbar .btn, .gr-turn .btn')) assert(b.getBoundingClientRect().height >= 40, `${b.textContent}: ${b.getBoundingClientRect().height}px`);
   }],
   ['conta: o que não dá para fazer é explicado, sem apagar a folha nem virar HTML', async () => {
     await boot('raciocinio.html', { hash: '#papel' });

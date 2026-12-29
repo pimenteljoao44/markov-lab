@@ -53,6 +53,12 @@ import { decodeShare } from '../js/models/share.js';
 import { analyze } from '../js/math/analyze.js';
 import { mulberry32 } from '../js/math/rng.js';
 import { dot, norm, distance, normalize, cosine, angleDegrees, isZero, rank, topOf, METRICS, DOCS } from '../js/vectors/engine.js';
+import { ORDERS, LANDS, PITS, RATE_LIMIT, BAD_MINUTES, bottom, descend, lineBest, ordersWith, step as gradStep } from '../js/gradient/engine.js';
+import { band, contour, faces, levels, project, sample as gridOf, turn, PITCH } from '../js/gradient/surface.js';
+import { GRAD_KEY, RATES, NEAR, createGradientStore, drop, setBad, walk } from '../js/gradient/state.js';
+import { GRAD_CHALLENGES, context as gradContext } from '../js/gradient/challenges.js';
+import { GRAD_TIPS, GRAD_TOPICS } from '../js/gradient/tips.js';
+import { missesOf } from '../js/gradient/components/Points.js';
 import { createVectorStore, sanitizeVector, snap, VEC_KEY, LIMIT, DEFAULTS as VEC_DEFAULTS } from '../js/vectors/state.js';
 import { VEC_CHALLENGES, context as vecContext } from '../js/vectors/challenges.js';
 import { VEC_TIPS, VEC_TOPICS } from '../js/vectors/tips.js';
@@ -541,7 +547,7 @@ t('trilha: nenhum texto cita empresa', () => {
 });
 t('laboratórios: os prontos dizem onde guardam o progresso; os planejados não têm endereço', () => {
   const ready = Object.entries(LABS).filter(([, lab]) => lab.href);
-  same(ready.map(([id]) => id).join(), 'raciocinio,markov,llm,vetores');
+  same(ready.map(([id]) => id).join(), 'raciocinio,markov,llm,vetores,gradiente');
   for (const [id, lab] of Object.entries(LABS)) {
     assert(lab.title && lab.blurb, `${id}: texto`);
     if (!lab.href) { assert(!lab.progress, `${id}: planejado não tem progresso`); continue; }
@@ -598,7 +604,8 @@ t('progresso do laboratório: lê o que o laboratório salvou, sem contar duplic
   same(JSON.stringify(labProgress('llm', storage)), JSON.stringify({ done: LLM_CHALLENGES.length, total: LLM_CHALLENGES.length }));
   same(itemProgress(item('lab-llm'), loadTrail(storage), storage), 1);
   same(JSON.stringify(labProgress('vetores', storage)), JSON.stringify({ done: 0, total: VEC_CHALLENGES.length }), 'sem nada salvo');
-  same(JSON.stringify(labProgress('gradiente', storage)), JSON.stringify({ done: 0, total: 0 }), 'planejado');
+  same(JSON.stringify(labProgress('gradiente', storage)), JSON.stringify({ done: 0, total: GRAD_CHALLENGES.length }), 'sem nada salvo');
+  same(JSON.stringify(labProgress('recuperacao', storage)), JSON.stringify({ done: 0, total: 0 }), 'planejado');
   same(labProgress('markov', memory({ 'markovlab:v3': '{quebrado' })).done, 0, 'corrompido');
 });
 t('progresso da fase: laboratório planejado não entra na conta', () => {
@@ -636,7 +643,9 @@ t('próximo passo: o primeiro item aberto, na ordem; pula laboratório planejado
   same(nextStep(trail, storage).item.id, 'explica-vetores');
   trail.notes['explica-vetores'] = 'x'.repeat(MIN_EXPLAIN);
   trail.checks.add('3b1b-calculo');
-  same(nextStep(trail, storage).item.id, 'explica-gradiente', 'o laboratório de gradiente ainda não existe');
+  same(nextStep(trail, storage).item.id, 'lab-gradiente', 'o laboratório de gradiente já existe e conta');
+  storage.setItem(GRAD_KEY, JSON.stringify({ completed: LABS.gradiente.progress[0].essential }));
+  same(nextStep(trail, storage).item.id, 'explica-gradiente', 'o essencial basta para seguir');
 });
 t('cópia: leva tudo e traz de volta em outro navegador', () => {
   const from = memory({ [TRAIL_KEY]: { checks: ['lgpd'], notes: {} }, [LLM_KEY]: { completed: ['janela'] }, 'markovlab:v3': { level: 2 }, 'outra-coisa': 'não é do caderno' });
@@ -854,6 +863,205 @@ t('vetores/caderno: todo conceito tem assunto, texto e números reais, mesmo com
     }
   }
   for (const topic of VEC_TOPICS) assert(Object.values(VEC_TIPS).some((tip) => tip.topic === topic), `assunto vazio: ${topic}`);
+});
+// ── descida de gradiente
+const closeTo = (a, b, tol, name) => assert(Math.abs(a - b) <= tol, `${name}: ${a}, esperado ${b}`);
+const gradRand = mulberry32(2026);
+const inRange = (id) => LANDS[id].range.map(([lo, hi]) => lo + gradRand() * (hi - lo));
+t('gradiente: o erro e o fundo batem com a conta feita à mão', () => {
+  // (a − 2)² × 5,2 + (b − 10)² + 1,6: com os itens em volta da média, a tigela se escreve assim.
+  for (let i = 0; i < 300; i++) {
+    const [a, b] = inRange('dois');
+    closeTo(LANDS.dois.loss([a, b], ORDERS), 5.2 * (a - 2) ** 2 + (b - 10) ** 2 + 1.6, 1e-9, `erro em ${a}, ${b}`);
+    closeTo(LANDS.um.loss([a], ORDERS), 5.2 * (a - 2) ** 2 + 1.6, 1e-9, `erro em ${a}`);
+  }
+  same(ORDERS.reduce((s, o) => s + o.items, 0) / ORDERS.length, 4, 'pedido médio');
+  same(lineBest(ORDERS).join(), '2,10');
+  // Com 25 no lugar de 15: a = (52 + 3 × 10) / 26 e b = (50 + 10) / 5.
+  const [a, b] = lineBest(ordersWith(true));
+  closeTo(a, 82 / 26, 1e-12, 'a com o dado errado');
+  closeTo(b, 12, 1e-12, 'b com o dado errado');
+  closeTo(bottom('um', ordersWith(true)).at[0], 82 / 26, 1e-12, 'em um número, b fica em 10');
+  same(ordersWith(true).at(-1).minutes, BAD_MINUTES);
+  same(ORDERS.at(-1).minutes, 15, 'os dados certos não mudam');
+});
+t('gradiente: a inclinação bate com a diferença entre dois pontos vizinhos, em todas as paisagens', () => {
+  const h = 1e-5;
+  for (const id of Object.keys(LANDS)) {
+    for (const bad of [false, true]) {
+      const orders = ordersWith(bad);
+      for (let i = 0; i < 200; i++) {
+        const p = inRange(id);
+        LANDS[id].grad(p, orders).forEach((g, k) => {
+          const [up, down] = [1, -1].map((s) => LANDS[id].loss(p.map((v, j) => (j === k ? v + s * h : v)), orders));
+          closeTo(g, (up - down) / (2 * h), 1e-3, `${id}, ${p}, direção ${k}`);
+        });
+      }
+    }
+  }
+});
+t('gradiente: a descida segue a fórmula fechada, e a taxa limite separa quem chega de quem explode', () => {
+  for (const rate of [0.02, 0.1, 0.15, 0.19, 0.21]) {
+    const path = descend('dois', [-1, 7], rate, ORDERS, 30);
+    path.forEach(([a, b], k) => {
+      closeTo(a, 2 - 3 * (1 - 10.4 * rate) ** k, 1e-6 * Math.max(1, Math.abs(a)), `a no passo ${k}, taxa ${rate}`);
+      closeTo(b, 10 - 3 * (1 - 2 * rate) ** k, 1e-9, `b no passo ${k}, taxa ${rate}`);
+    });
+  }
+  same(gradStep('um', [0], 0.05, ORDERS)[0].toFixed(2), '1.04', 'a conta da tela: 0 − 0,05 × (−20,8)');
+  closeTo(RATE_LIMIT, 1 / 5.2, 1e-12, 'limite');
+  const last = (rate) => descend('dois', [-1, 7], rate, ORDERS, 3000).at(-1);
+  assert(LANDS.dois.loss(last(RATE_LIMIT * 0.98), ORDERS) < 1.6001, 'logo abaixo do limite, chega');
+  const over = descend('dois', [-1, 7], RATE_LIMIT * 1.02, ORDERS, 3000);
+  assert(LANDS.dois.loss(over.at(-1), ORDERS) >= 1e6 && over.length < 3000, 'logo acima, explode, e a descida para');
+  assert(RATES.some((x) => x < RATE_LIMIT && x > 0.18) && RATES.some((x) => x > RATE_LIMIT), 'o controle deixa ver os dois lados');
+});
+t('gradiente: as duas covas são fundos de verdade, e o ponto de partida decide', () => {
+  for (const [k, p] of Object.entries(PITS)) LANDS.covas.grad(p).forEach((g) => closeTo(g, 0, 1e-9, `inclinação na cova ${k}`));
+  assert(LANDS.covas.loss(PITS.deep) < LANDS.covas.loss(PITS.shallow) - 1, 'uma é bem mais funda');
+  const ends = (x, y) => (descend('covas', [x, y], 0.1, ORDERS, 400).at(-1)[0] < 0 ? 'deep' : 'shallow');
+  for (let i = 0; i < 60; i++) {
+    const [x, y] = inRange('covas');
+    if (Math.abs(x - 0.31) < 0.05) continue; // no divisor de águas, qualquer lado vale
+    if (Math.abs(x) < 2.6) same(ends(x, y), x < 0.31 ? 'deep' : 'shallow', `partindo de ${x}`);
+  }
+});
+t('superfície: girar não deforma, e quem está na frente é desenhado depois', () => {
+  for (let i = 0; i < 300; i++) {
+    const camera = { yaw: gradRand() * 7 - 3.5, pitch: PITCH[0] + gradRand() * (PITCH[1] - PITCH[0]) };
+    const [p, q] = [0, 1].map(() => [gradRand() - 0.5, gradRand() - 0.5, gradRand() - 0.5]);
+    const [P, Q] = [p, q].map((v) => project(v, camera));
+    closeTo(Math.hypot(P.x - Q.x, P.y - Q.y, P.near - Q.near), Math.hypot(...p.map((v, k) => v - q[k])), 1e-9, 'distância');
+    assert(project([p[0], p[1], p[2] + 0.1], camera).y < P.y, 'mais alto aparece mais acima');
+  }
+  const top = project([0.3, 0.2, 0], { yaw: 0, pitch: Math.PI / 2 });
+  closeTo(top.x, 0.3, 1e-9, 'de cima, o x é o do mapa');
+  closeTo(top.y, -0.2, 1e-9, 'e o y também');
+  const grid = gridOf((p) => LANDS.dois.loss(p, ORDERS), LANDS.dois.range, 12);
+  const list = faces(grid, { yaw: -0.6, pitch: 0.75 });
+  same(list.length, 144);
+  assert(list.every((f, i) => !i || f.near >= list[i - 1].near), 'do mais longe para o mais perto');
+  let cam = { yaw: 3, pitch: 1 };
+  for (let i = 0; i < 40; i++) cam = turn(cam, 1, 1);
+  assert(cam.pitch === PITCH[1] && Math.abs(cam.yaw) <= Math.PI + 1e-9, 'o giro dá a volta e a altura tem limite');
+});
+t('curvas de nível: todo ponto delas tem o erro do nível, e as de dentro se fecham', () => {
+  for (const id of ['dois', 'covas']) {
+    const { range, loss } = LANDS[id];
+    const f = (p) => loss(p, ORDERS);
+    const n = 72;
+    const grid = gridOf(f, range, n);
+    const cuts = levels(bottom(id, ORDERS).loss, grid.max, 8);
+    assert(cuts.every((c, i) => !i || c > cuts[i - 1]), 'crescentes');
+    for (const cut of cuts) {
+      const ends = new Map();
+      for (const seg of contour(grid, cut)) {
+        for (const [i, j] of seg) {
+          const p = [i, j].map((v, k) => range[k][0] + (v / n) * (range[k][1] - range[k][0]));
+          closeTo(f(p), cut, 0.02 * (grid.max - grid.min), `${id}, nível ${cut}`);
+          const key = `${i.toFixed(6)},${j.toFixed(6)}`;
+          ends.set(key, (ends.get(key) || 0) + 1);
+        }
+      }
+      assert(ends.size > 0, `${id}: nível ${cut} vazio`);
+      // Ponta solta só na borda do mapa.
+      for (const [key, times] of ends) if (times === 1) assert(key.split(',').some((v) => Number(v) < 1e-6 || Number(v) > n - 1e-6), `${id}: a curva de ${cut} abre em ${key}`);
+    }
+    same(band(cuts[0] - 0.01, cuts), 0);
+    same(band(1e9, cuts), cuts.length);
+  }
+  // Caso ambíguo: dois cantos altos em diagonal. O centro decide quem fica ligado.
+  const cross = (mid) => contour({ n: 1, values: [[1, 0], [0, mid]] }, 0.5).length;
+  same(cross(1), 2, 'duas curvas, sem se cruzar');
+});
+t('gradiente/estado: salvamento estranho não quebra, e o que se faz é guardado do jeito certo', () => {
+  for (const raw of ['{quebrado', 'null', '5', '[]', { mode: 'xx', rate: 9, at: { um: 'a', dois: [1], covas: [NaN, 2] }, completed: 'sim', active: 4, bad: 'sim', pits: 3 }]) {
+    const s = createGradientStore(memory({ [GRAD_KEY]: raw })).get();
+    same(s.mode, 'um');
+    assert(RATES.includes(s.rate) && s.bad === false && s.challenges.completed.length === 0, JSON.stringify(raw));
+    for (const [id, land] of Object.entries(LANDS)) same(s.at[id].join(), land.start.join(), id);
+    assert(Number.isFinite(s.derived.loss), 'há um erro para mostrar');
+  }
+  const storage = memory();
+  const store = createGradientStore(storage);
+  store.update((s) => {
+    s.mode = 'dois';
+    drop(s, [99, 7.123456]);
+  });
+  same(store.get().at.dois.join(), '6,7.12', 'dentro do mapa, com duas casas');
+  store.update((s) => (s.rate = 0.1));
+  store.update((s) => walk(s, 1000));
+  const { trail, steps, derived } = store.get();
+  same([trail.dois.length, trail.dois[0].join(), steps.dois].join('|'), '400|6,7.12|1000', 'o caminho tem limite, mas o começo fica');
+  assert(derived.arrived, 'chegou');
+  store.update((s) => setBad(s, true));
+  same(store.get().trail.dois.length, 1, 'dados novos, caminho novo');
+  assert(!store.get().derived.arrived, 'e o fundo mudou de lugar');
+  store.save();
+  const again = createGradientStore(storage).get();
+  same([again.mode, again.rate, again.bad, again.at.dois.join()].join(), 'dois,0.1,true,2,10');
+});
+t('gradiente/desafios: nenhum nasce resolvido, e cada um se resolve do jeito que o texto diz', () => {
+  const find = (id) => GRAD_CHALLENGES.find((c) => c.id === id);
+  const fresh = createGradientStore(memory());
+  for (const c of GRAD_CHALLENGES.filter((x) => x.check)) for (const mode of ['um', 'dois', 'covas']) {
+    fresh.update((s) => (s.mode = mode));
+    const r = c.check(gradContext(fresh.get()));
+    assert(!r.done && r.progress >= 0 && r.progress < 1 && r.live, `${c.id} em ${mode}: ${JSON.stringify(r)}`);
+  }
+  const play = (id, ...moves) => {
+    const store = createGradientStore(memory());
+    for (const m of moves) store.update(m);
+    return find(id).check(gradContext(store.get()));
+  };
+  const mode = (m, rate = 0.1) => (s) => Object.assign(s, { mode: m, rate });
+  assert(play('na-mao', (s) => drop(s, [1.9])).done, 'na mão');
+  assert(!play('na-mao', (s) => walk(s, 200)).done, 'com passos não vale');
+  assert(!play('em-25', mode('dois', 0.02), (s) => walk(s, 25)).done, 'a taxa de fábrica não chega');
+  for (const rate of [0.1, 0.12, 0.15, 0.17]) assert(play('em-25', mode('dois', rate), (s) => walk(s, 25)).done, `a dica vale para ${rate}`);
+  assert(!play('em-25', mode('dois'), (s) => drop(s, [2.1, 9.8]), (s) => walk(s, 5)).done, 'começar no fundo não vale');
+  assert(!play('em-25', mode('dois'), (s) => walk(s, 26)).done, 'passou de 25');
+  for (const m of ['um', 'dois']) assert(play('zigue-zague', mode(m, 0.15), (s) => walk(s, 40)).done, `zigue-zague em ${m}`);
+  assert(!play('zigue-zague', mode('um', 0.05), (s) => walk(s, 40)).done, 'taxa baixa não pula');
+  assert(play('explode', mode('dois', 0.21), (s) => walk(s, 40)).done && !play('explode', mode('dois', 0.19), (s) => walk(s, 40)).done, 'explode só acima do limite');
+  assert(!play('duas-covas', mode('covas'), (s) => walk(s, 60)).done, 'uma cova só');
+  assert(play('duas-covas', mode('covas'), (s) => walk(s, 60), (s) => drop(s, [-1, 1]), (s) => walk(s, 60)).done, 'as duas');
+  assert(!play('duas-covas', mode('covas'), (s) => drop(s, PITS.deep), (s) => drop(s, PITS.shallow)).done, 'soltar lá dentro não é descer');
+  const bad = play('dado-errado', mode('dois'), (s) => setBad(s, true), (s) => walk(s, 40));
+  assert(bad.done, 'dado errado');
+  const said = createGradientStore(memory());
+  said.update((s) => Object.assign(s, { mode: 'dois', bad: true }));
+  assert(/3,15 minutos por item em vez de 2/.test(find('dado-errado').success(gradContext(said.get()))), 'a frase usa o fundo de agora');
+  for (const c of GRAD_CHALLENGES.filter((x) => x.type === 'quiz')) same(c.quiz(gradContext(fresh.get())).options.filter((o) => o.correct).length, 1, c.id);
+  same(LANDS.um.grad([0], ORDERS)[0].toFixed(1), '-20.8', 'o número citado na pergunta do sinal');
+});
+t('gradiente/caderno: todo conceito usa os números da tela, e todo "?" aponta para um que existe', async () => {
+  const store = createGradientStore(memory());
+  for (const mode of ['um', 'dois', 'covas']) {
+    store.update((s) => (s.mode = mode));
+    for (const [id, tip] of Object.entries(GRAD_TIPS)) {
+      const html = tip.body(gradContext(store.get())) + (tip.math?.(gradContext(store.get())) || '');
+      assert(!/undefined|NaN|\[object/.test(html) && /<mark>|<b>/.test(html), `${id} em ${mode}: ${html}`);
+      assert(GRAD_TOPICS.includes(tip.topic), id);
+    }
+  }
+  let found = 0;
+  for (const file of ['main.js', 'components/Stage.js', 'components/Panels.js']) {
+    const source = await (await fetch(`../js/gradient/${file}`)).text();
+    for (const [, id] of source.matchAll(/(?:data-tip="|help\(')([a-z]+)/g)) {
+      found++;
+      assert(GRAD_TIPS[id], `${file}: conceito "${id}" não existe`);
+    }
+  }
+  assert(found > 8, `${found} botões`);
+  for (const card of TERMS.filter((c) => c.module === 'gradiente')) assert(GRAD_TIPS[card.tip], `cartão ${card.id} sem conceito`);
+  // A tabela da ficha: a média dos puxões, vezes 2, é a inclinação que a conta usa.
+  const p = [0.5, 8];
+  const list = missesOf(ORDERS, p);
+  const avg = (f) => list.reduce((s, o) => s + f(o), 0) / list.length;
+  const g = LANDS.dois.grad(p, ORDERS);
+  closeTo(2 * avg((o) => o.miss * o.arm), g[0], 1e-9, 'inclinação em a');
+  closeTo(2 * avg((o) => o.miss), g[1], 1e-9, 'inclinação em b');
 });
 t('vetores/caderno: todo botão "?" do laboratório aponta para um conceito que existe', async () => {
   const files = ['js/vectors/main.js', 'js/vectors/components/Stage.js', 'js/vectors/components/Panels.js', 'vectors.html'];
@@ -1111,7 +1319,7 @@ t('sessão/próximo passo: anda com o essencial e volta para aprofundar no fim, 
   same(nextStep(loadTrail(almost), almost).item.id, 'lab-markov', 'sem a primeira aula ainda não é o essencial');
   const items = allItems().map((x) => x.item);
   const all = memory({
-    [CALC_KEY]: { completed: GOALS.map((x) => x.id) }, 'markovlab:v3': { completed: one }, 'markovlab:course': { done: ['basico'] }, [LLM_KEY]: { completed: LLM_CHALLENGES.map((c) => c.id) }, [VEC_KEY]: { completed: VEC_CHALLENGES.map((c) => c.id) },
+    [CALC_KEY]: { completed: GOALS.map((x) => x.id) }, 'markovlab:v3': { completed: one }, 'markovlab:course': { done: ['basico'] }, [LLM_KEY]: { completed: LLM_CHALLENGES.map((c) => c.id) }, [VEC_KEY]: { completed: VEC_CHALLENGES.map((c) => c.id) }, [GRAD_KEY]: { completed: GRAD_CHALLENGES.map((c) => c.id) },
     [TRAIL_KEY]: { checks: items.map((i) => i.id), notes: Object.fromEntries(items.filter((i) => i.kind === 'explica').map((i) => [i.id, DONE_NOTE])) },
   });
   const last = nextStep(loadTrail(all), all);
@@ -1188,8 +1396,8 @@ t('revisão/estudar: todo cartão leva a um lugar que existe', () => {
   for (const card of TERMS) {
     const { href, label } = studyLink(card);
     assert(label, card.id);
-    const concept = href.match(/^vectors\.html#conceito=([\w-]+)$/)?.[1];
-    if (concept) assert(VEC_TIPS[concept], `${card.id}: conceito "${concept}" não existe`);
+    const [, page, concept] = href.match(/^(vectors|gradiente)\.html#conceito=([\w-]+)$/) || [];
+    if (concept) assert({ vectors: VEC_TIPS, gradiente: GRAD_TIPS }[page][concept], `${card.id}: conceito "${concept}" não existe`);
     else assert(items.has(href.match(/^index\.html#item=([\w-]+)$/)?.[1]), `${card.id}: ${href}`);
   }
   same(studyLink(TERMS.find((c) => c.id === 't-cosseno')).href, 'vectors.html#conceito=cosseno');

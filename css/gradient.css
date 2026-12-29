@@ -1,0 +1,92 @@
+/* Laboratório "Descida de gradiente". Usa as folhas, fichas e botões dos outros laboratórios;
+   aqui fica só o que é próprio dele: a curva, a superfície, o mapa e a conta do passo. */
+
+.gr-wrap { grid-template-columns: minmax(0, 1fr); align-content: start; gap: 8px; }
+.gr-modes { display: flex; flex-wrap: wrap; }
+.gr-sheets { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 10px; align-items: start; }
+.gr-sheets > [hidden] { display: none; }
+.gr-h { margin: 0; font-family: var(--display); font-weight: 400; font-size: 15px; }
+.gr-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; }
+.gr-turn { display: flex; gap: 4px; }
+.gr-turn .btn { min-width: 30px; min-height: 30px; padding: 0 6px; font-size: 12px; }
+.gr-box { position: relative; margin-top: 6px; display: grid; justify-items: center; }
+.gr-box canvas, .gr-box svg { display: block; max-width: 100%; touch-action: pan-y; user-select: none; }
+#gr-bowl canvas { cursor: grab; }
+#gr-bowl canvas:active { cursor: grabbing; }
+.gr-map canvas, .gr-map svg { grid-area: 1 / 1; }
+.gr-map svg { cursor: crosshair; }
+
+.gr-frame { fill: none; stroke: var(--field-line); stroke-width: 1.5; }
+.gr-grid { stroke: var(--line-soft); stroke-width: 1; fill: none; }
+.gr-tick { font-family: var(--mono); font-size: 11.5px; fill: var(--ink-2); }
+.gr-ax { font-family: var(--mono); font-size: 12px; font-weight: 700; fill: var(--ink); paint-order: stroke; stroke: #fff; stroke-width: 3px; stroke-linejoin: round; }
+.gr-curve { stroke: var(--blue); stroke-width: 3; }
+.gr-tangent { stroke: var(--ink); stroke-width: 2; stroke-dasharray: 6 4; }
+.gr-trail { stroke: var(--ink); stroke-width: 1.6; stroke-linejoin: round; }
+.gr-step { fill: var(--ink); }
+.gr-best { stroke: var(--ok-ink); stroke-width: 2.5; fill: none; }
+.gr-arrow { fill: none; stroke: var(--ink); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.gr-drop { stroke: var(--ink-2); stroke-width: 1.2; stroke-dasharray: 3 3; }
+.gr-ball { cursor: grab; outline: none; touch-action: none; }
+.gr-ball .hit { fill: transparent; }
+.gr-ball .gr-dot { fill: var(--marker); stroke: var(--ink); stroke-width: 2.5; }
+.gr-ball.out .gr-dot { fill: var(--pen-soft); stroke: var(--pen); }
+.gr-ball:focus-visible .hit { stroke: var(--ink); stroke-width: 2.5; stroke-dasharray: 4 3; }
+
+.gr-cap { margin: 4px 0 0; font-size: 13px; color: var(--ink-2); }
+
+/* ───────── Controles ───────── */
+.gr-app .simbar { display: grid; gap: 8px; align-content: start; }
+.gr-rate { display: grid; gap: 2px; font-size: 14px; }
+.gr-rate b { font-family: var(--mono); }
+.gr-rate input { width: 100%; }
+.gr-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.gr-status { margin: 0; min-height: 3.2em; font-size: 13.5px; color: var(--ink-2); }
+.gr-status b { color: var(--ink); }
+
+/* ───────── Fichas ───────── */
+.gr-points { display: block; width: 100%; height: auto; }
+.gr-order { fill: var(--blue); stroke: #fff; stroke-width: 1.5; }
+.gr-order.bad { fill: var(--pen); }
+.gr-line { stroke: var(--ink); stroke-width: 3; }
+.gr-miss { stroke: var(--pen); stroke-width: 2; stroke-dasharray: 3 2; }
+.gr-read { margin: 6px 0 0; padding: 7px 10px; border-radius: 8px; background: var(--marker-soft); font-size: 13.5px; }
+.gr-read.bad { background: var(--pen-soft); color: var(--pen-ink); }
+.gr-check { display: flex; align-items: center; gap: 8px; margin-top: 8px; min-height: 28px; font-size: 13.5px; cursor: pointer; }
+.gr-check input { width: 18px; height: 18px; accent-color: var(--ink); }
+.gr-calc { display: grid; grid-template-columns: minmax(20px, auto) 1fr; gap: 10px; padding: 6px 0; border-top: 1px dashed var(--line); font-family: var(--mono); font-size: 13.5px; }
+.gr-app .side summary { padding: 6px 0; font-size: 13.5px; font-weight: 700; cursor: pointer; }
+.gr-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.gr-table th, .gr-table td { padding: 4px 6px 4px 0; border-top: 1px dashed var(--line); text-align: right; }
+.gr-table thead th { border: 0; font-size: 12px; color: var(--ink-2); vertical-align: bottom; }
+.gr-table td { font-family: var(--mono); }
+.gr-table .sum { font-weight: 700; }
+.work-list { margin: 0; }
+.work-list div { padding: 7px 0; border-top: 1px dashed var(--line); font-size: 13.5px; }
+.work-list dt { font-weight: 700; }
+.work-list dd { margin: 2px 0 0; color: var(--ink-2); }
+
+/* Com a página fixa na altura da janela, título, lição e controles vão para uma coluna, e a altura toda fica para o desenho. */
+@media (min-width: 1181px) {
+  .gr-app .workspace { grid-template-columns: minmax(0, 1fr) 372px; }
+  .gr-app .stage { grid-template-columns: 216px minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); }
+  .gr-app .model-bar, .gr-app .lesson, .gr-app .simbar { grid-column: 1; border: 0; border-right: 1.5px solid var(--line); background: var(--card); }
+  .gr-app .lesson { display: block; padding: 4px 14px 10px; }
+  .gr-app .lesson p { margin-top: 4px; }
+  .gr-app .gr-wrap { grid-column: 2; grid-row: 1 / -1; padding: 8px; overflow-y: auto; }
+  .gr-app .gr-sheets .gen-sheet { padding: 8px 12px; }
+  .gr-buttons [data-step] { flex: 1; padding: 0 6px; }
+  .gr-buttons [data-restart] { flex: 1 1 100%; }
+}
+/* Janela baixa: o nome do laboratório já está no alto, e a coluna fica para a lição e os controles. */
+@media (min-width: 1181px) and (max-height: 860px) {
+  .gr-app .model-bar { display: none; }
+  .gr-app .stage { grid-template-rows: auto minmax(0, 1fr); }
+  .gr-app .lesson { padding-top: 12px; }
+}
+@media (max-width: 720px) {
+  .gr-wrap { padding: 6px; }
+  .gr-sheets .gen-sheet { padding: 10px; }
+  .gr-turn .btn { min-width: 40px; min-height: 40px; }
+  .gr-buttons .btn { flex: 1; min-height: 44px; }
+}
