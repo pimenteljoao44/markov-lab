@@ -140,6 +140,13 @@
   .sc-cell { scroll-margin-bottom: 230px; }
 }
 
+/* Celular deitado: sobra pouca altura, então o teclado vira duas fileiras. */
+@media (max-height: 480px) and (pointer: coarse), (max-height: 480px) and (max-width: 720px) {
+  .sc-pad { grid-template-columns: repeat(7, 1fr); max-width: none; padding: 5px 0; }
+  .sc-pad [data-correct] { grid-column: auto; font-size: 13px; }
+  .sc-cell { scroll-margin-bottom: 120px; }
+}
+
 @media (max-width: 720px) {
   .calc-main { padding: 0 10px 18px; }
   .pp-desk { grid-template-columns: minmax(0, 1fr); gap: 10px; }

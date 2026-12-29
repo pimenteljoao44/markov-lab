@@ -39,6 +39,10 @@ export class Paper {
   constructor(el, { rand, onGoal, next }) {
     Object.assign(this, { el, rand, onGoal, next, op: 'div', a: '816', b: '8', decimals: true, mode: 'ver', way: 'papel', error: '', walked: { key: '', ways: new Set() } });
     this.scratch = new Scratch(el);
+    // Fora da parte que é refeita a cada passo: uma região de aviso recriada junto com o texto não é lida em voz alta.
+    this.live = Object.assign(document.createElement('div'), { className: 'sr' });
+    this.live.setAttribute('role', 'status');
+    el.after(this.live);
     this.load();
     el.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -90,7 +94,9 @@ export class Paper {
 
   restart() {
     // Nos caminhos de cabeça não há folha para escrever: sozinho é de cabeça.
-    if (this.mode === 'folha' && !this.onPaper) this.mode = 'esconder';
+    if (this.mode === 'folha' && !this.onPaper) Object.assign(this, { mode: 'esconder', fromPage: true });
+    else if (this.mode === 'esconder' && this.onPaper && this.fromPage) this.mode = 'folha'; // voltou ao papel: volta à folha
+    if (this.onPaper) this.fromPage = false;
     Object.assign(this, { step: 0, tries: 0, asked: 0, alone: 0, message: '', verdict: null, visit: false });
     if (this.mode === 'folha') this.scratch.open(this.sheet);
     this.render();
@@ -167,11 +173,13 @@ export class Paper {
       <div class="pp-desk">
         <div class="pp-side"><div class="pp-talk">
           <p class="pp-count">${this.finished ? 'Conta pronta' : mode === 'folha' ? 'Sua vez' : `Passo ${step + 1} de ${steps.length}`}</p>
-          <div class="pp-say" role="status">${mode === 'folha' ? this.verdictHtml() : `${this.message ? `<b>${escapeHtml(this.message)}</b> ` : ''}${escapeHtml(say)}`}</div>
+          <div class="pp-say">${mode === 'folha' ? this.verdictHtml() : `${this.message ? `<b>${escapeHtml(this.message)}</b> ` : ''}${escapeHtml(say)}`}</div>
           ${this.actionHtml()}
         </div>${this.hidden || !this.route.picture || (mode === 'folha' && !this.finished) ? '' : '<div class="pp-figure"></div>'}</div>
         <div class="pp-left"><div class="pp-scroll">${mode === 'folha' ? this.scratch.html() : this.onPaper ? this.sheetHtml() : this.trackHtml()}</div>${mode === 'folha' ? this.scratch.padHtml() : ''}</div>
-      </div>${this.finished ? this.waysHtml() : ''}`;
+      </div>${this.finished && !this.visit ? this.waysHtml() : ''}`;
+    const spoken = this.el.querySelector('.pp-say').innerText.trim();
+    if (this.live.textContent !== spoken) this.live.textContent = spoken;
     this.figure();
   }
 
@@ -218,7 +226,12 @@ export class Paper {
   /** O que a conferência achou: o lugar é certo; a causa vem como hipótese. */
   verdictHtml() {
     const v = this.verdict;
-    if (!v) return '<p>Comece pelo quadrado marcado.</p>';
+    if (!v) {
+      // A folha armou a conta de outro jeito? Diz por quê, como em Aprender.
+      const { op, nums, steps } = this.sheet;
+      const turned = (op === 'sub' && nums.A < nums.B) || (op === 'div' && nums.pa > 0);
+      return `<p>${turned ? `${escapeHtml(steps[0].say)} ` : ''}Comece pelo quadrado marcado.</p>`;
+    }
     if (v.state === 'right') return `<p><b>Certo.</b> ${escapeHtml(`${titleOf(this.sheet)} = ${this.scratchResult}.`)} ${escapeHtml(v.note || '')}</p>`;
     const why = v.why?.length ? `<p class="pp-why">${escapeHtml(v.why.length > 1 ? `Pode ser que ${v.why.join('; ou que ')}.` : `Parece que ${v.why[0]}.`)}</p>` : '';
     return `<p class="${v.state === 'wrong' && !v.partial ? 'pp-off' : ''}">${escapeHtml(v.where)}</p>${why}`;
@@ -240,7 +253,7 @@ export class Paper {
     if (this.finished) return this.endHtml();
     if (this.mode === 'folha') {
       const see = this.verdict?.state === 'wrong' ? '<button type="button" class="btn" data-see>Ver este passo</button>' : '';
-      return `<div class="tool-row"><button type="button" class="btn btn-primary btn-flat" data-correct>Conferir</button>${see}<button type="button" class="btn btn-quiet" data-clear>Limpar</button></div>`;
+      return `<div class="tool-row"><button type="button" class="btn btn-primary btn-flat" data-correct>Conferir</button>${see}<button type="button" class="btn btn-quiet" data-clear>Limpar</button>${this.scratch.old && this.scratch.empty ? '<button type="button" class="btn" data-restore>Desfazer</button>' : ''}</div>`;
     }
     const home = this.visit ? '<button type="button" class="btn" data-home>Voltar à minha folha</button>' : '';
     const ask = this.mode === 'ver' ? null : this.steps[this.step + 1].ask;
@@ -253,6 +266,8 @@ export class Paper {
   }
 
   endHtml() {
+    // Veio da folha ver um passo e andou até o fim: a folha dela continua esperando.
+    if (this.visit) return '<div class="tool-row"><button type="button" class="btn" data-back>Voltar</button><button type="button" class="btn btn-primary btn-flat" data-home>Voltar à minha folha</button></div>';
     const after = { ver: ['prever', 'Praticar com outros números'], prever: this.onPaper ? ['folha', 'Tentar sozinho, na folha'] : ['esconder', 'Tentar sozinho, de cabeça'], folha: ['esconder', 'Agora de cabeça'] }[this.mode];
     const score = this.asked ? `<p class="pp-score">Você acertou de primeira ${this.alone} de ${this.asked} passos.${this.mode === 'esconder' ? ` Compare ${this.onPaper ? 'a folha com a que você imaginou' : 'as linhas com as que você guardou'}.` : ''}</p>` : '';
     const go = this.next();
@@ -268,6 +283,8 @@ export class Paper {
   onClick(e) {
     const op = e.target.closest('[data-op]');
     if (op) {
+      // A operação que já está escolhida não faz nada: trocar os números é "Sortear outra".
+      if (op.dataset.op === this.op) return;
       this.op = op.dataset.op;
       this.way = 'papel';
       return this.random();
@@ -285,6 +302,7 @@ export class Paper {
     const alone = e.target.closest('[data-alone]');
     if (alone) {
       this.mode = alone.dataset.alone;
+      this.fromPage = false;
       this.restart();
       if (this.mode === 'folha') return this.toPage();
       return this.el.querySelector(`[data-alone="${this.mode}"]`).focus({ preventScroll: true });
@@ -300,12 +318,17 @@ export class Paper {
       this.render();
       return this.focusAction();
     }
+    if (e.target.closest('[data-restore]')) {
+      this.scratch.restore();
+      this.render();
+      return this.focusAction();
+    }
     if (e.target.closest('[data-see]')) {
       const { step } = this.verdict;
       this.mode = 'ver';
       this.restart();
       this.visit = true;
-      return this.go(Math.min(step, this.steps.length - 2));
+      return this.go(step);
     }
     if (e.target.closest('[data-home]')) {
       this.mode = 'folha';
@@ -347,9 +370,9 @@ export class Paper {
     this.step = step;
     this.tries = 0;
     this.message = message;
-    if (this.finished) this.walk();
+    if (this.finished && !this.visit) this.walk();
     this.render();
-    if (this.finished) this.arrive();
+    if (this.finished && !this.visit) this.arrive();
     this.focusAction();
     // Fala, folha e figura só se explicam juntas: no começo da conta, a mesa inteira entra na tela.
     if (step === 1) this.el.querySelector('.pp-desk').scrollIntoView({ block: 'nearest' });
@@ -374,9 +397,9 @@ export class Paper {
     } else if (v.at) this.scratch.point(v.at);
     this.render();
     if (this.finished) this.arrive();
-    this.focusAction();
-    // No celular o Conferir fica embaixo e o parecer em cima.
+    // No celular o Conferir fica embaixo e o parecer em cima; por último, o quadrado do desvio, que não pode ficar escondido.
     this.el.querySelector('.pp-talk').scrollIntoView({ block: 'nearest' });
+    this.focusAction();
   }
 
   /** Marca que esta conta já foi feita por este caminho. */

@@ -28,14 +28,18 @@ export function pageOf(sheet) {
     const cols = key + 2 + Math.max(String(sheet.nums.B).length, size + longer, sheet.result.length - 1);
     const rows = 2 * size + 2 + longer;
     const open = (r, c) => r > 0 && r < rows && c >= 0 && c < cols && (r > 1 || c !== key) && !taken.has(`${r},${c}`);
-    return { op: 'div', cols, rows, key, given, rules: [], open, answer: 1, first: key + 1, start: { r: 1, c: key + 1 }, back: false };
+    return { op: 'div', cols, rows, key, given, rules: [], open, answer: 1, first: key + 1, off: 0, start: { r: 1, c: key + 1 }, back: false };
   }
-  const n = Math.max(...given.map((x) => x.c)); // coluna do último algarismo
+  // Colunas a mais à esquerda: na soma, cabe até quem escreve a soma inteira de cada coluna (é um erro que se quer ver).
+  const size = Math.max(...given.map((x) => x.c));
+  const off = sheet.op === 'add' ? Math.max(1, size - 1) : 1;
+  for (const x of given) x.c += off;
+  const n = size + off; // coluna do último algarismo
   const lines = sheet.op === 'mul' && placeParts(sheet.nums.B).length > 1 ? String(sheet.nums.B).length : 0;
   const answer = 3 + lines;
-  const rules = [{ r: 2, from: 0, to: n }, ...(lines ? [{ r: answer - 1, from: 0, to: n }] : [])];
+  const rules = [{ r: 2, from: off, to: n }, ...(lines ? [{ r: answer - 1, from: off, to: n }] : [])];
   const open = (r, c) => (r === 0 || (r > 2 && r <= answer)) && c >= 0 && c <= n;
-  return { op: sheet.op, cols: n + 1, rows: answer + 1, given, rules, open, answer, lines, last: n, start: { r: 3, c: n }, back: true };
+  return { op: sheet.op, cols: n + 1, rows: answer + 1, given, rules, open, answer, lines, last: n, off, start: { r: 3, c: n }, back: true };
 }
 
 /** O que a pessoa escreveu numa linha, das unidades para cima: { d: [algarismo ou null], comma, minus }. */
@@ -49,10 +53,12 @@ function readRow(page, cells, r) {
       d.push(null);
       continue;
     }
-    d.push(x ? Number(x.ch) : null);
+    d.push(x?.ch ? Number(x.ch) : null);
     if (x?.comma) comma = page.last - c;
   }
   while (d.length && d.at(-1) === null) d.pop();
+  // Vírgula à esquerda de tudo ("5, 7, 1" e só então ","): é do último algarismo escrito.
+  if (comma !== null && d.length) comma = Math.min(comma, d.length - 1);
   return { d, comma, minus };
 }
 
@@ -152,6 +158,8 @@ function lineGuesses(A, y) {
 const matching = (guesses, written, right) => (written === right ? [] : [...new Set(guesses.filter(([, results]) => results.includes(written)).map(([why]) => why))]);
 
 const wrong = (at, step, where, why = []) => ({ state: 'wrong', at, step, where, why });
+/** O passo em que a vírgula do resultado é posta; na multiplicação, é o último. */
+const commaStep = (sheet) => sheet.cells.find((x) => x.kind === 'result' && x.commaAt !== undefined)?.commaAt ?? sheet.steps.length - 1;
 const stepAt = (sheet, r, c) => sheet.cells.find((x) => x.r === r && x.c === c && ['result', 'work'].includes(x.kind))?.at ?? sheet.steps.length - 1;
 
 /** Frase do lugar: o que está certo antes dele e o que há nele, sem dizer o que devia haver. */
@@ -168,13 +176,22 @@ function checkMarks(sheet, page, row, places) {
   const last = sheet.steps.length - 1;
   if (row.comma !== null && row.comma !== places) {
     const why = !places ? 'Nenhum dos dois números tem casa depois da vírgula.' : sheet.op === 'mul' ? 'Na multiplicação, some as casas depois da vírgula dos dois números.' : 'Ela fica embaixo das outras vírgulas.';
-    return wrong({ r: page.answer, c: page.last - row.comma }, last, `Os algarismos estão certos, mas a vírgula não é aí. ${why}`);
+    return wrong({ r: page.answer, c: page.last - row.comma }, places ? commaStep(sheet) : last, `Os algarismos estão certos, mas a vírgula não é aí. ${why}`);
   }
-  if (places && fraction && row.comma === null) return wrong(at, last, 'Os algarismos estão certos. Falta a vírgula.');
+  if (places && fraction && row.comma === null) return wrong(at, commaStep(sheet), 'Os algarismos estão certos. Falta a vírgula.');
   const negative = sheet.op === 'sub' && sheet.nums.A < sheet.nums.B;
   if (negative && !row.minus) return wrong({ r: page.answer, c: Math.max(0, page.last - row.d.length) }, last, `Os algarismos estão certos. Falta o sinal: ${sheet.a} é menor que ${sheet.b}.`);
-  if (!negative && row.minus) return wrong({ r: page.answer, c: Math.max(0, page.last - row.d.length) }, last, `Os algarismos estão certos, mas o resultado não é negativo: ${sheet.a} é maior que ${sheet.b}.`);
+  if (!negative && row.minus) return wrong({ r: page.answer, c: Math.max(0, page.last - row.d.length) }, last, `Os algarismos estão certos, mas o resultado não é negativo: ${sheet.nums.A === sheet.nums.B ? 'zero não leva sinal' : `${sheet.a} é maior que ${sheet.b}`}.`);
   return { state: 'right' };
+}
+
+/** O mesmo número escrito de outra forma: "10" onde a folha dá "10,0". Recusar uma conta certa ensina a desconfiar dela. */
+function sameNumber(sheet, row, total, places) {
+  if (!row.d.length || row.d.includes(null)) return null;
+  const own = row.comma ?? 0;
+  if (join(row.d) * 10n ** BigInt(places) !== BigInt(total) * 10n ** BigInt(own)) return null;
+  const negative = sheet.op === 'sub' && sheet.nums.A < sheet.nums.B;
+  return negative === row.minus ? { state: 'right', note: `Na folha, com todas as casas, fica ${sheet.result}: é o mesmo número.` } : null;
 }
 
 function checkColumns(sheet, page, cells) {
@@ -185,10 +202,12 @@ function checkColumns(sheet, page, cells) {
   const total = sheet.op === 'add' ? A + B : top - low;
   const i = firstOff(row.d, digits(total, pa + 1), pa);
   if (i === null) return checkMarks(sheet, page, row, pa);
+  const alike = sameNumber(sheet, row, total, pa);
+  if (alike) return alike;
   const c = page.last - i;
   const guesses = sheet.op === 'add' ? addGuesses(A, B, pa) : subGuesses(top, low, pa);
   const why = row.d.includes(null) ? [] : matching(guesses, join(row.d), BigInt(total));
-  return wrong({ r: page.answer, c }, stepAt(sheet, 3, c), whereText(`casa ${placeName(i, pa)}`, i, row.d[i] ?? null, i >= digits(total, pa + 1).length), why);
+  return wrong({ r: page.answer, c }, stepAt(sheet, 3, c - page.off), whereText(`casa ${placeName(i, pa)}`, i, row.d[i] ?? null, i >= digits(total, pa + 1).length), why);
 }
 
 const ORDER = ['primeira', 'segunda', 'terceira', 'quarta'];
@@ -200,7 +219,22 @@ function checkProduct(sheet, page, cells) {
   const lines = Array.from({ length: page.lines }, (_, k) => ({ r: 3 + k, ...readRow(page, cells, 3 + k) })).filter((l) => l.d.some((x) => x !== null));
   const right = digits(total, pa + pb + 1);
   const off = answer.d.length ? firstOff(answer.d, right) : null;
-  if (answer.d.length && off === null) return checkMarks(sheet, page, answer, pa + pb);
+  // Várias linhas: cada uma é o de cima vezes um algarismo. Linha de zeros pode ser escrita ou pulada, e a ordem é livre.
+  // Cada linha escrita vale por uma só: em 12 × 11, "12" duas vezes não são as duas linhas.
+  const expected = page.lines ? placeParts(B).reverse().map((p, k) => ({ y: p.units / 10 ** p.i, shift: p.i, value: BigInt(A * p.units), row: 3 + k })) : [];
+  const value = (l) => join(l.d.map((x) => x ?? 0));
+  const strange = lines.filter((l) => value(l) !== 0n);
+  const missing = expected.filter((e) => {
+    if (!e.value) return false; // zero vezes qualquer coisa: não há linha para cobrar
+    const k = strange.findIndex((l) => value(l) === e.value);
+    if (k >= 0) strange.splice(k, 1);
+    return k < 0;
+  });
+  if (answer.d.length) {
+    const good = off === null ? checkMarks(sheet, page, answer, pa + pb) : sameNumber(sheet, answer, total, pa + pb);
+    if (good?.state === 'right' && strange.length) return { ...good, note: 'O resultado está certo, mas as linhas do meio não levam a ele: vale olhar de novo.' };
+    if (good) return good;
+  }
 
   // Uma linha só: ela é o resultado. Os zeros do fim do de baixo já estão nela.
   if (!page.lines) {
@@ -210,14 +244,9 @@ function checkProduct(sheet, page, cells) {
     const full = !answer.d.includes(null);
     const why = full && total ? matching(lineGuesses(A, y).map(([w, list]) => [w, list.map((v) => v * 10n ** BigInt(zeros))]), join(answer.d), BigInt(total)) : [];
     if (full && zeros && join(answer.d) * 10n ** BigInt(zeros) === BigInt(total)) why.push(`${zeros > 1 ? 'os zeros' : 'o zero'} do fim de ${label(B)} não ${zeros > 1 ? 'desceram' : 'desceu'}`);
-    return wrong({ r: page.answer, c: page.last - off }, stepAt(sheet, 3, page.last - off), whereText(nth(off), off, answer.d[off] ?? null, off >= right.length), why);
+    return wrong({ r: page.answer, c: page.last - off }, stepAt(sheet, 3, page.last - off - page.off), whereText(nth(off), off, answer.d[off] ?? null, off >= right.length), why);
   }
 
-  // Várias linhas: cada uma é o de cima vezes um algarismo. Linha de zeros pode ser escrita ou pulada, e a ordem é livre.
-  const expected = placeParts(B).reverse().map((p, k) => ({ y: p.units / 10 ** p.i, shift: p.i, value: BigInt(A * p.units), row: 3 + k }));
-  const value = (l) => join(l.d.map((x) => x ?? 0));
-  const missing = expected.filter((e) => !lines.some((l) => value(l) === e.value));
-  const strange = lines.filter((l) => value(l) !== 0n && !expected.some((e) => value(l) === e.value));
   if (strange.length) {
     const l = strange[0];
     const line = `Olhe a ${ORDER[l.r - 3]} linha`;
@@ -225,14 +254,18 @@ function checkProduct(sheet, page, cells) {
     // A ordem das linhas é livre: antes de supor qual é esta, vejo se ela é uma das que faltam com um erro conhecido.
     const lineOf = (e) => join(l.d.slice(e.shift).map((x) => x ?? 0));
     const known = (e) => (l.d.slice(e.shift).includes(null) ? [] : matching(lineGuesses(A, e.y), lineOf(e), BigInt(A * e.y)));
-    const strayed = (e) => e.shift > 0 && value(l) * 10n ** BigInt(e.shift) === e.value;
+    // Os algarismos da linha estão certos e só o lugar está errado? Então ela vale o certo vezes, ou dividido por, 10, 100…
+    const strayed = (e) => [1, 2, 3].find((k) => value(l) * 10n ** BigInt(k) === e.value || value(l) === e.value * 10n ** BigInt(k));
     const e = missing.find((m) => strayed(m) || known(m).length) ?? missing.find((m) => m.row === l.r) ?? missing[0];
     const target = digits(String(e.value));
     const i = firstOff(l.d.map((x, k) => (k < e.shift ? x ?? 0 : x)), target);
     // "Não andou a casa" é a linha certa no lugar errado: aí os algarismos estão certos.
-    const stray = strayed(e) ? [`a linha do ${e.y} não andou: ele vale ${label(e.y * 10 ** e.shift)}, então ela começa ${e.shift === 1 ? 'uma casa' : `${e.shift} casas`} à esquerda`] : [];
+    const begin = e.shift ? `ele vale ${label(e.y * 10 ** e.shift)}, então ela começa ${e.shift === 1 ? 'uma casa' : `${e.shift} casas`} à esquerda` : 'ela começa embaixo das unidades';
+    const still = value(l) * 10n ** BigInt(e.shift) === e.value;
+    const stray = strayed(e) ? [`a linha do ${e.y} ${still ? 'não andou' : 'ficou no lugar errado'}: ${begin}`] : [];
+    const first = Math.min(...sheet.cells.filter((x) => x.r === e.row && x.kind !== 'sign').map((x) => x.at));
     const intro = `${line}, a do ${label(A)} × ${e.y}. `;
-    return wrong({ r: l.r, c: page.last - (i ?? 0) }, stepAt(sheet, e.row, page.last - (i ?? 0)), stray.length ? intro.trim() : whereText(nth(i ?? 0), i ?? 0, l.d[i ?? 0] ?? null, (i ?? 0) >= target.length, intro), [...stray, ...known(e)]);
+    return wrong({ r: l.r, c: page.last - (i ?? 0) }, stray.length ? first : stepAt(sheet, e.row, page.last - (i ?? 0) - page.off), stray.length ? intro.trim() : whereText(nth(i ?? 0), i ?? 0, l.d[i ?? 0] ?? null, (i ?? 0) >= target.length, intro), [...stray, ...known(e)]);
   }
   if (lines.length && missing.length) {
     const e = missing[0];
@@ -240,7 +273,7 @@ function checkProduct(sheet, page, cells) {
     const more = `${lines.length === 1 ? 'A linha que você escreveu está certa' : 'As linhas que você escreveu estão certas'}. Falta a do ${e.y}.`;
     // Conferir no meio do caminho é bom hábito: não é erro.
     if (!answer.d.length) return { state: 'empty', where: more };
-    return wrong({ r: k, c: page.last - e.shift }, stepAt(sheet, e.row, page.last - e.shift), more);
+    return wrong({ r: k, c: page.last - e.shift }, stepAt(sheet, e.row, page.last - e.shift - page.off), more);
   }
   if (!answer.d.length) return { state: 'empty', where: lines.length ? 'As linhas estão certas. Agora some, embaixo do segundo traço.' : 'Escreva uma linha para cada algarismo de baixo e, no fim, some. Depois eu confiro.' };
 
@@ -252,11 +285,11 @@ function checkProduct(sheet, page, cells) {
     const width = String(total).length;
     const columns = Array.from({ length: width }, (_, i) => expected.map((e) => digits(String(e.value), width)[i]));
     const why = full ? matching([[CARRY, everywhereOrOnce(width + 1, (f) => sumWith(columns, f))]], join(answer.d), BigInt(total)) : [];
-    return wrong(spot, stepAt(sheet, rowOfSum, spot.c), `As linhas estão certas; o desvio é na soma delas. ${whereText(nth(off), off, answer.d[off] ?? null, off >= right.length)}`, why);
+    return wrong(spot, stepAt(sheet, rowOfSum, spot.c - page.off), `As linhas estão certas; o desvio é na soma delas. ${whereText(nth(off), off, answer.d[off] ?? null, off >= right.length)}`, why);
   }
   const flat = expected.reduce((sum, e) => sum + BigInt(A * e.y), 0n);
   const why = full ? matching([['as linhas não andaram uma casa para a esquerda', [flat]], ['você somou em vez de multiplicar', [BigInt(A + B)]], [`só entrou a linha do ${expected[0].y}`, [expected[0].value]]], join(answer.d), BigInt(total)) : [];
-  return wrong(spot, stepAt(sheet, expected[0].row, page.last - expected[0].shift), `${whereText(nth(off), off, answer.d[off] ?? null, off >= right.length)} Escreva também as linhas do meio: com elas eu acho onde desviou.`, why);
+  return wrong(spot, stepAt(sheet, expected[0].row, page.last - expected[0].shift - page.off), `${whereText(nth(off), off, answer.d[off] ?? null, off >= right.length)} Escreva também as linhas do meio: com elas eu acho onde desviou.`, why);
 }
 
 /** Divisão: confiro o quociente. O rascunho embaixo do dividendo é livre, porque há mais de um jeito certo de montá-lo. */
@@ -265,7 +298,7 @@ function checkQuotient(sheet, page, cells) {
   const written = [];
   for (let c = page.first; c < page.cols; c++) {
     const x = cells.get(`${page.answer},${c}`);
-    written.push(x ? { c, ch: x.ch, comma: Boolean(x.comma) } : { c, ch: null });
+    written.push(x?.ch ? { c, ch: x.ch, comma: Boolean(x.comma) } : { c, ch: null });
   }
   while (written.length && written.at(-1).ch === null) written.pop();
   while (written.length && written[0].ch === null) written.shift();
@@ -293,11 +326,11 @@ function checkQuotient(sheet, page, cells) {
   if (!more && mine === cutOff) return { state: 'right', note: places ? 'Você foi além do resto, e está certo.' : `Sobra ${sheet.rest}, que é menor que ${label(d)}.` };
   if (more && mine === cutOff) {
     if (sheet.exact || !places) return { ...wrong({ r: 1, c: written.at(-1).c + 1 }, stepAt(sheet, 1, sheet.key + 1 + text.length), 'Certo até aqui, mas ainda sobra resto. Continue: ponha a vírgula, se faltar, e desça um zero.'), partial: true };
-    return { state: 'right', note: `A divisão não fecha: ${placesText(places)}, é isso, e continua.` };
+    return { state: 'right', note: `Ainda sobra resto: ${placesText(places)}, é isso.` };
   }
   if (more && places && !sheet.exact && mine === rounded) return { state: 'right', note: 'Você arredondou a última casa, e está certo.' };
 
-  if (text === right || (right.startsWith(text) && (comma < 0 ? text.length > whole.length : comma + 1 !== whole.length))) return wrong({ r: 1, c: written[Math.max(0, comma)].c }, stepAt(sheet, 1, sheet.key + whole.length), comma < 0 ? 'Os algarismos estão certos. Falta a vírgula: ela entra quando os algarismos do dividendo acabam.' : 'Os algarismos estão certos, mas a vírgula não é aí. Ela entra quando os algarismos do dividendo acabam.');
+  if (text === right || (right.startsWith(text) && (comma < 0 ? text.length > whole.length : comma + 1 !== whole.length))) return wrong({ r: 1, c: written[Math.max(0, comma)].c }, commaStep(sheet), comma < 0 ? 'Os algarismos estão certos. Falta a vírgula: ela entra quando os algarismos do dividendo acabam.' : 'Os algarismos estão certos, mas a vírgula não é aí. Ela entra quando os algarismos do dividendo acabam.');
 
   let t = 0;
   while (t < text.length && t < right.length && text[t] === right[t]) t++;

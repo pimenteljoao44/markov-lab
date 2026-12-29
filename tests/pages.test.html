@@ -1868,8 +1868,9 @@ const TESTS = [
     assert(/^7 \+ 5 \+ 1 = 13/.test(text('.pp-say')), text('.pp-say'));
     $('[data-home]').click();
     same(row(0) + ' ' + row(3), '1 724', 'a folha volta como estava');
-    pressKey($$('.sc-cell').find((c) => c.dataset.cell === '3,2'), 'Backspace');
-    $('[data-cell="3,2"]').click();
+    const written = (d) => $$('.sc-cell').find((c) => c.textContent === d && c.style.gridRowStart === '4');
+    written('2').click();
+    keys('Backspace');
     keys('3');
     assert(!$('.sc-cell.off'), 'mexer apaga a marca');
     keys('8', 'Enter');
@@ -1897,8 +1898,69 @@ const TESTS = [
     mount('sub', '45', '310');
     keys('5', '6', '2', 'Enter');
     assert(/Falta o sinal/.test(text('.pp-say')), text('.pp-say'));
+    assert(/O segundo é maior/.test(text('.pp-sheet') + (mount('sub', '45', '310'), text('.pp-say'))), 'diz por que o 310 está em cima');
+    keys('Enter');
+    $('[data-see]').click();
+    assert(/sinal de menos/.test(text('.pp-say')) && !$('.pp-ways'), 'abre o passo do sinal, mesmo sendo o último');
+    same(saved(CALC_KEY).completed.join(), 'folha', 'e isso não vale como ver a conta inteira');
+    assert(/Voltar à minha folha/.test(text('#paper .btn-primary')), 'o fim do passeio leva de volta à folha');
+    $('[data-home]').click();
     keys('-', 'Enter');
     assert(/= −265/.test(text('.pp-say')), text('.pp-say'));
+  }],
+  ['conta: na folha, a vírgula segue a mão, nada escrito se perde e o parecer é lido em voz alta', async () => {
+    await boot('raciocinio.html', { hash: '#papel' });
+    await ready();
+    const mount = (op, a, b) => {
+      $(`[data-op="${op}"]`).click();
+      $('#paper [name=a]').value = a;
+      $('#paper [name=b]').value = b;
+      $('[data-setup]').requestSubmit();
+    };
+    const keys = (...list) => list.forEach((k) => pressKey(doc().activeElement, k));
+    const page = () => $$('.sc-cell').map((d) => d.textContent).join('');
+    $('[data-mode="sozinho"]').click();
+    // Da direita para a esquerda a vírgula vem antes do algarismo das unidades; quem a põe depois também está certo.
+    for (const order of [['5', '7', ',', '1'], ['5', '7', '1', ',']]) {
+      mount('add', '1,5', '0,25');
+      keys(...order, 'Enter');
+      assert(/^Certo\. 1,5 \+ 0,25 = 1,75/.test(text('.pp-say')), `${order.join(' ')}: ${text('.pp-say')}`);
+    }
+    same(doc().querySelectorAll('.sr[role=status]').length >= 1 && $$('.sr[role=status]').some((x) => /Certo\. 1,5/.test(x.textContent)), true, 'região de aviso que não é recriada');
+    // Na borda, o algarismo seguinte não apaga o anterior; e a soma inteira na coluna cabe.
+    mount('add', '78', '56');
+    keys('4', '1', '2', '1');
+    same(page(), '1214');
+    keys('9');
+    same(page(), '1214', 'sem espaço, não sobrescreve');
+    keys('Enter');
+    assert(/soma inteira da coluna/.test(text('.pp-why')), text('.pp-say'));
+    // Limpar tem volta.
+    $('[data-clear]').click();
+    same(page(), '');
+    $('[data-restore]').click();
+    same(page(), '1214', 'desfazer');
+    // Outro caminho e de volta: a folha, não "de cabeça".
+    for (const id of ['partes', 'papel']) {
+      $('[data-ways]').value = id;
+      $('[data-ways]').dispatchEvent(new (win().Event)('change', { bubbles: true }));
+    }
+    same(page(), '1214', 'a folha volta com o que havia');
+    $('[data-tab="treino"]').click();
+    $('[data-tab="papel"]').click();
+    same(page(), '1214', 'nem trocar de parte da página apaga');
+    // Mudar de ideia sobre a vírgula, com a mesma conta.
+    mount('div', '987', '5');
+    keys('1', '9', '7', 'Enter');
+    $('#paper [name=decimals]').checked = false;
+    $('[data-setup]').requestSubmit();
+    same(page(), '197', 'os mesmos números, a mesma folha');
+    keys('Enter');
+    assert(/Certo\. 987 ÷ 5 = 197\. Sobra 2/.test(text('.pp-say')), text('.pp-say'));
+    $('[data-mode="sozinho"]').click();
+    assert(page() === '' && $('.sc-cell.here') && /Comece pelo quadrado/.test(text('.pp-say')), 'conta concluída volta em branco, para refazer');
+    mount('div', '7,5', '2,5');
+    assert(/Multiplico os dois por 10/.test(text('.pp-say')), 'explica por que a folha mostra 75 e 25');
   }],
   ['conta: no celular a folha traz o próprio teclado, sempre à vista, nas quatro contas', async () => {
     await boot('raciocinio.html', { hash: '#papel', width: 360, height: 740 });
@@ -1920,7 +1982,26 @@ const TESTS = [
       $('.sc-pad [data-correct]').click();
       const talk = $('.pp-talk').getBoundingClientRect();
       assert(talk.top >= -1 && talk.top < 600, `${op}: o parecer aparece (${Math.round(talk.top)})`);
+      const spot = $('.sc-cell.off')?.getBoundingClientRect();
+      assert(!spot || spot.bottom <= $('.sc-pad').getBoundingClientRect().top + 1, `${op}: o desvio não fica atrás do teclado`);
       for (const btn of $$('.sc-pad .btn')) assert(btn.getBoundingClientRect().height >= 44, text_(btn));
+    }
+  }],
+  ['conta: com o celular deitado, o teclado da folha fica baixo e o desvio aparece', async () => {
+    await boot('raciocinio.html', { hash: '#papel', width: 667, height: 375 });
+    await ready();
+    for (const [op, a, b, type_] of [['add', '478', '356', '427'], ['mul', '987', '6543', '1792']]) {
+      $(`[data-op="${op}"]`).click();
+      $('#paper [name=a]').value = a;
+      $('#paper [name=b]').value = b;
+      $('[data-setup]').requestSubmit();
+      $('[data-mode="sozinho"]').click();
+      for (const k of type_) $(`[data-pad="${k}"]`).click();
+      $('.sc-pad [data-correct]').click();
+      const [pad, spot] = [$('.sc-pad').getBoundingClientRect(), $('.sc-cell.off').getBoundingClientRect()];
+      assert(pad.height < 130 && pad.bottom <= 376, `${op}: teclado de ${Math.round(pad.height)} px`);
+      assert(spot.top >= -1 && spot.bottom <= pad.top + 1, `${op}: desvio em ${Math.round(spot.top)}, teclado em ${Math.round(pad.top)}`);
+      noOverflow();
     }
   }],
   ['conta: os caminhos cabem no celular, com a comparação', async () => {

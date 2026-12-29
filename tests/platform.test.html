@@ -1690,7 +1690,7 @@ t('folha: os erros clássicos são reconhecidos, e contas onde o erro não muda 
     const noCarry = N(X.map((d, k) => (d + Y[k]) % 10));
     if (noCarry !== big + small) expect(add, [[3, noCarry.toString().padStart(size, '0')]], /vai um/, `${big} + ${small} = ${noCarry}`);
     const whole = X.map((d, k) => d + Y[k]).reverse().join('');
-    if (X.some((d, k) => d + Y[k] > 9) && BigInt(whole) !== big + small && whole.length <= pageOf(add).cols) expect(add, [[3, whole]], /soma inteira/, `${big} + ${small} = ${whole}`);
+    if (X.some((d, k) => d + Y[k] > 9) && BigInt(whole) !== big + small) expect(add, [[3, whole]], /soma inteira/, `${big} + ${small} = ${whole}`);
     if (big === small) continue;
     const sub = build('sub', String(big), String(small));
     const flat = N(X.map((d, k) => Math.abs(d - Y[k])));
@@ -1699,7 +1699,7 @@ t('folha: os erros clássicos são reconhecidos, e contas onde o erro não muda 
     if (unpaid !== big - small) expect(sub, [[3, unpaid.toString()]], /não descontou/, `${big} − ${small} = ${unpaid}`);
     // Multiplicação: a segunda linha que não andou, e o "vai um" esquecido dentro da linha.
     const [m, k2] = [12 + calcInt(980), 12 + calcInt(87)];
-    if (k2 % 10 && Math.floor(k2 / 10) !== k2 % 10) {
+    if (k2 % 10) {
       const mul = build('mul', String(m), String(k2));
       const [first, second] = productRows(m, k2);
       expect(mul, [first, [4, second[1], 0]], /não andou/, `${m} × ${k2}`);
@@ -1732,6 +1732,16 @@ t('folha: vírgula, sinal, zeros e contas pela metade têm resposta própria', (
     ['mul', '64', '28', [[3, '512'], [4, '128', 1], [5, '1692']], 'wrong', /desvio é na soma/],
     ['mul', '64', '20', [[3, '128']], 'wrong', null],
     ['mul', '2,5', '0,4', [[3, '1,00']], 'right', null],
+    ['mul', '2,5', '0,4', [[3, '1']], 'right', null],
+    ['mul', '2,5', '0,4', [[3, '1,0']], 'right', null],
+    ['mul', '2,5', '4', [[3, '10']], 'right', null],
+    ['mul', '0,5', '6', [[3, '3']], 'right', null],
+    ['mul', '2,5', '4', [[3, '100']], 'wrong', /Falta a vírgula/],
+    ['mul', '1,5', '1,2', [[3, '30'], [4, '15', 1], [5, '1,8']], 'right', null],
+    ['mul', '12', '11', [[3, '12'], [4, '12'], [5, '24']], 'wrong', /segunda linha/],
+    ['mul', '64', '208', [[3, '512'], [4, '128', 1]], 'wrong', /segunda linha/],
+    ['sub', '45', '45', [[3, '−0']], 'wrong', /zero não leva sinal/],
+    ['add', '1,5', '0,5', [[3, '2']], 'right', null],
     ['mul', '2,5', '0,4', [[3, '10,0']], 'wrong', /some as casas/],
     ['mul', '35', '0', [[3, '0']], 'right', null],
     ['mul', '12', '11', [[3, '12'], [4, '12', 1], [5, '132']], 'right', null],
@@ -1759,6 +1769,24 @@ t('folha: vírgula, sinal, zeros e contas pela metade têm resposta própria', (
     same(v.state, state, `${name}: ${v.where}`);
     if (rx) assert(rx.test(v.where), `${name}: “${v.where}”`);
   }
+  // A nota diz a verdade: 1 ÷ 16 fecha em 0,0625, só não em três casas; e resultado certo com linhas erradas não passa calado.
+  assert(/^Ainda sobra resto/.test(verdict(build('div', '1', '16'), [[1, '0,062']]).note), '1 ÷ 16');
+  assert(/linhas do meio não levam/.test(verdict(build('mul', '64', '28'), [[3, '999'], [4, '111', 1], [5, '1792']]).note), 'linhas que não batem');
+  assert(/10,0/.test(verdict(build('mul', '2,5', '4'), [[3, '10']]).note), 'diz como fica na folha');
+  assert(/vale 200, então ela começa 2 casas/.test(verdict(build('mul', '64', '208'), [[3, '512'], [4, '128', 1]]).why.join()), 'andou uma casa, faltava outra');
+  // "Ver este passo" abre o passo que trata do desvio.
+  const opens = (op, a, b, rows) => {
+    const sheet = build(op, a, b);
+    return sheet.steps[verdict(sheet, rows).step].say;
+  };
+  for (const [op, a, b, rows, rx] of [
+    ['mul', '64', '28', [[3, '512'], [4, '128']], /^2 × 4 = 8/],
+    ['sub', '45', '310', [[3, '265']], /sinal de menos/],
+    ['mul', '2,5', '0,3', [[3, '075']], /casas depois da vírgula/],
+    ['div', '987', '5', [[1, '1974']], /ponho a vírgula/],
+    ['add', '1,5', '0,25', [[3, '175']], /^1 \+ 0/],
+    ['div', '816', '8', [[1, '12']], /não cabe em 1: escrevo 0/],
+  ]) assert(rx.test(opens(op, a, b, rows)), `${a} ${op} ${b}: abriu “${opens(op, a, b, rows)}”`);
   assert(/zero do fim de 20 não desceu/.test(verdict(build('mul', '64', '20'), [[3, '128']]).why.join()), verdict(build('mul', '64', '20'), [[3, '128']]).why.join());
 });
 t('papel: lê número como se escreve aqui e explica o que não dá para fazer', () => {

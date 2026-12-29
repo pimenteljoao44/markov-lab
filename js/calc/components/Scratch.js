@@ -9,20 +9,37 @@ export class Scratch {
     Object.assign(this, { el, title: '', cells: new Map(), page: null, at: null, mark: null, done: false });
   }
 
-  /** Abre a folha de uma conta. A mesma conta volta como estava: ir ver um passo não pode custar o que se escreveu. */
+  /**
+   * Abre a folha de uma conta. A mesma conta volta como estava: ir ver um passo, ou mudar de ideia sobre continuar depois
+   * da vírgula, não pode custar o que se escreveu. Se ela já tinha sido concluída, volta em branco, para refazer.
+   */
   open(sheet) {
-    const title = `${titleOf(sheet)} ${sheet.rest === null}`;
-    if (title === this.title) return;
+    const title = titleOf(sheet);
+    const again = title === this.title && !this.done && this.page.key === pageOf(sheet).key;
     Object.assign(this, { title, sheet });
-    this.clear();
+    if (!again) {
+      this.clear();
+      this.old = null;
+      return;
+    }
+    this.page = pageOf(sheet);
+    for (const k of this.cells.keys()) if (!this.page.open(...k.split(',').map(Number))) this.cells.delete(k);
+    if (!this.page.open(this.at.r, this.at.c)) this.at = { ...this.page.start };
+    this.mark = null;
   }
 
   clear() {
+    this.old = this.cells.size ? this.cells : null;
     this.page = pageOf(this.sheet);
     this.cells = new Map();
     this.at = { ...this.page.start };
-    this.mark = null;
-    this.done = false;
+    Object.assign(this, { mark: null, done: false, line: null, full: false });
+  }
+
+  /** Desfaz o "Limpar", enquanto nada novo foi escrito. */
+  restore() {
+    if (this.old) this.cells = this.old;
+    this.old = null;
   }
 
   get empty() {
@@ -32,7 +49,7 @@ export class Scratch {
   /** O nome da linha, para quem ouve a página em vez de ver. */
   rowName(r, c) {
     const { op, answer, lines, key } = this.page;
-    if (op === 'div') return r === answer && c > key ? 'quociente' : 'rascunho';
+    if (op === 'div') return r === answer && c > key ? 'quociente' : `rascunho, linha ${r}`;
     if (r === 0) return op === 'sub' ? 'emprestado' : 'vai um';
     return r === answer ? 'resultado' : `linha ${r - 2} de ${lines}`;
   }
@@ -47,7 +64,7 @@ export class Scratch {
     const off = mark?.r === r && mark?.c === c;
     const cls = ['pp-d', 'sc-cell', small ? 'carry' : result && done ? 'result' : 'work', off ? 'off' : '', here && !done ? 'here' : ''].join(' ');
     const place = page.op === 'div' ? `coluna ${c + 1}` : `${page.last - c + 1}ª casa da direita`;
-    return `<span role="gridcell" class="${cls}" style="grid-area:${r + 1}/${c + 1}" data-cell="${r},${c}" tabindex="${here && !done ? 0 : -1}" aria-label="${this.rowName(r, c)}, ${place}: ${x ? escapeHtml(x.ch) : 'vazio'}${x?.comma ? ' e vírgula' : ''}${off ? ', aqui está o desvio' : ''}">${x ? escapeHtml(x.ch) : ''}${x?.comma ? '<i class="pp-comma">,</i>' : ''}</span>`;
+    return `<span role="gridcell" class="${cls}" style="grid-area:${r + 1}/${c + 1}" data-cell="${r},${c}" tabindex="${here && !done ? 0 : -1}" aria-label="${this.rowName(r, c)}, ${place}: ${x?.ch ? escapeHtml(x.ch) : 'vazio'}${x?.comma ? ' e vírgula' : ''}${off ? ', aqui está o desvio' : ''}">${x ? escapeHtml(x.ch) : ''}${x?.comma ? '<i class="pp-comma">,</i>' : ''}</span>`;
   }
 
   html() {
@@ -87,6 +104,7 @@ export class Scratch {
     if (this.done || !this.page.open(r, c)) return false;
     const before = `${this.at.r},${this.at.c}`;
     this.at = { r, c };
+    this.full = false;
     this.refresh([before, `${r},${c}`]);
     if (focus) this.focus();
     return true;
@@ -115,24 +133,33 @@ export class Scratch {
     const key = `${at.r},${at.c}`;
     this.unmark();
     if (ch === ',') {
-      // A vírgula é do algarismo que se acabou de escrever: aqui, ou no quadrado de onde o cursor veio.
-      const near = [key, `${at.r},${at.c + (page.back ? 1 : -1)}`].find((k) => this.cells.has(k));
-      if (!near) return;
-      this.cells.get(near).comma = !this.cells.get(near).comma;
-      this.refresh([near]);
+      // A mão vai para a esquerda: "5, 7, vírgula, 1" é 1,75, e a vírgula espera, no quadrado vazio, o algarismo que vem.
+      // No quociente a mão vai para a direita, e a vírgula é do algarismo que se acabou de escrever.
+      const mine = this.cells.has(key) || page.back ? key : `${at.r},${at.c - 1}`;
+      const x = this.cells.get(mine);
+      if (x?.ch) x.comma = !x.comma;
+      else if (x) this.cells.delete(mine);
+      else if (page.back && at.r > 0) this.cells.set(mine, { ch: '', comma: true });
+      this.refresh([mine]);
       return this.focus();
     }
+    // Chegou na borda: o algarismo seguinte não pode apagar o que se acabou de escrever.
+    if (this.full) return this.focus();
+    this.old = null;
     this.cells.set(key, { ch, comma: this.cells.get(key)?.comma || false });
     this.refresh([key]);
     // Anotou o "vai um": a mão volta para a coluna, embaixo do traço, na linha que está sendo escrita.
     if (page.back && at.r === 0) return this.select(this.line ?? page.start.r, at.c) || this.focus();
     this.line = at.r;
-    if (!this.move(0, page.back ? -1 : 1)) this.focus();
+    if (this.move(0, page.back ? -1 : 1)) return;
+    this.full = true;
+    this.focus();
   }
 
   erase() {
     if (this.done) return;
     this.unmark();
+    this.full = false;
     const key = `${this.at.r},${this.at.c}`;
     if (!this.cells.delete(key)) {
       const c = this.at.c + (this.page.back ? 1 : -1);
