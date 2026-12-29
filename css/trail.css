@@ -101,6 +101,22 @@
 .backup-note { margin: 0 0 10px; font-size: 13px; color: var(--ink-2); }
 .backup-note.warn { padding: 6px 10px; border-radius: 8px; border-left: 4px solid var(--ink); background: var(--marker-soft); color: var(--ink); }
 
+/* Hoje: revisões, semana de estudo e sequência. */
+.today { margin: 0 0 14px; padding: 10px 0 0; border-top: 1.5px solid var(--line-soft); }
+.rv-line { margin: 2px 0 8px; font-size: 14px; }
+.rv-line b { font-family: var(--mono); }
+.today .tool-row { margin-bottom: 10px; }
+.today-week { margin: 4px 0 6px; font-size: 13px; color: var(--ink-2); }
+.today-week b { font-family: var(--mono); color: var(--ink); }
+.week { display: flex; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.week li {
+  position: relative; display: grid; place-items: center; width: 32px; height: 36px; border: 1.5px solid var(--line); border-radius: 8px;
+  background: #fff; font-size: 12px; font-weight: 700; color: var(--ink-2);
+}
+.week li.on { background: var(--ok-ink); border-color: var(--ok-ink); color: #fff; }
+.week li.on i { position: absolute; right: 3px; bottom: 0; font-style: normal; font-size: 10px; line-height: 1; }
+.week li.today { outline: 2px solid var(--ink); outline-offset: 1px; }
+
 /* Índice das fases: onde cada uma está e um atalho até ela. */
 .idx { margin: 0; padding: 10px 0 0; list-style: none; display: grid; gap: 2px; border-top: 1.5px solid var(--line-soft); }
 .idx-row {

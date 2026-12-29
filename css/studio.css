@@ -172,3 +172,20 @@ dialog.shortcuts { width: min(560px, calc(100vw - 24px)); }
 kbd { display: inline-block; min-width: 24px; padding: 1px 7px; border: 1.5px solid var(--ink); border-bottom-width: 3px; border-radius: 6px; background: #fff; font-family: var(--mono); font-size: 12px; font-weight: 600; text-align: center; color: var(--ink); }
 .kbd-plus { margin: 0 3px; color: var(--ink-3); }
 .kbd-or { margin: 0 4px; color: var(--ink-3); font-size: 12px; }
+
+/* Busca da trilha: janela alta e estreita, no alto da tela, como um campo de procurar. */
+dialog.palette { width: min(620px, calc(100vw - 24px)); margin-top: 9vh; max-height: calc(100vh - 12vh); }
+.pal-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px 4px; }
+.pal-head .field { flex: 1; font-size: 15px; min-height: 40px; }
+.pal-status { margin: 0; padding: 2px 16px 6px; font-size: 12.5px; color: var(--ink-2); }
+.pal-list { margin: 0; padding: 0 8px 10px; list-style: none; overflow-y: auto; min-height: 0; }
+.pal-list li { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: start; gap: 10px; padding: 8px; border-radius: 8px; cursor: pointer; }
+.pal-list li.active { background: var(--marker-soft); box-shadow: inset 3px 0 0 var(--ink); }
+.pal-list li:hover { background: var(--marker-soft); }
+.pal-body { min-width: 0; }
+.pal-body b { display: block; font-size: 14px; overflow-wrap: anywhere; }
+.pal-body small { display: block; margin-top: 1px; font-size: 12.5px; color: var(--ink-2); }
+@media (max-width: 720px) {
+  dialog.palette { margin-top: 4vh; }
+  .pal-list li { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+}

@@ -1,13 +1,17 @@
 // Progresso da trilha: o que foi marcado à mão fica aqui; o que acontece dentro de um laboratório
 // é lido do salvamento do próprio laboratório, para nunca haver dois números para a mesma coisa.
-import { PHASES } from './syllabus.js';
+import { allPhases } from './syllabus.js';
 import { LABS } from './labs.js';
+import { TERMS } from './cards.js';
+import { REVIEW_KEY, LOG_KEY, buildDeck, ensureStates, loadReview, saveReview } from './review.js';
 
 export const TRAIL_KEY = 'trilha:v1';
 /** Quais fases estão abertas na tela. É preferência de exibição, não progresso: fica fora da cópia. */
 export const TRAIL_UI_KEY = 'trilha:ui';
 /** Uma explicação com menos que isso ainda é um título, não um entendimento. */
 export const MIN_EXPLAIN = 80;
+/** Tudo que a própria trilha guarda e a cópia de segurança leva: o progresso, o cronograma de revisão e os dias de estudo. */
+const OWN_KEYS = [TRAIL_KEY, REVIEW_KEY, LOG_KEY];
 
 function read(storage, key) {
   try {
@@ -63,6 +67,18 @@ export function itemProgress(item, trail, storage = localStorage) {
 }
 
 const itemsOf = (phase) => phase.modules.flatMap((m) => m.items);
+
+/** Módulos em que a pessoa já fez alguma coisa: só deles os cartões de revisão entram no baralho. */
+export function startedModules(trail, storage = localStorage) {
+  const started = new Set();
+  for (const phase of allPhases()) {
+    for (const module of phase.modules) {
+      const touched = module.items.some((item) => itemProgress(item, trail, storage) > 0 || (item.kind === 'explica' && (trail.notes[item.id] || '').trim()));
+      if (touched) started.add(module.id);
+    }
+  }
+  return started;
+}
 /** Laboratório ainda não construído não entra na conta: não dá para concluir o que não existe. */
 const countable = (item) => !(item.kind === 'lab' && !LABS[item.lab]?.href);
 
@@ -73,7 +89,7 @@ export function phaseProgress(phase, trail, storage = localStorage) {
 }
 
 export function overallProgress(trail, storage = localStorage) {
-  const parts = PHASES.map((p) => phaseProgress(p, trail, storage));
+  const parts = allPhases().map((p) => phaseProgress(p, trail, storage));
   const done = parts.reduce((s, p) => s + p.done, 0);
   const total = parts.reduce((s, p) => s + p.total, 0);
   return { done, total, fraction: total ? done / total : 0 };
@@ -81,7 +97,7 @@ export function overallProgress(trail, storage = localStorage) {
 
 /** O primeiro item ainda aberto, na ordem da trilha: é a resposta para "o que eu faço agora?". */
 export function nextStep(trail, storage = localStorage) {
-  for (const phase of PHASES) {
+  for (const phase of allPhases()) {
     for (const module of phase.modules) {
       for (const item of module.items) {
         if (countable(item) && itemProgress(item, trail, storage) < 1) return { phase, module, item };
@@ -91,9 +107,26 @@ export function nextStep(trail, storage = localStorage) {
   return null;
 }
 
+/** O baralho de hoje: termos dos módulos já começados e as explicações escritas. */
+export function todayDeck(trail, storage = localStorage) {
+  return buildDeck({ terms: TERMS, phases: allPhases(), notes: trail.notes, started: startedModules(trail, storage), minLength: MIN_EXPLAIN });
+}
+
+/**
+ * O baralho e o cronograma de hoje. Quando uma explicação aparece pela primeira vez ela ganha a data da
+ * primeira revisão e isso é gravado na hora: sem gravar, a data escorregaria um dia a cada visita e a revisão nunca chegaria.
+ */
+export function syncReview(trail, today, storage = localStorage) {
+  const deck = todayDeck(trail, storage);
+  const loaded = loadReview(storage);
+  const review = ensureStates(deck, loaded, today);
+  if (review !== loaded) saveReview(review, storage);
+  return { deck, review };
+}
+
 /** Tudo que a plataforma guarda neste navegador, para levar a outro computador ou guardar cópia. */
 export function exportAll(storage = localStorage) {
-  const keys = [TRAIL_KEY, ...Object.values(LABS).flatMap((lab) => lab.storage || [])];
+  const keys = [...OWN_KEYS, ...Object.values(LABS).flatMap((lab) => lab.storage || [])];
   const data = {};
   for (const key of keys) {
     const raw = storage.getItem(key);
@@ -105,7 +138,7 @@ export function exportAll(storage = localStorage) {
 /** Recoloca uma cópia. Só aceita as chaves que a própria plataforma usa e só JSON válido. */
 export function importAll(file, storage = localStorage) {
   if (file?.format !== 'caderno-ia' || typeof file.data !== 'object' || !file.data) throw new Error('Este arquivo não é uma cópia do caderno.');
-  const allowed = new Set([TRAIL_KEY, ...Object.values(LABS).flatMap((lab) => lab.storage || [])]);
+  const allowed = new Set([...OWN_KEYS, ...Object.values(LABS).flatMap((lab) => lab.storage || [])]);
   let restored = 0;
   for (const [key, raw] of Object.entries(file.data)) {
     if (!allowed.has(key) || typeof raw !== 'string') continue;
@@ -127,7 +160,7 @@ export function importAll(file, storage = localStorage) {
  */
 export function notesMarkdown(trail) {
   const phases = [];
-  for (const phase of PHASES) {
+  for (const phase of allPhases()) {
     const modules = [];
     for (const module of phase.modules) {
       const answers = module.items

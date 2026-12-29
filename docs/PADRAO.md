@@ -32,6 +32,7 @@ index.html          a trilha (página inicial)
 markov.html         Laboratório de Markov
 llm.html            Do Markov ao LLM
 vectors.html        Vetores e similaridade
+revisar.html        Revisão espaçada
 js/platform/        o que é comum: trilha, progresso, registro de laboratórios, store, caderno e dock
 js/llm/, js/vectors/ um laboratório cada: motor, estado, desafios, caderno, componentes
 js/math, js/models, js/coach, js/components, js/levels, js/challenges, js/learn
@@ -101,6 +102,8 @@ Quando o assunto é um documento (política, plano, lista de verificação) ou c
 
 ## Mexendo na trilha
 
-- `id` de item nunca muda depois de publicado: é a chave do progresso de quem já está estudando.
+- `id` de item nunca muda depois de publicado: é a chave do progresso de quem já está estudando. O mesmo vale para o `id` de um cartão de revisão (`js/platform/cards.js`): é a chave do cronograma. Há teste com a lista dos ids publicados.
+- A trilha é uma lista de trilhas (`TRACKS` em `syllabus.js`), cada uma com suas fases. Trilha nova entra no fim da lista, com prefixo nos ids de fase, módulo e item; a Fase 0 de matemática e os laboratórios de matemática não mudam de lugar.
+- Módulo novo traz cartões em `cards.js`: um termo por conceito, em pergunta e resposta curtas, com exemplo de ERP em geral. O teste exige que todo módulo tenha pelo menos um.
 - Todo módulo termina com um item `explica`. Há teste para isso.
 - Link novo é conferido antes de entrar, e a data no topo de `syllabus.js` é atualizada.

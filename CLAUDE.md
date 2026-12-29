@@ -7,7 +7,7 @@ Este repositório é um caderno de estudo de IA: uma trilha em cinco fases e lab
 - Adicionar etapa de build, gerenciador de pacotes, framework ou dependência por CDN.
 - Fazer a página pedir qualquer coisa a outro site.
 - Colocar nome de empresa, pessoa, cliente ou dado interno em código, texto, teste ou exemplo. O site é público.
-- Mudar o `id` de um item da trilha, de um desafio ou de um conceito já publicado.
+- Mudar o `id` de um item da trilha, de um desafio, de um conceito ou de um cartão de revisão já publicado.
 - Mover os arquivos do Laboratório de Markov de lugar sem que isso tenha sido pedido.
 - Dizer que algo funciona sem ter rodado `python tests/run.py`.
 

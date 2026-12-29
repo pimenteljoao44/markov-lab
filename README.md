@@ -8,7 +8,8 @@ Funciona direto no navegador. Não tem instalação, conta nem servidor: nada do
 
 | Página | O que é |
 |---|---|
-| **Trilha** (`index.html`) | As cinco fases, o próximo passo e o seu progresso. É a página inicial. |
+| **Trilha** (`index.html`) | As cinco fases, o que fazer hoje, o próximo passo e o seu progresso. É a página inicial. |
+| **Revisão** (`revisar.html`) | Cartões de termos e das suas próprias explicações, no ritmo certo para não esquecer. |
 | **Laboratório de Markov** (`markov.html`) | Modele qualquer processo como estados e chances, simule e pergunte ao modelo. |
 | **Do Markov ao LLM** (`llm.html`) | Treine um modelo de linguagem contando palavras e veja temperatura, top-k e top-p mudarem o sorteio. |
 | **Vetores e similaridade** (`vectors.html`) | Arraste setas no plano, compare produto escalar, cosseno e distância e faça uma busca por significado entre dez textos. |
@@ -25,7 +26,17 @@ Funciona direto no navegador. Não tem instalação, conta nem servidor: nada do
 
 Só a fase em andamento abre sozinha; as outras ficam recolhidas, com o título e o progresso à vista, e abrem com um clique. A ficha **Onde você está** mostra o próximo passo, leva direto a ele e tem um índice das cinco fases. Na lista, o próximo passo vem marcado.
 
-O progresso fica guardado só no navegador. **Guardar cópia**, na trilha, gera um arquivo para levar a outro computador. **Baixar minhas explicações** junta tudo que você escreveu nos itens "Explique" em um documento só, para ler ou imprimir.
+**Hoje**, na ficha lateral, mostra quantos cartões vencem, a semana de estudo (de segunda a domingo, com meta de 4 dias) e a sequência de dias. **Procurar** (`Ctrl+K` ou `/`) acha um assunto, um laboratório ou um termo e leva até ele, abrindo a fase.
+
+### Revisão espaçada
+
+Entender hoje não é lembrar daqui a um mês. Cada módulo que você começa libera cartões com os termos dele, e cada explicação que você escreve na trilha vira um cartão "explique de novo", que volta dois dias depois, mostra o que você tinha escrito e deixa você comparar.
+
+- Você responde de cabeça e diz o quanto lembrou: **Errei** (volta amanhã), **Difícil** (volta em metade do prazo), **Lembrei** (sobe uma caixa) ou **Fácil** (sobe duas). Os prazos são 1, 3, 7, 16, 35 e 80 dias.
+- No máximo 5 cartões novos por dia e 20 por rodada: revisar pouco e sempre vale mais que revisar muito de uma vez.
+- Tudo funciona pelo teclado: `Espaço` mostra a resposta e `1` a `4` respondem.
+
+O progresso fica guardado só no navegador. **Guardar cópia**, na trilha, gera um arquivo para levar a outro computador, com o progresso, o cronograma de revisão e os dias de estudo. **Baixar minhas explicações** junta tudo que você escreveu nos itens "Explique" em um documento só, para ler ou imprimir.
 
 Os laboratórios de descida de gradiente, recuperação, laço do agente e permissões aparecem na trilha como "em construção" e entram um por vez. O código das fases 2 em diante é escrito em Python, no ambiente de verdade: a trilha diz o que precisa ficar pronto e você marca quando ficou.
 
@@ -143,7 +154,7 @@ O padrão de código, de design e de texto, e o passo a passo para criar um labo
 
 | Pasta | Conteúdo |
 |---|---|
-| `js/platform/` | O que é comum a todos: a trilha (`syllabus.js`), o progresso, o registro de laboratórios, o store mínimo, o caderno de teoria, o dock de desafios e o índice dos painéis laterais |
+| `js/platform/` | O que é comum a todos: a trilha (`syllabus.js`, que agrupa as fases em trilhas), o progresso, o registro de laboratórios, a revisão espaçada (`review.js`, `cards.js`, `ReviewSession.js`), a busca (`search.js`, `Palette.js`), o store mínimo, o caderno de teoria, o dock de desafios e o índice dos painéis laterais |
 | `js/boot.js` | Script comum, carregado antes dos módulos: encaminha links antigos de modelo e avisa quando a página não consegue iniciar |
 | `js/llm/` | Laboratório de LLM: motor de n-gramas e de sorteio, estado, desafios, caderno e componentes |
 | `js/vectors/` | Laboratório de vetores: motor (produto escalar, cosseno, distância, ranking), estado, desafios, caderno e componentes do plano |
@@ -172,8 +183,8 @@ Alguns programas do computador, como antivírus, acrescentam um script próprio 
 Para ver os testes no navegador, abra as páginas com o servidor rodando. O título da aba mostra `OK` ou `FALHOU`:
 
 - http://localhost:5173/tests/math.test.html testa o motor do Laboratório de Markov, a leitura de dados, a validação de arquivos, o desfazer, o link compartilhado, o quiz e todos os modelos da galeria.
-- http://localhost:5173/tests/platform.test.html testa a trilha, o progresso, a cópia de segurança e os motores dos laboratórios de LLM (contagem, temperatura, top-k, top-p, sorteio e a ponte para o Laboratório de Markov) e de vetores (produto escalar, cosseno, ranking, desafios e caderno).
+- http://localhost:5173/tests/platform.test.html testa a trilha, o progresso, a cópia de segurança o motor da revisão espaçada (datas, caixas, cota de cartões novos, sequência de dias), a busca da trilha, a proteção dos `id`s já publicados e os motores dos laboratórios de LLM (contagem, temperatura, top-k, top-p, sorteio e a ponte para o Laboratório de Markov) e de vetores (produto escalar, cosseno, ranking, desafios e caderno).
 - http://localhost:5173/tests/app.test.html abre o Laboratório de Markov numa janela e percorre os fluxos da interface: links, desfazer, rascunho do assistente, importação de CSV, teclado, contraste, celular e falhas ao carregar.
-- http://localhost:5173/tests/pages.test.html faz o mesmo com a trilha e os laboratórios de LLM e de vetores.
+- http://localhost:5173/tests/pages.test.html faz o mesmo com a trilha (incluindo a tela Hoje e a busca), a revisão e os laboratórios de LLM e de vetores.
 
 Os testes de fluxo levam cerca de um minuto cada. Os dados salvos no navegador são guardados antes e recolocados no fim; deixe a aba em primeiro plano até terminar.

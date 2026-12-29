@@ -13,9 +13,12 @@
 <pre id="out"></pre>
 <script type="module">
 import { createStore } from '../js/platform/tinyStore.js';
-import { PHASES, KINDS, allItems } from '../js/platform/syllabus.js';
+import { PHASES, TRACKS, KINDS, allItems, allPhases } from '../js/platform/syllabus.js';
 import { LABS } from '../js/platform/labs.js';
-import { TRAIL_KEY, MIN_EXPLAIN, loadTrail, saveTrail, labProgress, itemProgress, phaseProgress, overallProgress, nextStep, exportAll, importAll, notesMarkdown } from '../js/platform/progress.js';
+import { TRAIL_KEY, MIN_EXPLAIN, loadTrail, saveTrail, labProgress, itemProgress, phaseProgress, overallProgress, nextStep, exportAll, importAll, notesMarkdown, startedModules } from '../js/platform/progress.js';
+import * as R from '../js/platform/review.js';
+import { TERMS } from '../js/platform/cards.js';
+import { buildIndex, search } from '../js/platform/search.js';
 import { tokenize, train, nextCounts, windowOf, contextsSeen, copiedFraction, BOS, EOS, MAX_ORDER } from '../js/llm/ngram.js';
 import { distribution, entropy, effectiveChoices, sample, step, generate } from '../js/llm/sampling.js';
 import { CORPORA, DEFAULT_CORPUS, CUSTOM_CORPUS } from '../js/llm/corpus.js';
@@ -468,6 +471,37 @@ t('trilha: ids únicos, tipos válidos e links seguros', () => {
   }
   same(new Set(PHASES.flatMap((p) => p.modules.map((m) => m.id))).size, PHASES.flatMap((p) => p.modules).length, 'ids de módulo');
 });
+// Estes ids já foram publicados: são a chave do progresso de quem está estudando. Nunca podem sumir nem mudar.
+const PUBLISHED_IDS = [
+  'lab-markov', 'khan-estatistica', 'explica-processos', '3b1b-algebra', 'lab-vetores', 'explica-vetores', '3b1b-calculo', 'lab-gradiente', 'explica-gradiente',
+  '3b1b-llm', 'lab-llm', 'karpathy-makemore', 'hf-llm', 'explica-mecanica', 'anthropic-prompt', 'dlai-prompt', 'entrega-prompts', 'explica-prompt', 'entrega-ficha', 'explica-promessas',
+  'lab-recuperacao', 'pratica-rag', 'explica-rag', 'hf-agents', 'lab-agente', 'pratica-agente', 'explica-agentes', 'mcp-docs', 'hf-mcp', 'pratica-mcp', 'entrega-piloto', 'explica-mcp',
+  'nist-rmf', 'entrega-escopo', 'explica-risco', 'owasp-llm', 'lab-permissao', 'entrega-checklist', 'explica-seguranca', 'lgpd', 'iso-42001', 'entrega-politica', 'explica-dados',
+  'entrega-treinamento', 'entrega-apoio', 'explica-capacitacao',
+];
+t('trilha: nenhum id publicado sumiu, e as trilhas guardam todas as fases', () => {
+  const now = new Set(allItems().map((x) => x.item.id));
+  for (const id of PUBLISHED_IDS) assert(now.has(id), `o id publicado "${id}" sumiu: o progresso de quem já estudou se perderia`);
+  same(PHASES.map((p) => p.id).join(), 'fase0,fase1,fase2,fase3,fase4', 'fases publicadas');
+  same(PHASES.flatMap((p) => p.modules.map((m) => m.id)).join(), 'processos,vetores,gradiente,mecanica,prompt,promessas,rag,agentes,mcp,risco,seguranca,dados,capacitacao', 'módulos publicados');
+  same(TRACKS[0].id, 'ia', 'a primeira trilha é a original');
+  same(TRACKS[0].phases, PHASES, 'a trilha de IA é a lista original de fases');
+  same(allPhases().slice(0, 5).map((p) => p.id).join(), 'fase0,fase1,fase2,fase3,fase4', 'a trilha de IA vem primeiro');
+  const trackIds = TRACKS.map((tr) => tr.id);
+  same(new Set(trackIds).size, trackIds.length, 'ids de trilha únicos');
+  const phaseIds = allPhases().map((p) => p.id);
+  same(new Set(phaseIds).size, phaseIds.length, 'ids de fase únicos entre trilhas');
+});
+t('matemática: a Fase 0 e os laboratórios de matemática continuam onde estavam', () => {
+  const fase0 = PHASES[0];
+  same(fase0.id, 'fase0');
+  same(fase0.title, 'Matemática que sustenta decisão');
+  same(fase0.modules.map((m) => m.id).join(), 'processos,vetores,gradiente', 'módulos, na ordem');
+  same(fase0.modules.flatMap((m) => m.items.map((i) => i.id)).join(), 'lab-markov,khan-estatistica,explica-processos,3b1b-algebra,lab-vetores,explica-vetores,3b1b-calculo,lab-gradiente,explica-gradiente', 'itens, na ordem');
+  same(LABS.markov.href, 'markov.html');
+  same(LABS.vetores.href, 'vectors.html');
+  assert('gradiente' in LABS, 'o laboratório de descida de gradiente continua registrado');
+});
 t('trilha: todo módulo parte de um problema e termina com uma explicação', () => {
   for (const { modules } of PHASES) {
     for (const m of modules) {
@@ -478,7 +512,7 @@ t('trilha: todo módulo parte de um problema e termina com uma explicação', ()
   }
 });
 t('trilha: nenhum texto cita empresa', () => {
-  const text = JSON.stringify(PHASES) + JSON.stringify(CORPORA) + Object.values(LABS).map((l) => l.blurb).join(' ');
+  const text = JSON.stringify(PHASES) + JSON.stringify(CORPORA) + JSON.stringify(TERMS) + Object.values(LABS).map((l) => l.blurb).join(' ');
   assert(!/totalmix|totvs|protheus|bolamel/i.test(text), text.match(/.{0,20}(totalmix|totvs|protheus|bolamel).{0,20}/i)?.[0]);
 });
 t('laboratórios: os prontos dizem onde guardam o progresso; os planejados não têm endereço', () => {
@@ -816,6 +850,201 @@ t('vetores/caderno: todo botão "?" do laboratório aponta para um conceito que 
     }
   }
   assert(found >= 8, `só ${found} botões encontrados: a busca precisa ser revista`);
+});
+
+// ── revisão espaçada
+t('revisão/datas: somar dias atravessa mês, ano e ano bissexto, e dia inventado é recusado', () => {
+  same(R.addDays('2026-01-31', 1), '2026-02-01');
+  same(R.addDays('2026-12-31', 1), '2027-01-01');
+  same(R.addDays('2028-02-28', 1), '2028-02-29', 'ano bissexto');
+  same(R.addDays('2027-02-28', 1), '2027-03-01', 'ano comum');
+  same(R.addDays('2026-03-01', -1), '2026-02-28');
+  same(R.daysBetween('2026-10-01', '2026-10-15'), 14);
+  same(R.daysBetween('2026-10-15', '2026-10-01'), -14);
+  same(R.daysBetween('2026-10-24', '2026-11-02'), 9, 'virada de horário de verão não muda a contagem');
+  assert(R.isDay('2026-02-28') && !R.isDay('2026-02-30') && !R.isDay('2026-13-01') && !R.isDay('26-1-1') && !R.isDay(20260101) && !R.isDay(null), 'isDay');
+  throws(() => R.addDays('ontem', 1), /dia inválido/);
+  same(R.dayKey(new Date(2026, 0, 5, 23, 59)), '2026-01-05', 'dia no calendário local');
+});
+t('revisão/caixas: acertar sobe de caixa, errar volta ao começo, difícil espera metade', () => {
+  const today = '2026-03-10';
+  let s = R.freshState(today);
+  s = R.schedule(s, 'good', today);
+  same(s.box, 1);
+  same(s.due, '2026-03-13', 'caixa 1 = 3 dias');
+  s = R.schedule(s, 'good', '2026-03-13');
+  same(`${s.box} ${s.due}`, '2 2026-03-20', 'caixa 2 = 7 dias');
+  s = R.schedule(s, 'hard', '2026-03-20');
+  same(`${s.box} ${s.due}`, '2 2026-03-24', 'difícil: fica na caixa e volta em metade (7 → 4 dias)');
+  s = R.schedule(s, 'easy', '2026-03-24');
+  same(`${s.box} ${s.due}`, '4 2026-04-28', 'fácil sobe duas caixas (35 dias)');
+  s = R.schedule(s, 'easy', '2026-04-28');
+  same(s.box, 5, 'a última caixa é o teto');
+  s = R.schedule(s, 'good', '2026-07-17');
+  same(s.box, 5, 'não passa do teto');
+  s = R.schedule(s, 'again', '2026-10-05');
+  same(`${s.box} ${s.due} ${s.lapses}`, '0 2026-10-06 1', 'errou: volta ao começo, vence amanhã e conta o tropeço');
+  same(s.reps, 7, 'conta as respostas');
+  throws(() => R.schedule(s, 'otimo', today), /nota desconhecida/);
+});
+t('revisão/caixas: o estado antigo não é alterado e o prazo cresce a cada acerto', () => {
+  const before = R.freshState('2026-01-01');
+  const copy = JSON.stringify(before);
+  R.schedule(before, 'good', '2026-01-01');
+  same(JSON.stringify(before), copy, 'imutável');
+  assert(R.INTERVALS.every((v, i, a) => i === 0 || v > a[i - 1]), 'intervalos crescentes');
+  assert(R.isDue({ ...before, due: '2026-01-01' }, '2026-01-01') && R.isDue(before, '2026-02-01') && !R.isDue(before, '2025-12-31'), 'vence no dia e depois');
+});
+const deckOf = (...ids) => ids.map((id) => ({ id, kind: 'termo', module: 'm', q: id, a: id, delay: 0 }));
+const emptyReview = () => ({ cards: {}, intro: { day: null, n: 0 } });
+t('revisão/baralho: vencidos primeiro, os mais atrasados na frente; novos só até a cota do dia', () => {
+  const deck = deckOf('a', 'b', 'c', 'd', 'e', 'f', 'g', 'h');
+  let review = emptyReview();
+  const today = '2026-05-10';
+  let got = R.dueCards(deck, review, today);
+  same(got.due.length, 0, 'nada vencido');
+  same(got.fresh.length, R.NEW_PER_DAY, 'só a cota de novos');
+  same(got.waiting, 8 - R.NEW_PER_DAY, 'o resto espera');
+  for (const card of got.fresh) review = R.answer(review, card, 'good', today);
+  same(review.intro.n, R.NEW_PER_DAY, 'os cinco novos foram contados');
+  got = R.dueCards(deck, review, today);
+  same(got.fresh.length, 0, 'cota do dia gasta');
+  same(got.waiting, 3);
+  got = R.dueCards(deck, review, '2026-05-11');
+  same(got.fresh.length, 3, 'no dia seguinte a cota volta');
+  same(R.newLeft(review, '2026-05-11'), R.NEW_PER_DAY);
+  const late = { cards: { a: { ...R.freshState('2026-05-01'), box: 3 }, b: { ...R.freshState('2026-04-20'), box: 1 }, c: { ...R.freshState('2026-05-30') } }, intro: { day: null, n: 0 } };
+  same(R.dueCards(deckOf('a', 'b', 'c'), late, today).due.map((x) => x.id).join(), 'b,a', 'o mais atrasado primeiro; o de 30/05 ainda não venceu');
+});
+t('revisão/baralho: responder de novo um cartão antigo não gasta a cota de novos', () => {
+  const card = deckOf('a')[0];
+  let review = R.answer(emptyReview(), card, 'again', '2026-05-10');
+  same(review.intro.n, 1);
+  review = R.answer(review, card, 'good', '2026-05-11');
+  same(`${review.intro.day} ${review.intro.n}`, '2026-05-10 1', 'só a primeira vez conta como novo');
+  same(R.answer(emptyReview(), card, 'easy', '2026-05-12').cards.a.box, 2);
+});
+t('revisão/baralho: explicação escrita só vira cartão quando vale como explicada, e nasce com atraso', () => {
+  const phases = [{ modules: [{ id: 'm1', items: [{ id: 'explica-x', kind: 'explica', title: 'Explique X?' }, { id: 'lab-y', kind: 'lab' }] }, { id: 'm2', items: [{ id: 'explica-z', kind: 'explica', title: 'Explique Z?' }] }] }];
+  const notes = { 'explica-x': ' '.repeat(5) + 'x'.repeat(90), 'explica-z': 'curta' };
+  const cards = R.explainCards(phases, notes, 80);
+  same(cards.length, 1, 'a curta fica de fora');
+  same(`${cards[0].id} ${cards[0].q} ${cards[0].module} ${cards[0].delay}`, 'ex:explica-x Explique X? m1 2');
+  same(cards[0].a, 'x'.repeat(90), 'a resposta é o que a pessoa escreveu, sem as pontas');
+  const deck = R.buildDeck({ terms: [{ id: 't-1', module: 'm1', q: 'q', a: 'a' }, { id: 't-2', module: 'm9', q: 'q', a: 'a' }], phases, notes, started: new Set(['m1']), minLength: 80 });
+  same(deck.map((x) => x.id).join(), 't-1,ex:explica-x', 'termo de módulo não começado fica de fora');
+  const review = emptyReview();
+  const ensured = R.ensureStates(deck, review, '2026-06-01');
+  same(ensured.cards['ex:explica-x'].due, '2026-06-03', 'primeira revisão da explicação dois dias depois');
+  assert(!ensured.cards['t-1'], 'termo novo não ganha estado até ser respondido');
+  assert(R.ensureStates(deck, ensured, '2026-06-09') === ensured, 'sem novidade devolve o mesmo objeto');
+  same(R.ensureStates(deck, ensured, '2026-06-09').cards['ex:explica-x'].due, '2026-06-03', 'não reagenda o que já tem data');
+  const got = R.dueCards(deck, ensured, '2026-06-01');
+  same(`${got.due.length} ${got.fresh.map((x) => x.id).join()}`, '0 t-1', 'a explicação ainda não venceu e nunca entra como nova');
+  same(R.dueCards(deck, ensured, '2026-06-03').due.map((x) => x.id).join(), 'ex:explica-x');
+});
+t('revisão/dias: sequência, semana de segunda a domingo e lista sem repetição', () => {
+  let days = [];
+  for (const d of ['2026-09-07', '2026-09-08', '2026-09-08', '2026-09-09']) days = R.logDay(days, d);
+  same(days.join(), '2026-09-07,2026-09-08,2026-09-09', 'sem repetir');
+  same(R.logDay(days, '2026-09-09'), days, 'dia repetido devolve a mesma lista');
+  same(R.streak(days, '2026-09-09'), 3, 'hoje conta');
+  same(R.streak(days, '2026-09-10'), 3, 'hoje ainda sem estudo: a sequência de ontem vale');
+  same(R.streak(days, '2026-09-11'), 0, 'dois dias sem estudo zera');
+  same(R.streak([], '2026-09-11'), 0);
+  same(R.weekStart('2026-09-09'), '2026-09-07', 'quarta → segunda');
+  same(R.weekStart('2026-09-13'), '2026-09-07', 'domingo ainda é da semana que começou na segunda');
+  same(R.weekStart('2026-09-14'), '2026-09-14', 'segunda');
+  same(R.weekDays(days, '2026-09-13'), 3);
+  same(R.weekDays(days, '2026-09-14'), 0, 'semana nova');
+  same(R.logDay(Array.from({ length: 400 }, (_, i) => R.addDays('2025-01-01', i)), '2026-03-01').length, 400, 'a lista tem teto');
+});
+t('revisão/armazenamento: dado corrompido ou de outra versão vira vazio, nunca quebra', () => {
+  for (const raw of ['{quebrado', 'null', '5', '[]', '"x"', { cards: 'x', intro: 7 }, { cards: { a: null, b: 5, c: { box: 99, due: '2026-01-01' }, d: { box: 1, due: 'amanhã' } } }]) {
+    const review = R.loadReview(memory({ [R.REVIEW_KEY]: raw }));
+    same(Object.keys(review.cards).length, 0, `cartões de ${JSON.stringify(raw)}`);
+    same(review.intro.day, null, 'cota');
+  }
+  const ok = R.loadReview(memory({ [R.REVIEW_KEY]: { cards: { x: { box: 2, due: '2026-02-02', last: '2026-01-26', reps: 3, lapses: 1 }, y: { box: 1, due: '2026-02-02', last: 'lixo', reps: -4 } }, intro: { day: '2026-02-01', n: 2 } } }));
+  same(JSON.stringify(ok.cards.x), '{"box":2,"due":"2026-02-02","last":"2026-01-26","reps":3,"lapses":1}', 'estado válido passa intacto');
+  same(`${ok.cards.y.last} ${ok.cards.y.reps}`, 'null 0', 'campos soltos ruins viram o padrão');
+  same(`${ok.intro.day} ${ok.intro.n}`, '2026-02-01 2');
+  const storage = memory();
+  assert(R.saveReview(ok, storage), 'grava');
+  same(JSON.stringify(R.loadReview(storage)), JSON.stringify(ok), 'ida e volta');
+  assert(!R.saveReview(ok, { setItem() { throw new Error('cheio'); } }), 'armazenamento cheio não lança');
+  same(R.loadLog(memory({ [R.LOG_KEY]: { days: ['2026-02-02', 'x', '2026-02-02', 5, '2026-01-01'] } })).join(), '2026-01-01,2026-02-02', 'registro limpo e em ordem');
+  same(R.loadLog(memory({ [R.LOG_KEY]: '{quebrado' })).length, 0);
+  const log = memory();
+  R.touchToday('2026-03-03', log);
+  R.touchToday('2026-03-03', log);
+  R.touchToday('2026-03-04', log);
+  same(R.loadLog(log).join(), '2026-03-03,2026-03-04');
+});
+t('revisão/cartões: ids únicos, de módulos que existem, com pergunta e resposta', () => {
+  const modules = new Set(PHASES.flatMap((p) => p.modules.map((m) => m.id)));
+  const ids = new Set();
+  assert(TERMS.length >= 30, `só ${TERMS.length} cartões`);
+  for (const card of TERMS) {
+    assert(/^t-[a-z0-9-]+$/.test(card.id) && !ids.has(card.id), `id ruim ou repetido: ${card.id}`);
+    ids.add(card.id);
+    assert(modules.has(card.module), `${card.id}: módulo "${card.module}" não existe`);
+    assert(card.q.endsWith('?') && card.q.length > 8, `${card.id}: a pergunta é uma pergunta`);
+    assert(card.a.length > 30, `${card.id}: resposta curta demais`);
+    assert(!/undefined|\[object/.test(card.q + card.a), `${card.id}: texto quebrado`);
+  }
+  for (const m of modules) assert(TERMS.some((c) => c.module === m), `o módulo ${m} não tem cartão`);
+});
+t('revisão/cópia: o cronograma e os dias de estudo vão e voltam na cópia de segurança', () => {
+  const from = memory({ [TRAIL_KEY]: { checks: ['lgpd'], notes: {} }, [R.REVIEW_KEY]: { cards: { 't-token': { box: 1, due: '2026-02-02', last: '2026-01-30', reps: 1, lapses: 0 } }, intro: { day: '2026-01-30', n: 1 } }, [R.LOG_KEY]: { days: ['2026-01-30'] } });
+  const file = exportAll(from);
+  assert(R.REVIEW_KEY in file.data && R.LOG_KEY in file.data, 'as duas chaves entram na cópia');
+  const to = memory();
+  same(importAll(JSON.parse(JSON.stringify(file)), to), 3, 'chaves restauradas');
+  same(R.loadReview(to).cards['t-token'].due, '2026-02-02');
+  same(R.loadLog(to).join(), '2026-01-30');
+});
+t('revisão/módulos começados: só entra no baralho o módulo em que a pessoa já fez alguma coisa', () => {
+  const storage = memory();
+  const trail = loadTrail(storage);
+  same(startedModules(trail, storage).size, 0, 'recém-chegado: nenhum');
+  trail.checks.add('khan-estatistica');
+  assert(startedModules(trail, storage).has('processos'), 'marcou uma leitura');
+  trail.notes['explica-vetores'] = 'comecei';
+  assert(startedModules(trail, storage).has('vetores'), 'começou a escrever, mesmo curta');
+  const lab = memory({ [LLM_KEY]: { completed: [LLM_CHALLENGES[0].id] } });
+  assert(startedModules(loadTrail(lab), lab).has('mecanica'), 'um desafio do laboratório conta');
+  assert(!startedModules(trail, storage).has('mcp'), 'módulo intocado fica de fora');
+});
+
+// ── busca na trilha
+const searchIndex = buildIndex({ phases: allPhases(), labs: LABS, terms: TERMS });
+const go = (query, n = 0) => search(searchIndex, query)[n]?.go;
+t('busca: ignora acento e caixa, e o título vence o texto', () => {
+  same(JSON.stringify(go('matematica')), '{"type":"phase","id":"fase0"}', 'sem acento acha "Matemática"');
+  same(JSON.stringify(go('MATEMÁTICA')), '{"type":"phase","id":"fase0"}', 'caixa alta e acento');
+  same(JSON.stringify(go('markov')), '{"type":"item","id":"lab-markov"}', 'laboratório de Markov na frente, na ordem da trilha');
+  const cos = search(searchIndex, 'cosseno');
+  same(cos[0].kind, 'termo', 'o termo cujo título tem a palavra vem antes dos textos que só a citam');
+  assert(cos.length > 1, 'e os que a citam no texto também aparecem');
+  assert(search(searchIndex, 'temperat').length > 0, 'pedaço do começo da palavra serve');
+});
+t('busca: todas as palavras precisam aparecer, e consulta vazia não acha nada', () => {
+  same(search(searchIndex, 'cosseno rag').length, 0, 'nenhuma entrada tem as duas');
+  assert(search(searchIndex, 'servidor mcp').length > 0, 'duas palavras que aparecem juntas');
+  for (const q of ['', '   ', '!!!', '--', '¿?']) same(search(searchIndex, q).length, 0, `consulta ${JSON.stringify(q)}`);
+  assert(search(searchIndex, 'o', 3).length <= 3, 'respeita o limite');
+});
+t('busca: termo leva ao primeiro item do módulo e todo destino existe na trilha', () => {
+  same(JSON.stringify(go('cosseno')), '{"type":"item","id":"3b1b-algebra"}', 'o termo do cosseno leva ao começo do módulo de vetores');
+  const items = new Set(allItems().map((x) => x.item.id));
+  const phases = new Set(allPhases().map((p) => p.id));
+  assert(searchIndex.length === allPhases().length + allPhases().flatMap((p) => p.modules).length + allItems().length + TERMS.length, `índice com ${searchIndex.length} entradas: fases, módulos, itens e termos`);
+  for (const e of searchIndex) {
+    assert(e.title && e.where, `entrada sem título ou lugar: ${JSON.stringify(e.go)}`);
+    assert(e.go.type === 'phase' ? phases.has(e.go.id) : items.has(e.go.id), `destino inexistente: ${JSON.stringify(e.go)}`);
+  }
+  same(new Set(searchIndex.filter((e) => e.kind === 'lab').map((e) => e.title)).size, searchIndex.filter((e) => e.kind === 'lab').length, 'laboratórios aparecem pelo nome');
 });
 
 for (const run of pending) await run();

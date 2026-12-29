@@ -213,6 +213,16 @@ export const PHASES = [
   },
 ];
 
+/**
+ * As trilhas do hub. `ia` é a trilha original, com a Fase 0 de matemática e todos os ids como foram
+ * publicados; as demais (infra, arquitetura, dados e ML, gestão) entram aqui quando tiverem conteúdo.
+ * O progresso salvo usa só o id dos itens, então acrescentar trilha nunca invalida o que já foi feito.
+ */
+export const TRACKS = [{ id: 'ia', title: 'IA aplicada', phases: PHASES }];
+
+/** Todas as fases de todas as trilhas, na ordem em que a pessoa as percorre. */
+export const allPhases = () => TRACKS.flatMap((track) => track.phases);
+
 /** Todos os itens, com a fase e o módulo a que pertencem. */
 export const allItems = () =>
-  PHASES.flatMap((phase) => phase.modules.flatMap((module) => module.items.map((item) => ({ phase, module, item }))));
+  allPhases().flatMap((phase) => phase.modules.flatMap((module) => module.items.map((item) => ({ phase, module, item }))));

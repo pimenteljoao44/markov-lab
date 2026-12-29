@@ -1,16 +1,19 @@
 // Página da trilha: as fases, o que fazer em cada módulo e quanto já foi feito.
 // A lista é desenhada uma vez; marcar um item atualiza só os números, para não tirar o foco de quem está escrevendo.
 import { escapeHtml, keepFocus } from '../util.js';
-import { PHASES, KINDS } from './syllabus.js';
+import { allPhases, KINDS } from './syllabus.js';
 import { LABS } from './labs.js';
 import {
   loadTrail, saveTrail, itemProgress, labProgress, phaseProgress, overallProgress, nextStep,
-  exportAll, importAll, notesMarkdown, MIN_EXPLAIN, TRAIL_UI_KEY,
+  exportAll, importAll, notesMarkdown, syncReview, MIN_EXPLAIN, TRAIL_UI_KEY,
 } from './progress.js';
+import { dayKey, dueCards, nextDueDay, daysBetween, loadLog, touchToday, streak, weekStart, addDays, whenText, WEEK_GOAL } from './review.js';
 import { toast } from '../components/Toast.js';
 
 const titleOf = (item) => (item.kind === 'lab' ? LABS[item.lab].title : item.title);
 const percent = (fraction) => `${Math.round(fraction * 100)}%`;
+const WEEKDAY_LETTER = ['S', 'T', 'Q', 'Q', 'S', 'S', 'D'];
+const WEEKDAY_NAME = ['segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado', 'domingo'];
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const phaseColors = (phase) => `--c:var(--ph${phase.num});--c-ink:var(--ph${phase.num}-ink)`;
 
@@ -23,7 +26,7 @@ function loadUi() {
   try {
     const saved = JSON.parse(localStorage.getItem(TRAIL_UI_KEY)) || {};
     const open = {};
-    for (const phase of PHASES) if (typeof saved.open?.[phase.id] === 'boolean') open[phase.id] = saved.open[phase.id];
+    for (const phase of allPhases()) if (typeof saved.open?.[phase.id] === 'boolean') open[phase.id] = saved.open[phase.id];
     return { open, backupAt: Number.isFinite(saved.backupAt) ? saved.backupAt : 0 };
   } catch {
     return { open: {}, backupAt: 0 };
@@ -92,8 +95,8 @@ export class Trail {
     // Quarenta e tantos itens abertos de uma vez escondem o que importa: só a fase em andamento abre sozinha.
     // A conta é feita ao desenhar, não a cada item marcado, para a fase não fechar debaixo de quem a concluiu.
     const current = nextStep(this.trail)?.phase.id;
-    this.open = Object.fromEntries(PHASES.map((phase) => [phase.id, this.choices[phase.id] ?? phase.id === current]));
-    this.listEl.innerHTML = PHASES.map((phase) => this.phaseHtml(phase)).join('');
+    this.open = Object.fromEntries(allPhases().map((phase) => [phase.id, this.choices[phase.id] ?? phase.id === current]));
+    this.listEl.innerHTML = allPhases().map((phase) => this.phaseHtml(phase)).join('');
     this.syncTools();
     this.refresh();
   }
@@ -148,7 +151,7 @@ export class Trail {
 
   /** Atualiza números, barras e a ficha lateral sem redesenhar a lista. */
   refresh() {
-    for (const phase of PHASES) {
+    for (const phase of allPhases()) {
       const el = this.phaseEl(phase.id);
       const p = phaseProgress(phase, this.trail);
       el.querySelector('.ch-fill').style.width = percent(p.fraction);
@@ -191,7 +194,7 @@ export class Trail {
 
   renderSide(next) {
     const total = overallProgress(this.trail);
-    const index = PHASES.map((phase) => {
+    const index = allPhases().map((phase) => {
       const p = phaseProgress(phase, this.trail);
       const done = p.total > 0 && p.fraction === 1;
       return `<li><button type="button" class="idx-row ${done ? 'done' : ''} ${next?.phase.id === phase.id ? 'current' : ''}" data-phase-go="${phase.id}" style="${phaseColors(phase)}">
@@ -204,6 +207,7 @@ export class Trail {
         <div class="card-head"><h2>Onde você está</h2><span class="total-pct">${percent(total.fraction)}</span></div>
         <div class="ch-progress wide" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(total.fraction * 100)}" aria-label="Progresso da trilha"><div class="ch-fill" style="width:${percent(total.fraction)}"></div></div>
         ${this.nextHtml(next)}
+        ${this.todayHtml()}
         <ol class="idx" aria-label="Ir para uma fase">${index}</ol>
       </section>
       <section class="card">
@@ -243,6 +247,50 @@ export class Trail {
       <p class="next-title"><span class="kind" data-kind="${next.item.kind}">${KINDS[next.item.kind]}</span> ${escapeHtml(titleOf(next.item))}</p>
       <p class="card-sub">Fase ${next.phase.num} · ${escapeHtml(next.module.title)}</p>
       <div class="tool-row next-actions">${actions}</div>`;
+  }
+
+  /** O que fazer hoje além do próximo passo: as revisões que vencem, a semana de estudo e a sequência de dias. */
+  todayHtml() {
+    const today = dayKey(new Date());
+    const { deck, review } = syncReview(this.trail, today);
+    const { due, fresh } = dueCards(deck, review, today);
+    const count = due.length + fresh.length;
+    const days = loadLog();
+    const start = weekStart(today);
+    const week = Array.from({ length: 7 }, (_, i) => addDays(start, i));
+    const studied = week.filter((d) => days.includes(d)).length;
+    const run = streak(days, today);
+    let revision;
+    if (count) {
+      revision = `<p class="rv-line"><b>${count}</b> ${count === 1 ? 'cartão' : 'cartões'} para revisar hoje.</p>
+        <div class="tool-row"><a class="btn btn-sm btn-marker" href="revisar.html" data-review>Revisar agora</a></div>`;
+    } else if (!deck.length) {
+      revision = '<p class="rv-line">Os cartões de revisão aparecem quando você começa um módulo.</p>';
+    } else {
+      const next = nextDueDay(deck, review, today);
+      revision = `<p class="rv-line">Nada para revisar hoje.${next ? ` A próxima revisão é ${whenText(daysBetween(today, next))}.` : ''}</p>`;
+    }
+    const dots = week
+      .map((d, i) => {
+        const on = days.includes(d);
+        return `<li class="${on ? 'on' : ''} ${d === today ? 'today' : ''}"><span aria-hidden="true">${WEEKDAY_LETTER[i]}</span>${on ? '<i aria-hidden="true">✓</i>' : ''}<span class="sr">${WEEKDAY_NAME[i]}${d === today ? ' (hoje)' : ''}: ${on ? 'estudou' : 'sem estudo'}</span></li>`;
+      })
+      .join('');
+    const goal = studied >= WEEK_GOAL ? ' Meta da semana cumprida.' : '';
+    return `<div class="today" data-today>
+      <p class="next-label">Hoje</p>
+      ${revision}
+      <p class="today-week"><b>${studied}</b> de ${WEEK_GOAL} dias de estudo nesta semana${run > 1 ? `, em sequência há ${run} dias` : ''}.${goal}</p>
+      <ol class="week" aria-label="Dias de estudo desta semana">${dots}</ol>
+    </div>`;
+  }
+
+  /** Marca hoje como dia de estudo: marcar um item, escrever uma explicação ou revisar conta. */
+  touch() {
+    const today = dayKey(new Date());
+    if (this.touched === today) return;
+    this.touched = today;
+    touchToday(today);
   }
 
   /** Diz quando foi a última cópia e cutuca, sem exagero, quando já há trabalho a perder. */
@@ -286,11 +334,11 @@ export class Trail {
   }
 
   allOpen() {
-    return PHASES.every((phase) => this.open[phase.id]);
+    return allPhases().every((phase) => this.open[phase.id]);
   }
 
   setAllOpen(on) {
-    for (const phase of PHASES) this.setOpen(phase.id, on);
+    for (const phase of allPhases()) this.setOpen(phase.id, on);
   }
 
   syncTools() {
@@ -300,7 +348,7 @@ export class Trail {
 
   // ── mudanças
   completedPhases() {
-    return PHASES.filter((phase) => {
+    return allPhases().filter((phase) => {
       const p = phaseProgress(phase, this.trail);
       return p.total > 0 && p.fraction === 1;
     }).map((phase) => phase.id);
@@ -308,14 +356,16 @@ export class Trail {
 
   /** Fechar uma fase é o marco da trilha: avisa na hora em que acontece. */
   celebrate(before) {
-    const phase = PHASES.find((p) => !before.includes(p.id) && this.completedPhases().includes(p.id));
+    const phase = allPhases().find((p) => !before.includes(p.id) && this.completedPhases().includes(p.id));
     if (phase) toast(`Fase ${phase.num} concluída`, { type: 'ok', sub: `Você chegou ao combinado: ${phase.deliverable}`, timeout: 7000 });
   }
 
   setCheck(id, on) {
     const before = this.completedPhases();
-    if (on) this.trail.checks.add(id);
-    else this.trail.checks.delete(id);
+    if (on) {
+      this.trail.checks.add(id);
+      this.touch();
+    } else this.trail.checks.delete(id);
     this.persist();
     this.refresh();
     this.celebrate(before);
@@ -324,6 +374,7 @@ export class Trail {
   setNote(id, text) {
     const before = this.completedPhases();
     this.trail.notes[id] = text;
+    if (text.trim()) this.touch();
     this.refresh();
     this.celebrate(before);
     clearTimeout(this.saveTimer);
