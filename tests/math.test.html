@@ -11,6 +11,12 @@
 <body>
 <h1>Motor: testes (os fluxos da interface estão em <a href="app.test.html">app.test.html</a>)</h1>
 <pre id="out"></pre>
+<script>
+  // Erro de sintaxe impede o módulo de começar: sem este aviso, quem roda os testes esperaria até o limite de tempo.
+  addEventListener('error', (e) => {
+    if (e.error instanceof SyntaxError && new URLSearchParams(location.search).has('report')) fetch('/__report', { method: 'POST', body: JSON.stringify({ passed: 0, failed: 1, failures: [`a página de teste não carregou: ${e.message} (linha ${e.lineno})`] }) });
+  });
+</script>
 <script type="module">
 import { analyze } from '../js/math/analyze.js';
 import { inverse, solve, evolve } from '../js/math/linalg.js';

@@ -1,4 +1,5 @@
 // A conta no papel, em três posturas: aprender (ver cada passo), praticar (prever o próximo) e sozinho (papel escondido).
+// "Sozinho", no papel, tem dois degraus: escrever tudo numa folha em branco (Scratch.js) e fazer de cabeça.
 // As três usam a mesma folha (paper.js) e a mesma conta: trocar de postura não troca os números. O que muda é quanto
 // a pessoa enxerga, até a conta caber na cabeça. Ao lado, a mesma conta como figura (figure.js).
 // A conta também pode ser feita por outros caminhos (strategies.js): eles têm a mesma forma de passos, então as posturas
@@ -7,13 +8,21 @@ import { escapeHtml } from '../../util.js';
 import { OPS, build, visibleCells } from '../paper.js';
 import { readAnswer } from '../drill.js';
 import { titleOf, waysOf } from '../strategies.js';
+import { diagnose } from '../diagnose.js';
 import { drawFigure } from './Figure.js';
+import { Scratch } from './Scratch.js';
 
 export const MODES = [
-  { id: 'ver', label: 'Aprender', tip: 'Um passo de cada vez: o algarismo entra na folha e a figura mostra quanto ele vale.' },
-  { id: 'prever', label: 'Praticar', tip: 'Antes de cada passo, diga o que vai aparecer.' },
-  { id: 'esconder', label: 'Sozinho', tip: 'O papel some. Imagine onde cada algarismo está: no fim, a folha e a figura aparecem para você comparar.' },
+  { id: 'ver', label: 'Aprender' },
+  { id: 'prever', label: 'Praticar' },
+  { id: 'sozinho', label: 'Sozinho' },
 ];
+const TIPS = {
+  ver: 'Um passo de cada vez: o algarismo entra na folha e a figura mostra quanto ele vale.',
+  prever: 'Antes de cada passo, diga o que vai aparecer.',
+  folha: 'A folha está em branco. Escreva como no caderno e peça para conferir quando quiser.',
+  esconder: 'O papel some. Imagine onde cada algarismo está: no fim, a folha e a figura aparecem para você comparar.',
+};
 /** Nos caminhos de cabeça não há folha: o que some, ou aparece, são as linhas e os números guardados. */
 const MIND_TIPS = {
   ver: 'Um passo de cada vez. Embaixo ficam os números que você precisa guardar até usar.',
@@ -29,6 +38,7 @@ export class Paper {
   /** onGoal(modo) quando uma conta chega ao fim; next() diz para onde ir depois: { href, label }. */
   constructor(el, { rand, onGoal, next }) {
     Object.assign(this, { el, rand, onGoal, next, op: 'div', a: '816', b: '8', decimals: true, mode: 'ver', way: 'papel', error: '', walked: { key: '', ways: new Set() } });
+    this.scratch = new Scratch(el);
     this.load();
     el.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -38,6 +48,12 @@ export class Paper {
     el.addEventListener('click', (e) => this.onClick(e));
     el.addEventListener('change', (e) => e.target.matches('[data-ways]') && this.follow(e.target.value, '[data-ways]'));
     document.addEventListener('keydown', (e) => this.onKey(e));
+    el.addEventListener('keydown', (e) => {
+      if (this.mode !== 'folha' || !e.target.closest?.('[data-cell]')) return;
+      if (e.key === 'Enter') this.correct();
+      else if (!this.scratch.onKey(e)) return;
+      e.preventDefault();
+    });
     // A figura tem posições em pixels: refaz quando a largura muda, inclusive quando a aba deixa de estar escondida.
     let width = 0;
     new ResizeObserver(() => {
@@ -73,7 +89,10 @@ export class Paper {
   }
 
   restart() {
-    Object.assign(this, { step: 0, tries: 0, asked: 0, alone: 0, message: '' });
+    // Nos caminhos de cabeça não há folha para escrever: sozinho é de cabeça.
+    if (this.mode === 'folha' && !this.onPaper) this.mode = 'esconder';
+    Object.assign(this, { step: 0, tries: 0, asked: 0, alone: 0, message: '', verdict: null, visit: false });
+    if (this.mode === 'folha') this.scratch.open(this.sheet);
     this.render();
   }
 
@@ -116,7 +135,7 @@ export class Paper {
   }
 
   get finished() {
-    return this.step === this.steps.length - 1;
+    return this.mode === 'folha' ? this.scratch.done : this.step === this.steps.length - 1;
   }
 
   get hidden() {
@@ -126,8 +145,11 @@ export class Paper {
   // ── desenho
   render() {
     const { step, steps, mode } = this;
+    const alone = mode === 'folha' || mode === 'esconder';
     const say = this.finished || mode !== 'esconder' || step === 0 ? steps[step].say : '';
-    const tip = this.onPaper ? MODES.find((m) => m.id === mode).tip : MIND_TIPS[mode];
+    const tip = mode === 'folha' && this.op === 'div' ? 'Escreva o quociente embaixo do divisor: é ele que eu confiro. Embaixo do dividendo é rascunho, do seu jeito.' : (this.onPaper ? TIPS : MIND_TIPS)[mode];
+    const active = alone ? 'sozinho' : mode;
+    const degree = alone && this.onPaper ? `<div class="seg" role="group" aria-label="Sozinho, como">${[['folha', 'Escrevendo'], ['esconder', 'De cabeça']].map(([id, name]) => `<button type="button" data-alone="${id}" class="${id === mode ? 'active' : ''}" aria-pressed="${id === mode}">${name}</button>`).join('')}</div>` : '';
     const ways = this.ways.length > 1 ? `<label class="pp-way">Caminho <select class="field" data-ways>${this.ways.map((w) => `<option value="${w.id}" ${w === this.route ? 'selected' : ''}>${escapeHtml(w.name)}</option>`).join('')}</select></label>` : '';
     this.el.innerHTML = `
       <form class="pp-setup" data-setup>
@@ -140,22 +162,22 @@ export class Paper {
         ${this.op === 'div' ? `<label class="pp-dec"><input type="checkbox" name="decimals" ${this.decimals ? 'checked' : ''}> continuar depois da vírgula</label>` : ''}
         ${this.error ? `<p class="pp-error" role="alert">${escapeHtml(this.error)}</p>` : ''}
       </form>
-      <div class="pp-modes"><div class="seg" role="group" aria-label="Quanto apoio você quer">${MODES.map((m) => `<button type="button" data-mode="${m.id}" class="${m.id === mode ? 'active' : ''}" aria-pressed="${m.id === mode}">${m.label}</button>`).join('')}</div>
-        ${ways}<p>${tip}</p></div>
+      <div class="pp-modes"><div class="seg" role="group" aria-label="Quanto apoio você quer">${MODES.map((m) => `<button type="button" data-mode="${m.id}" class="${m.id === active ? 'active' : ''}" aria-pressed="${m.id === active}">${m.label}</button>`).join('')}</div>
+        ${ways}${degree}<p>${tip}</p></div>
       <div class="pp-desk">
         <div class="pp-side"><div class="pp-talk">
-          <p class="pp-count">${this.finished ? 'Conta pronta' : `Passo ${step + 1} de ${steps.length}`}</p>
-          <p class="pp-say" role="status">${this.message ? `<b>${escapeHtml(this.message)}</b> ` : ''}${escapeHtml(say)}</p>
+          <p class="pp-count">${this.finished ? 'Conta pronta' : mode === 'folha' ? 'Sua vez' : `Passo ${step + 1} de ${steps.length}`}</p>
+          <div class="pp-say" role="status">${mode === 'folha' ? this.verdictHtml() : `${this.message ? `<b>${escapeHtml(this.message)}</b> ` : ''}${escapeHtml(say)}`}</div>
           ${this.actionHtml()}
-        </div>${this.hidden || !this.route.picture ? '' : '<div class="pp-figure"></div>'}</div>
-        <div class="pp-scroll">${this.onPaper ? this.sheetHtml() : this.trackHtml()}</div>
+        </div>${this.hidden || !this.route.picture || (mode === 'folha' && !this.finished) ? '' : '<div class="pp-figure"></div>'}</div>
+        <div class="pp-left"><div class="pp-scroll">${mode === 'folha' ? this.scratch.html() : this.onPaper ? this.sheetHtml() : this.trackHtml()}</div>${mode === 'folha' ? this.scratch.padHtml() : ''}</div>
       </div>${this.finished ? this.waysHtml() : ''}`;
     this.figure();
   }
 
   figure() {
     const box = this.el.querySelector('.pp-figure');
-    if (box) drawFigure(box, this.route.picture, this.step, { quiet: this.mode === 'prever' });
+    if (box) drawFigure(box, this.route.picture, this.mode === 'folha' ? this.steps.length - 1 : this.step, { quiet: this.mode === 'prever' });
   }
 
   sheetHtml() {
@@ -193,26 +215,53 @@ export class Paper {
       <p>“Contas” são as operações feitas; elas têm tamanhos diferentes, então menos contas nem sempre é mais fácil. “Para guardar” é quantos números ficam na cabeça ao mesmo tempo, no pior momento, se você não escrever nada. O melhor caminho é o que funciona para você: faça por dois e compare.</p></section>`;
   }
 
+  /** O que a conferência achou: o lugar é certo; a causa vem como hipótese. */
+  verdictHtml() {
+    const v = this.verdict;
+    if (!v) return '<p>Comece pelo quadrado marcado.</p>';
+    if (v.state === 'right') return `<p><b>Certo.</b> ${escapeHtml(`${titleOf(this.sheet)} = ${this.scratchResult}.`)} ${escapeHtml(v.note || '')}</p>`;
+    const why = v.why?.length ? `<p class="pp-why">${escapeHtml(v.why.length > 1 ? `Pode ser que ${v.why.join('; ou que ')}.` : `Parece que ${v.why[0]}.`)}</p>` : '';
+    return `<p class="${v.state === 'wrong' && !v.partial ? 'pp-off' : ''}">${escapeHtml(v.where)}</p>${why}`;
+  }
+
+  /** O resultado como a pessoa o escreveu, para uma divisão que ela parou antes ou arredondou. */
+  get scratchResult() {
+    if (this.sheet.op !== 'div') return this.sheet.result;
+    const { page, cells } = this.scratch;
+    let text = '';
+    for (let c = page.first; c < page.cols; c++) {
+      const x = cells.get(`${page.answer},${c}`);
+      if (x) text += x.ch + (x.comma ? ',' : '');
+    }
+    return text.replace(/^0+(?=\d)/, '');
+  }
+
   actionHtml() {
     if (this.finished) return this.endHtml();
+    if (this.mode === 'folha') {
+      const see = this.verdict?.state === 'wrong' ? '<button type="button" class="btn" data-see>Ver este passo</button>' : '';
+      return `<div class="tool-row"><button type="button" class="btn btn-primary btn-flat" data-correct>Conferir</button>${see}<button type="button" class="btn btn-quiet" data-clear>Limpar</button></div>`;
+    }
+    const home = this.visit ? '<button type="button" class="btn" data-home>Voltar à minha folha</button>' : '';
     const ask = this.mode === 'ver' ? null : this.steps[this.step + 1].ask;
     if (!ask) {
       const back = this.mode === 'ver' ? `<button type="button" class="btn" data-back ${this.step ? '' : 'disabled'}>Voltar</button>` : '';
-      return `<div class="tool-row">${back}<button type="button" class="btn btn-primary btn-flat" data-next>${this.step ? 'Próximo passo' : 'Começar'}</button></div>`;
+      return `<div class="tool-row">${back}<button type="button" class="btn btn-primary btn-flat" data-next>${this.step ? 'Próximo passo' : 'Começar'}</button>${home}</div>`;
     }
     return `<form class="pp-ask"><label for="pp-answer">${escapeHtml(this.mode === 'esconder' ? ask.blind : ask.q)}</label>
       <div class="tool-row"><input class="field" id="pp-answer" name="answer" inputmode="${this.onPaper ? 'numeric' : 'decimal'}" autocomplete="off" maxlength="12"><button type="submit" class="btn btn-primary btn-flat">Conferir</button><button type="button" class="btn btn-quiet" data-tell>Não sei</button></div></form>`;
   }
 
   endHtml() {
-    const after = { ver: ['prever', 'Praticar com outros números'], prever: ['esconder', 'Tentar sozinho, de cabeça'] }[this.mode];
+    const after = { ver: ['prever', 'Praticar com outros números'], prever: this.onPaper ? ['folha', 'Tentar sozinho, na folha'] : ['esconder', 'Tentar sozinho, de cabeça'], folha: ['esconder', 'Agora de cabeça'] }[this.mode];
     const score = this.asked ? `<p class="pp-score">Você acertou de primeira ${this.alone} de ${this.asked} passos.${this.mode === 'esconder' ? ` Compare ${this.onPaper ? 'a folha com a que você imaginou' : 'as linhas com as que você guardou'}.` : ''}</p>` : '';
     const go = this.next();
+    const again = this.mode === 'folha' ? '<button type="button" class="btn" data-random>Outra na folha</button>' : '';
     return `${score}<div class="tool-row">${
       after
         ? `<button type="button" class="btn btn-primary btn-flat" data-step-up="${after[0]}">${after[1]}</button>`
         : '<button type="button" class="btn btn-primary btn-flat" data-random>Outra de cabeça</button>'
-    }${this.ways.length > 1 ? '<button type="button" class="btn" data-compare>Comparar caminhos</button>' : ''}<a class="btn btn-quiet" href="${escapeHtml(go.href)}">${escapeHtml(go.label)}</a></div>`;
+    }${again}${this.ways.length > 1 ? '<button type="button" class="btn" data-compare>Comparar caminhos</button>' : ''}<a class="btn btn-quiet" href="${escapeHtml(go.href)}">${escapeHtml(go.label)}</a></div>`;
   }
 
   // ── ações
@@ -227,9 +276,41 @@ export class Paper {
     if (way) return this.follow(way.dataset.follow);
     const mode = e.target.closest('[data-mode]');
     if (mode) {
-      this.mode = mode.dataset.mode;
+      const { mode: id } = mode.dataset;
+      this.mode = id !== 'sozinho' ? id : this.onPaper ? 'folha' : 'esconder';
       this.restart();
-      return this.el.querySelector(`[data-mode="${this.mode}"]`).focus({ preventScroll: true });
+      if (this.mode === 'folha') return this.toPage();
+      return this.el.querySelector(`[data-mode="${id}"]`).focus({ preventScroll: true });
+    }
+    const alone = e.target.closest('[data-alone]');
+    if (alone) {
+      this.mode = alone.dataset.alone;
+      this.restart();
+      if (this.mode === 'folha') return this.toPage();
+      return this.el.querySelector(`[data-alone="${this.mode}"]`).focus({ preventScroll: true });
+    }
+    const cell = e.target.closest('[data-cell]');
+    if (cell) return this.scratch.select(...cell.dataset.cell.split(',').map(Number));
+    const pad = e.target.closest('[data-pad]');
+    if (pad) return this.scratch.onPad(pad.dataset.pad);
+    if (e.target.closest('[data-correct]')) return this.correct();
+    if (e.target.closest('[data-clear]')) {
+      this.scratch.clear();
+      this.verdict = null;
+      this.render();
+      return this.focusAction();
+    }
+    if (e.target.closest('[data-see]')) {
+      const { step } = this.verdict;
+      this.mode = 'ver';
+      this.restart();
+      this.visit = true;
+      return this.go(Math.min(step, this.steps.length - 2));
+    }
+    if (e.target.closest('[data-home]')) {
+      this.mode = 'folha';
+      this.restart();
+      return this.toPage();
     }
     const up = e.target.closest('[data-step-up]');
     if (up) {
@@ -266,11 +347,7 @@ export class Paper {
     this.step = step;
     this.tries = 0;
     this.message = message;
-    if (this.finished) {
-      const key = titleOf(this.sheet);
-      if (this.walked.key !== key) this.walked = { key, ways: new Set() };
-      this.walked.ways.add(this.route.id);
-    }
+    if (this.finished) this.walk();
     this.render();
     if (this.finished) this.arrive();
     this.focusAction();
@@ -278,6 +355,35 @@ export class Paper {
     if (step === 1) this.el.querySelector('.pp-desk').scrollIntoView({ block: 'nearest' });
     // Folha mais alta que a tela: ao lado da fala, que fica parada, a folha acompanha o algarismo novo.
     else if (matchMedia('(min-width: 721px)').matches) this.el.querySelector('.pp-d.new')?.scrollIntoView({ block: 'nearest' });
+  }
+
+  /** Entrar na folha já deixa escrever: cursor no lugar e a mesa inteira à vista. */
+  toPage() {
+    this.focusAction();
+    this.el.querySelector('.pp-desk').scrollIntoView({ block: 'nearest' });
+  }
+
+  /** Confere a folha escrita à mão. Certa, a conta acabou; errada, o cursor já fica no lugar do desvio. */
+  correct() {
+    const v = diagnose(this.sheet, this.scratch.page, this.scratch.cells);
+    this.verdict = v;
+    this.scratch.mark = null;
+    if (v.state === 'right') {
+      this.scratch.done = true;
+      this.walk();
+    } else if (v.at) this.scratch.point(v.at);
+    this.render();
+    if (this.finished) this.arrive();
+    this.focusAction();
+    // No celular o Conferir fica embaixo e o parecer em cima.
+    this.el.querySelector('.pp-talk').scrollIntoView({ block: 'nearest' });
+  }
+
+  /** Marca que esta conta já foi feita por este caminho. */
+  walk() {
+    const key = titleOf(this.sheet);
+    if (this.walked.key !== key) this.walked = { key, ways: new Set() };
+    this.walked.ways.add(this.route.id);
   }
 
   arrive() {
@@ -314,6 +420,7 @@ export class Paper {
   }
 
   focusAction() {
+    if (this.mode === 'folha' && !this.finished) return this.scratch.focus();
     (this.el.querySelector('.pp-ask input') || this.el.querySelector('.pp-talk .btn-primary'))?.focus({ preventScroll: true });
   }
 }

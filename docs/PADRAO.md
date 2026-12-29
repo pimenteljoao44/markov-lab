@@ -117,6 +117,8 @@ O `success` de cada desafio é onde a lição fica escrita: diz o que a pessoa a
 
 Um caminho (`strategies.js`) tem a mesma forma de passos da folha, então as três posturas valem para ele sem código novo. Ele só aparece quando serve para os números da conta. `hold` diz o que guardar depois de cada passo, e o teste cobra as duas pontas: nada usado sem ter sido guardado, nada guardado sem uso. Toda operação é um passo com `eq` e `ask`, e o papel é contado com a mesma régua (`free` marca o que não é conta), com casos conferidos à mão no teste. A comparação mostra contagens, não um vencedor: qual caminho é mais fácil depende da pessoa.
 
+O diagnóstico (`diagnose.js`) separa fato de hipótese. O lugar do desvio é fato: o primeiro algarismo diferente, na ordem em que a conta é feita. A causa é hipótese, começa por "parece que" e só é dita quando a regra de erro, aplicada à conta inteira, dá exatamente o que a pessoa escreveu; se duas regras dão o mesmo, as duas são ditas. O algarismo certo não é entregue: quem quiser abre o passo e volta para a folha, que fica como estava. Regra de erro nova entra com um teste que comete o erro por conta própria.
+
 A figura (`figure.js`) é geometria pura e se liga à folha pelo campo `part` de cada passo: o algarismo e o pedaço que ele vale acendem juntos. Figura fora de escala avisa que está; número que não cabe legível não é desenhado, e a tela diz por quê. Ao praticar, a figura não pode mostrar a resposta da pergunta seguinte.
 
 ### Quando não criar um laboratório

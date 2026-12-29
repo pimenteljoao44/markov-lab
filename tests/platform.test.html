@@ -11,6 +11,12 @@
 <body>
 <h1>Plataforma: trilha, progresso e os motores dos laboratórios de LLM e de vetores (os fluxos estão em <a href="pages.test.html">pages.test.html</a>)</h1>
 <pre id="out"></pre>
+<script>
+  // Erro de sintaxe impede o módulo de começar: sem este aviso, quem roda os testes esperaria até o limite de tempo.
+  addEventListener('error', (e) => {
+    if (e.error instanceof SyntaxError && new URLSearchParams(location.search).has('report')) fetch('/__report', { method: 'POST', body: JSON.stringify({ passed: 0, failed: 1, failures: [`a página de teste não carregou: ${e.message} (linha ${e.lineno})`] }) });
+  });
+</script>
 <script type="module">
 import { createStore } from '../js/platform/tinyStore.js';
 import { PHASES, TRACKS, KINDS, allItems, allPhases } from '../js/platform/syllabus.js';
@@ -29,6 +35,7 @@ import { figureOf, shown, layout, pieceState, label } from '../js/calc/figure.js
 import { SET, question, buildSet, nextLevels, readAnswer, isRight } from '../js/calc/drill.js';
 import { SCENARIOS, CHAINS } from '../js/calc/logic.js';
 import { waysOf } from '../js/calc/strategies.js';
+import { diagnose, pageOf } from '../js/calc/diagnose.js';
 import { solveLogic, solveTrace, solveExpr } from './hooks/solve.js';
 import { WORK_KEY, loadWork, updateWork, isChecked } from '../js/platform/work.js';
 import { tokenize, train, nextCounts, windowOf, contextsSeen, copiedFraction, BOS, EOS, MAX_ORDER } from '../js/llm/ngram.js';
@@ -1574,6 +1581,185 @@ t('caminhos: cada um aparece quando serve, e some quando só atrapalha', () => {
     ['div', '0', '5', 'papel'],
     ['div', '0,3', '0,05', 'papel'],
   ]) same(ids(op, a, b, o), want, `${a} ${op} ${b}`);
+});
+// ── a folha escrita à mão: quem escreve aqui é o teste, com contas feitas em BigInt ou algarismo por algarismo
+const handwrite = (page, rows) => {
+  const cells = new Map();
+  for (const [r, text, shift = 0] of rows) {
+    // Da direita para a esquerda; na divisão, o quociente começa logo depois da chave.
+    const chars = [];
+    for (const ch of text) ch === ',' ? (chars.at(-1).comma = true) : chars.push({ ch, comma: false });
+    const from = page.op === 'div' ? page.first : page.last - shift - chars.length + 1;
+    chars.forEach((x, k) => x.ch !== ' ' && cells.set(`${r},${from + k}`, x));
+  }
+  return cells;
+};
+const verdict = (sheet, rows) => {
+  const page = pageOf(sheet);
+  return { page, ...diagnose(sheet, page, handwrite(page, rows)) };
+};
+/** As linhas certas de uma multiplicação, uma por algarismo de baixo. */
+const productRows = (A, B) => String(B).split('').reverse().map((y, k) => [3 + k, (BigInt(A) * BigInt(y)).toString(), k]);
+
+t('folha: conta certa é sempre aceita, com ou sem as linhas do meio, em qualquer ordem', () => {
+  for (let i = 0; i < 3000; i++) {
+    const op = ['add', 'sub', 'mul', 'div'][i % 4];
+    const { a, b, pa, pb, p, x, y } = calcPair();
+    const sheet = build(op, a, b, { decimals: i % 8 < 4 });
+    if (sheet.error) continue;
+    const name = `${a} ${op} ${b}`;
+    if (op === 'div') {
+      for (const text of [sheet.result, `0${sheet.result}`]) {
+        const v = verdict(sheet, [[1, text]]);
+        same(v.state, 'right', `${name} = ${text}: ${v.where}`);
+      }
+      continue;
+    }
+    const right = op === 'add' ? exact(x + y, p) : op === 'sub' ? exact(x - y, p) : exact(BigInt(pa.units) * BigInt(pb.units), pa.places + pb.places);
+    const page = pageOf(sheet);
+    same(verdict(sheet, [[page.answer, right]]).state, 'right', `${name} = ${right}: ${verdict(sheet, [[page.answer, right]]).where}`);
+    if (op !== 'mul' || !page.lines) continue;
+    const lines = productRows(pa.units, pb.units);
+    for (const rows of [lines, lines.filter(([, t]) => /[1-9]/.test(t)), lines.map(([, t, s], k) => [3 + lines.length - 1 - k, t, s])]) {
+      same(verdict(sheet, [...rows, [page.answer, right]]).state, 'right', name);
+      const half = verdict(sheet, rows);
+      same(half.state, 'empty', `${name}: linhas certas e sem soma ainda não é erro (${half.where})`);
+      if (rows.length) assert(/^As linhas estão certas\. Agora some/.test(half.where), `${name}: a ordem das linhas é livre, e a de zeros pode faltar: ${half.where}`);
+    }
+  }
+});
+t('folha: com um algarismo trocado, aponta exatamente aquele lugar, e a causa só vem se der aquele resultado', () => {
+  let named = 0;
+  for (let i = 0; i < 6000; i++) {
+    const op = ['add', 'sub', 'mul', 'div'][i % 4];
+    const { a, b, x, y, pa, pb } = calcPair();
+    const sheet = build(op, a, b);
+    if (sheet.error) continue;
+    const page = pageOf(sheet);
+    const text = sheet.result.replace('−', '');
+    const spots = [...text].flatMap((ch, k) => (/\d/.test(ch) ? [k] : []));
+    const k = spots[calcInt(spots.length)];
+    const wrongDigit = String((Number(text[k]) + 1 + calcInt(9)) % 10);
+    const changed = text.slice(0, k) + wrongDigit + text.slice(k + 1);
+    if (Number(changed.replace(',', '.')) === Number(text.replace(',', '.'))) continue;
+    const v = verdict(sheet, [[page.answer, (sheet.result.startsWith('−') ? '−' : '') + changed]]);
+    const name = `${a} ${op} ${b} = ${changed}`;
+    if (op === 'div' && v.state === 'right') {
+      // Arredondar a última casa é certo: confiro com a divisão exata.
+      const places = (changed.split(',')[1] || '').length;
+      const mine = BigInt(changed.replace(',', '')) * y * 2n;
+      const real = x * 10n ** BigInt(places) * 2n;
+      assert(!sheet.exact && mine - real <= y && real - mine <= y, `${name}: aceito sem ser arredondamento`);
+      continue;
+    }
+    same(v.state, 'wrong', name);
+    const index = [...text.slice(0, k)].filter((ch) => /\d/.test(ch)).length;
+    const digits = spots.length;
+    const col = op === 'div' ? page.first + index : page.last - (digits - 1 - index);
+    const lead = op === 'div' && index === 0 && wrongDigit === '0' && digits > 1 && text[1] !== ',';
+    if (!lead) same(v.at.c, col, `${name}: ${v.where}`);
+    assert(v.step >= 0 && v.step < sheet.steps.length, name);
+    assert(/\.$/.test(v.where) && !/undefined|NaN|null/.test(v.where + v.why), `${name}: ${v.where}`);
+    if (!lead) assert(v.where.includes(`escreveu ${wrongDigit}`) || /a mais/.test(v.where), `${name}: ${v.where}`);
+    assert(!/devia|era para ser|o certo é/i.test(v.where), 'não entrega o certo');
+    if (op === 'add' && v.why.some((w) => /vai um/.test(w))) {
+      named++;
+      const i10 = 10n ** BigInt(digits - 1 - index);
+      assert((x % i10) + (y % i10) >= i10, `${name}: acusou um “vai um” que não existia`);
+      same((Number(wrongDigit) + 1) % 10, Number(text[k]), `${name}: a diferença não é a do vai um`);
+    }
+  }
+  assert(named > 5, `só ${named} casos nomeados`);
+});
+t('folha: os erros clássicos são reconhecidos, e contas onde o erro não muda nada não são acusadas', () => {
+  const D = (n, size) => n.toString().padStart(size, '0').split('').reverse().map(Number);
+  const N = (list) => BigInt([...list].reverse().join(''));
+  let [seen, both] = [{}, 0];
+  const expect = (sheet, rows, rx, name) => {
+    const v = verdict(sheet, rows);
+    assert(v.state === 'wrong' && v.why.some((w) => rx.test(w)), `${name}: esperava ${rx}, veio “${v.where}” / “${v.why}”`);
+    if (v.why.length > 1) both++;
+    seen[rx.source] = (seen[rx.source] || 0) + 1;
+  };
+  for (let i = 0; i < 1500; i++) {
+    const [p, q] = [BigInt(10 + calcInt(9989)), BigInt(10 + calcInt(989))];
+    const [big, small] = p > q ? [p, q] : [q, p];
+    const size = big.toString().length;
+    const [X, Y] = [D(big, size), D(small, size)];
+    const add = build('add', String(big), String(small));
+    const noCarry = N(X.map((d, k) => (d + Y[k]) % 10));
+    if (noCarry !== big + small) expect(add, [[3, noCarry.toString().padStart(size, '0')]], /vai um/, `${big} + ${small} = ${noCarry}`);
+    const whole = X.map((d, k) => d + Y[k]).reverse().join('');
+    if (X.some((d, k) => d + Y[k] > 9) && BigInt(whole) !== big + small && whole.length <= pageOf(add).cols) expect(add, [[3, whole]], /soma inteira/, `${big} + ${small} = ${whole}`);
+    if (big === small) continue;
+    const sub = build('sub', String(big), String(small));
+    const flat = N(X.map((d, k) => Math.abs(d - Y[k])));
+    if (flat !== big - small) expect(sub, [[3, flat.toString()]], /menor do maior/, `${big} − ${small} = ${flat}`);
+    const unpaid = N(X.map((d, k) => (d - Y[k] + 10) % 10));
+    if (unpaid !== big - small) expect(sub, [[3, unpaid.toString()]], /não descontou/, `${big} − ${small} = ${unpaid}`);
+    // Multiplicação: a segunda linha que não andou, e o "vai um" esquecido dentro da linha.
+    const [m, k2] = [12 + calcInt(980), 12 + calcInt(87)];
+    if (k2 % 10 && Math.floor(k2 / 10) !== k2 % 10) {
+      const mul = build('mul', String(m), String(k2));
+      const [first, second] = productRows(m, k2);
+      expect(mul, [first, [4, second[1], 0]], /não andou/, `${m} × ${k2}`);
+      const y = k2 % 10;
+      const dry = N(D(BigInt(m), 1).map((d) => (d * y) % 10));
+      if (dry !== BigInt(m * y) && dry > 0n) expect(mul, [[3, dry.toString()]], /vai um/, `${m} × ${y} = ${dry}`);
+    }
+    // Divisão: o zero que some do quociente.
+    const [d, quotient] = [2 + calcInt(11), [101 + calcInt(9), 200 + calcInt(9), 1000 + calcInt(99)][i % 3]];
+    const short = String(quotient).replace('0', '');
+    if (short !== String(quotient) && Number(short) !== quotient) expect(build('div', String(quotient * d), String(d)), [[1, short]], /faltou um 0/, `${quotient * d} ÷ ${d} = ${short}`);
+  }
+  same(Object.keys(seen).length, 6, Object.keys(seen).join());
+  assert(both > 0, '52 − 37 = 25 tem duas explicações: as duas são ditas');
+  same(verdict(build('sub', '52', '37'), [[3, '25']]).why.length, 2, 'tirar 2 de 7, ou não descontar');
+});
+t('folha: vírgula, sinal, zeros e contas pela metade têm resposta própria', () => {
+  for (const [op, a, b, rows, state, rx, o] of [
+    ['add', '1,5', '0,25', [[3, '175']], 'wrong', /Falta a vírgula/],
+    ['add', '1,5', '0,25', [[3, '17,5']], 'wrong', /vírgula não é aí/],
+    ['add', '1,5', '0,5', [[3, '2', 1]], 'right', null],
+    ['add', '478', '356', [[3, '34']], 'wrong', /centenas\. Ali falta/],
+    ['add', '478', '356', [[3, '1834']], 'wrong', /milhares\. Ali há um algarismo a mais/],
+    ['add', '478', '356', [[3, '122']], 'wrong', /Na casa das unidades você escreveu 2/],
+    ['sub', '45', '310', [[3, '265']], 'wrong', /Falta o sinal/],
+    ['sub', '310', '45', [[3, '−265']], 'wrong', /não é negativo/],
+    ['sub', '502', '498', [[3, '004']], 'right', null],
+    ['mul', '64', '28', [], 'empty', /uma linha para cada/],
+    ['mul', '64', '28', [[3, '512']], 'empty', /está certa\. Falta a do 2/],
+    ['mul', '64', '28', [[3, '512'], [4, '128', 1], [5, '1692']], 'wrong', /desvio é na soma/],
+    ['mul', '64', '20', [[3, '128']], 'wrong', null],
+    ['mul', '2,5', '0,4', [[3, '1,00']], 'right', null],
+    ['mul', '2,5', '0,4', [[3, '10,0']], 'wrong', /some as casas/],
+    ['mul', '35', '0', [[3, '0']], 'right', null],
+    ['mul', '12', '11', [[3, '12'], [4, '12', 1], [5, '132']], 'right', null],
+    ['div', '816', '8', [], 'empty', /quociente/],
+    ['div', '816', '8', [[1, '1 2']], 'wrong', /casa vazia/],
+    ['div', '816', '8', [[1, '1020']], 'wrong', /a mais/],
+    ['div', '816', '24', [[1, '33']], 'wrong', /ainda cabe/],
+    ['div', '816', '24', [[1, '35']], 'wrong', /passa de 96/],
+    ['div', '987', '5', [[1, '197']], 'wrong', /Certo até aqui/],
+    ['div', '987', '5', [[1, '197,40']], 'right', null],
+    ['div', '987', '5', [[1, '19,74']], 'wrong', /vírgula não é aí/],
+    ['div', '987', '5', [[1, '197']], 'right', null, { decimals: false }],
+    ['div', '500', '7', [[1, '71,4']], 'right', null],
+    ['div', '500', '7', [[1, '71,43']], 'right', null],
+    ['div', '500', '7', [[1, '71,44']], 'wrong', /passa de/],
+    ['div', '500', '7', [[1, '71,428571']], 'right', null],
+    ['div', '3', '8', [[1, '0,375']], 'right', null],
+    ['div', '3', '8', [[1, '0375']], 'wrong', /Falta a vírgula/],
+    ['div', '1', '27', [[1, '0037']], 'wrong', /Falta a vírgula/],
+    ['div', '3', '8', [[1, '00,375']], 'right', null],
+    ['div', '0', '5', [[1, '0']], 'right', null],
+  ]) {
+    const v = verdict(build(op, a, b, o), rows);
+    const name = `${a} ${op} ${b}, ${JSON.stringify(rows)}`;
+    same(v.state, state, `${name}: ${v.where}`);
+    if (rx) assert(rx.test(v.where), `${name}: “${v.where}”`);
+  }
+  assert(/zero do fim de 20 não desceu/.test(verdict(build('mul', '64', '20'), [[3, '128']]).why.join()), verdict(build('mul', '64', '20'), [[3, '128']]).why.join());
 });
 t('papel: lê número como se escreve aqui e explica o que não dá para fazer', () => {
   same(JSON.stringify([parseNumber('1.234,5'), parseNumber('12.5'), parseNumber(' 1.200 '), parseNumber('0,50'), parseNumber('007')]), '[{"units":12345,"places":1},{"units":125,"places":1},{"units":1200,"places":0},{"units":5,"places":1},{"units":7,"places":0}]');

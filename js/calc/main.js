@@ -77,7 +77,7 @@ show(location.hash === '#papel' ? 'papel' : 'treino');
 window.addEventListener('hashchange', () => show(location.hash === '#papel' ? 'papel' : 'treino'));
 initShortcuts(
   [
-    { title: 'Conta e lógica', items: [{ keys: ['Enter'], what: 'Confere a resposta e segue' }, { keys: ['→', '←'], what: 'No papel, em “Aprender”: passo seguinte e passo anterior' }] },
+    { title: 'Conta e lógica', items: [{ keys: ['Enter'], what: 'Confere a resposta e segue' }, { keys: ['→', '←'], what: 'No papel, em “Aprender”: passo seguinte e passo anterior' }, { keys: ['0 a 9', ',', '⌫'], what: 'Na folha em branco: escreve no quadrado marcado, põe a vírgula e apaga. As setas andam' }] },
   ],
   $('btn-shortcuts')
 );

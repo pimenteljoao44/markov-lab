@@ -40,7 +40,7 @@ Nasceu de um laboratório de divisão passo a passo, feito para relembrar como a
 
 - **Aprender**: cada algarismo aparece no seu quadrado, com a razão ao lado, e acende o pedaço da figura que ele representa. Dá para ir e voltar.
 - **Praticar**: antes de cada passo, você diz o que vai aparecer.
-- **Sozinho**: a folha some. Você vê onde os algarismos estão, não quais são, e no fim compara com o que imaginou.
+- **Sozinho**: primeiro numa folha em branco, em que você escreve como no caderno; ao conferir, a página mostra o primeiro algarismo que desviou e, quando reconhece o erro, diz o que parece ter acontecido. Depois de cabeça: a folha some, e no fim você compara com o que imaginou.
 
 A **figura** mostra o que os algarismos valem: multiplicar e dividir são áreas de retângulo, somar e subtrair são saltos na reta. Em 64 × 28, o “2 × 4 = 8” da folha é o pedaço 20 × 4 = 80.
 

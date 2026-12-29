@@ -14,6 +14,12 @@
 <p>Os dados salvos neste navegador são guardados antes dos testes e recolocados no fim.</p>
 <pre id="out"></pre>
 <div id="stage"></div>
+<script>
+  // Erro de sintaxe impede o módulo de começar: sem este aviso, quem roda os testes esperaria até o limite de tempo.
+  addEventListener('error', (e) => {
+    if (e.error instanceof SyntaxError && new URLSearchParams(location.search).has('report')) fetch('/__report', { method: 'POST', body: JSON.stringify({ passed: 0, failed: 1, failures: [`a página de teste não carregou: ${e.message} (linha ${e.lineno})`] }) });
+  });
+</script>
 <script type="module">
 import { encodeShare } from '../js/models/share.js';
 import { externalRequests } from './hooks/external.js';
@@ -1719,8 +1725,10 @@ const TESTS = [
     $('[data-mode="prever"]').click();
     same($('#paper [name=a]').value + $('#paper [name=b]').value, '6428', 'praticar é com a mesma conta');
     same($$('.fg-piece text').length, 0, 'e recomeça sem entregar nenhum pedaço');
-    $('[data-mode="esconder"]').click();
-    assert(!$('.pp-figure'), 'sozinho, sem figura');
+    $('[data-mode="sozinho"]').click();
+    assert(!$('.pp-figure'), 'na folha em branco, sem figura');
+    $('[data-alone="esconder"]').click();
+    assert(!$('.pp-figure'), 'de cabeça, sem figura');
     for (let i = 0; i < 30 && !/Conta pronta/.test(text('.pp-count')); i++) ($('#paper [data-tell]') || $('#paper [data-next]')).click();
     assert(/1\.792/.test(text('.fg-say')) && $$('.fg-piece.done').length === 4, `no fim ela aparece para comparar: ${text('.fg-say')}`);
     $('[data-mode="ver"]').click();
@@ -1774,7 +1782,8 @@ const TESTS = [
     $('[data-follow="facil"]').click();
     same(setup(), '48 25', 'outro caminho, mesma conta');
     same($('[data-ways]').value, 'facil');
-    $('[data-mode="esconder"]').click();
+    $('[data-mode="sozinho"]').click();
+    assert(!$('[data-alone]') && !$('.sc-sheet'), 'num caminho de cabeça não há folha para escrever');
     const send = (v) => {
       $('#pp-answer').value = v;
       $('.pp-ask').requestSubmit();
@@ -1828,6 +1837,91 @@ const TESTS = [
     mount('mul', '7', '8');
     assert(!$('[data-ways]') && $('.pp-sheet'), 'tabuada não oferece caminho');
     noOverflow();
+  }],
+  ['conta: na folha em branco, a pessoa escreve, vê onde desviou, corrige e fecha', async () => {
+    await boot('raciocinio.html', { hash: '#papel' });
+    await ready();
+    const mount = (op, a, b) => {
+      $(`[data-op="${op}"]`).click();
+      $('#paper [name=a]').value = a;
+      $('#paper [name=b]').value = b;
+      $('[data-setup]').requestSubmit();
+    };
+    const keys = (...list) => list.forEach((k) => pressKey(doc().activeElement, k));
+    const row = (r) => $$('.sc-sheet .pp-d').filter((d) => d.style.gridRowStart === String(r + 1)).map((d) => d.textContent).join('');
+    mount('add', '478', '356');
+    $('[data-mode="sozinho"]').click();
+    same(row(1) + row(2), '478+356', 'a conta vem armada');
+    assert(doc().activeElement.matches('.sc-cell.here'), 'já dá para escrever');
+    keys('Enter');
+    assert(/Escreva o resultado/.test(text('.pp-say')), 'folha vazia não é erro');
+    keys('4');
+    keys('ArrowUp', '1');
+    keys('2', '7');
+    same(row(0) + ' ' + row(3), '1 724', 'o cursor anda para a esquerda, e volta depois de anotar o vai um');
+    keys('Enter');
+    assert(/casa das dezenas\. Ali você escreveu 2/.test(text('.pp-say')) && /Parece que o “vai um” ficou para trás/.test(text('.pp-why')), text('.pp-say'));
+    assert($('.sc-cell.off').textContent === '2' && doc().activeElement === $('.sc-cell.off'), 'marca o lugar e já deixa corrigir');
+    assert(!/834|\b3\b/.test(text('.pp-talk')), 'sem entregar o certo');
+    // Ver o passo não custa o que foi escrito.
+    $('[data-see]').click();
+    assert(/^7 \+ 5 \+ 1 = 13/.test(text('.pp-say')), text('.pp-say'));
+    $('[data-home]').click();
+    same(row(0) + ' ' + row(3), '1 724', 'a folha volta como estava');
+    pressKey($$('.sc-cell').find((c) => c.dataset.cell === '3,2'), 'Backspace');
+    $('[data-cell="3,2"]').click();
+    keys('3');
+    assert(!$('.sc-cell.off'), 'mexer apaga a marca');
+    keys('8', 'Enter');
+    assert(/Certo\. 478 \+ 356 = 834/.test(text('.pp-say')) && $('.pp-figure'), text('.pp-say'));
+    same(saved(CALC_KEY).completed.join(), 'folha', 'ver um passo não conta como ver a conta inteira');
+    assert(/De cabeça|de cabeça/.test(text('#paper .btn-primary')) && $('.pp-ways'), 'e há para onde ir');
+    keys('9');
+    same(row(3), '834', 'conta pronta não se mexe mais');
+    // Divisão: vírgula, e quociente da esquerda para a direita.
+    mount('div', '816', '8');
+    keys('1', '2', 'Enter');
+    assert(/faltou um 0 no quociente/.test(text('.pp-why')), text('.pp-say'));
+    $('[data-clear]').click();
+    keys('1', '0', '2', 'Enter');
+    assert(/816 ÷ 8 = 102/.test(text('.pp-say')), text('.pp-say'));
+    mount('div', '987', '5');
+    keys('1', '9', '7', 'Enter');
+    assert(/Certo até aqui/.test(text('.pp-say')) && !$('.pp-off'), 'parar antes não é erro');
+    keys('4', 'Enter');
+    assert(/Falta a vírgula/.test(text('.pp-say')), text('.pp-say'));
+    $$('.sc-cell').find((c) => c.textContent === '7').click();
+    keys(',', 'Enter');
+    assert(/= 197,4\./.test(text('.pp-say')), text('.pp-say'));
+    // Atalho de Aprender não anda por trás, e sair da folha não perde nada.
+    mount('sub', '45', '310');
+    keys('5', '6', '2', 'Enter');
+    assert(/Falta o sinal/.test(text('.pp-say')), text('.pp-say'));
+    keys('-', 'Enter');
+    assert(/= −265/.test(text('.pp-say')), text('.pp-say'));
+  }],
+  ['conta: no celular a folha traz o próprio teclado, sempre à vista, nas quatro contas', async () => {
+    await boot('raciocinio.html', { hash: '#papel', width: 360, height: 740 });
+    await ready();
+    for (const [op, a, b, type_] of [['add', '478', '356', '438'], ['sub', '502', '37', '564'], ['mul', '64', '28', '215'], ['div', '816', '8', '102'], ['div', '98765', '8', '12']]) {
+      $(`[data-op="${op}"]`).click();
+      $('#paper [name=a]').value = a;
+      $('#paper [name=b]').value = b;
+      $('[data-setup]').requestSubmit();
+      $('[data-mode="sozinho"]').click();
+      noOverflow();
+      const pad = $('.sc-pad').getBoundingClientRect();
+      assert(pad.bottom <= 741 && pad.top > 200, `${op}: teclado à vista (${Math.round(pad.top)} a ${Math.round(pad.bottom)})`);
+      for (const k of type_) {
+        $(`[data-pad="${k}"]`).click();
+        const here = $('.sc-cell.here').getBoundingClientRect();
+        assert(here.bottom <= $('.sc-pad').getBoundingClientRect().top + 1 && here.top >= 0, `${op}: o quadrado da vez não fica atrás do teclado`);
+      }
+      $('.sc-pad [data-correct]').click();
+      const talk = $('.pp-talk').getBoundingClientRect();
+      assert(talk.top >= -1 && talk.top < 600, `${op}: o parecer aparece (${Math.round(talk.top)})`);
+      for (const btn of $$('.sc-pad .btn')) assert(btn.getBoundingClientRect().height >= 44, text_(btn));
+    }
   }],
   ['conta: os caminhos cabem no celular, com a comparação', async () => {
     await boot('raciocinio.html', { hash: '#papel', width: 360, height: 740 });
@@ -1891,7 +1985,8 @@ const TESTS = [
   ['conta: de cabeça, a folha some, a pergunta não entrega números e no fim tudo aparece', async () => {
     await boot('raciocinio.html', { hash: '#papel' });
     await ready();
-    $('[data-mode="esconder"]').click();
+    $('[data-mode="sozinho"]').click();
+    $('[data-alone="esconder"]').click();
     $('#paper [data-next]').click();
     let asked = 0;
     for (let i = 0; i < 30 && !/Conta pronta/.test(text('.pp-count')); i++) {

@@ -14,6 +14,12 @@
 <p>Os dados salvos neste navegador são guardados antes dos testes e recolocados no fim.</p>
 <pre id="out"></pre>
 <div id="stage"></div>
+<script>
+  // Erro de sintaxe impede o módulo de começar: sem este aviso, quem roda os testes esperaria até o limite de tempo.
+  addEventListener('error', (e) => {
+    if (e.error instanceof SyntaxError && new URLSearchParams(location.search).has('report')) fetch('/__report', { method: 'POST', body: JSON.stringify({ passed: 0, failed: 1, failures: [`a página de teste não carregou: ${e.message} (linha ${e.lineno})`] }) });
+  });
+</script>
 <script type="module">
 import { encodeShare, decodeShare } from '../js/models/share.js';
 import { externalRequests } from './hooks/external.js';

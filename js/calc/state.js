@@ -9,7 +9,8 @@ export const MAX_LEVEL = 5;
 export const GOALS = [
   { id: 'ver', title: 'Aprender: ver uma conta inteira, passo a passo' },
   { id: 'prever', title: 'Praticar: prever cada passo antes de ele aparecer' },
-  { id: 'esconder', title: 'Sozinho: fazer uma conta com o papel escondido' },
+  { id: 'folha', title: 'Sozinho: escrever uma conta inteira na folha em branco' },
+  { id: 'esconder', title: 'De cabeça: fazer uma conta com o papel escondido' },
   { id: 'caminhos', title: 'Caminhos: fazer a mesma conta de dois jeitos' },
   { id: 'treino', title: 'Treino: terminar as cinco perguntas de um dia' },
 ];
