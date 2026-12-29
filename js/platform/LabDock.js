@@ -3,6 +3,7 @@
 // qualquer store criado por tinyStore.js que guarde { challenges: { completed, active, hints } }.
 import { escapeHtml, keepFocus } from '../util.js';
 import { toast, burst } from '../components/Toast.js';
+import { studiedToday } from './studyDay.js';
 
 const say = (x, ctx) => (typeof x === 'function' ? x(ctx) : x);
 
@@ -86,6 +87,7 @@ export class LabDock {
       s.challenges.completed.push(c.id);
       s.challenges.active = c.id;
     }, 'challenge');
+    studiedToday();
     if (r) burst(r.left + r.width / 2, r.top + r.height / 2);
     toast(`Desafio concluído: ${c.title}`, { type: 'ok', sub: say(c.success, this.context(this.store.get())), timeout: 8000 });
     this.onComplete?.(c);

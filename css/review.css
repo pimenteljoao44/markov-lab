@@ -22,6 +22,7 @@
 .rv-a .rv-hint { margin-top: 10px; }
 
 .rv-grades { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 16px; }
+.rv-grades.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .rv-grades.single { display: flex; flex-wrap: wrap; justify-content: flex-start; align-items: center; }
 .rv-grade { position: relative; border-radius: 14px; display: grid; justify-items: center; gap: 0; height: auto; min-height: 58px; padding: 8px 6px 6px; line-height: 1.2; }
 .rv-grade b { font-size: 14.5px; }
@@ -30,6 +31,8 @@
 .rv-grade[data-grade="again"] { border-color: var(--pen-ink); }
 .rv-grade[data-grade="again"] b { color: var(--pen-ink); }
 .rv-grade[data-grade="good"], .rv-grade[data-grade="easy"] { border-color: var(--ok-ink); }
+
+.rv-undo { margin: 12px 0 0; text-align: right; font-size: 13px; }
 
 .rv-done { margin: 0; font-family: var(--display); font-weight: 400; font-size: 24px; outline: none; }
 .rv-lead { margin: 10px 0 0; font-size: 15px; color: var(--ink-2); }
@@ -42,6 +45,7 @@
   .rv-q { font-size: 19px; }
   .rv-grades { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .rv-grade { min-height: 56px; }
+  .rv-undo .text-btn { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .rv-top .ch-fill { transition: none; }

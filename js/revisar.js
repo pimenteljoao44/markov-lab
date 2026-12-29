@@ -14,6 +14,7 @@ initShortcuts(
         { keys: ['2'], what: 'Difícil: volta em metade do prazo' },
         { keys: ['3'], what: 'Lembrei: sobe uma caixa' },
         { keys: ['4'], what: 'Fácil: sobe duas caixas' },
+        { keys: ['Z', 'Ctrl+Z'], what: 'Desfaz a última resposta' },
       ],
     },
   ],

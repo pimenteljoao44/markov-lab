@@ -5,13 +5,16 @@ import { allPhases, KINDS } from './syllabus.js';
 import { LABS } from './labs.js';
 import {
   loadTrail, saveTrail, itemProgress, labProgress, phaseProgress, overallProgress, nextStep,
-  exportAll, importAll, notesMarkdown, syncReview, MIN_EXPLAIN, TRAIL_UI_KEY,
+  exportAll, importAll, rollback, notesMarkdown, syncReview, MIN_EXPLAIN, TRAIL_UI_KEY,
 } from './progress.js';
-import { dayKey, dueCards, nextDueDay, daysBetween, loadLog, touchToday, streak, weekStart, addDays, whenText, WEEK_GOAL } from './review.js';
+import { dueCards, nextDueDay, daysBetween, loadLog, streak, weekStart, addDays, whenText, WEEK_GOAL } from './review.js';
+import { currentDay, studiedToday, onNewDay } from './studyDay.js';
 import { toast } from '../components/Toast.js';
 
 const titleOf = (item) => (item.kind === 'lab' ? LABS[item.lab].title : item.title);
 const percent = (fraction) => `${Math.round(fraction * 100)}%`;
+/** Quanto é preciso escrever para o dia contar como estudo: uma frase, não uma letra. */
+const STUDY_CHARS = 30;
 const WEEKDAY_LETTER = ['S', 'T', 'Q', 'Q', 'S', 'S', 'D'];
 const WEEKDAY_NAME = ['segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado', 'domingo'];
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -41,6 +44,9 @@ function saveUi(ui) {
   }
 }
 
+/** O que mudou nesta aba e ainda não foi gravado: marcações { item: ligado? } e quais explicações. */
+const noEdits = () => ({ checks: new Map(), notes: new Set() });
+
 function download(name, text, type) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([text], { type }));
@@ -56,6 +62,8 @@ export class Trail {
     this.ui = loadUi();
     this.choices = this.ui.open;
     this.saveTimer = null;
+    this.typed = 0; // letras escritas hoje nas explicações
+    this.edits = noEdits();
     this.render();
     listEl.addEventListener('change', (e) => {
       if (e.target.matches('[data-check]')) this.setCheck(e.target.dataset.check, e.target.checked);
@@ -80,6 +88,10 @@ export class Trail {
     });
     window.addEventListener('storage', () => this.reload());
     window.addEventListener('pagehide', () => this.flush());
+    onNewDay(() => {
+      this.typed = 0;
+      this.refresh();
+    });
   }
 
   reload() {
@@ -251,7 +263,7 @@ export class Trail {
 
   /** O que fazer hoje além do próximo passo: as revisões que vencem, a semana de estudo e a sequência de dias. */
   todayHtml() {
-    const today = dayKey(new Date());
+    const today = currentDay();
     const { deck, review } = syncReview(this.trail, today);
     const { due, fresh } = dueCards(deck, review, today);
     const count = due.length + fresh.length;
@@ -273,7 +285,7 @@ export class Trail {
     const dots = week
       .map((d, i) => {
         const on = days.includes(d);
-        return `<li class="${on ? 'on' : ''} ${d === today ? 'today' : ''}"><span aria-hidden="true">${WEEKDAY_LETTER[i]}</span>${on ? '<i aria-hidden="true">✓</i>' : ''}<span class="sr">${WEEKDAY_NAME[i]}${d === today ? ' (hoje)' : ''}: ${on ? 'estudou' : 'sem estudo'}</span></li>`;
+        return `<li class="${on ? 'on' : ''} ${d === today ? 'now' : ''}"><span aria-hidden="true">${WEEKDAY_LETTER[i]}</span>${on ? '<i aria-hidden="true">✓</i>' : ''}<span class="sr">${WEEKDAY_NAME[i]}${d === today ? ' (hoje)' : ''}: ${on ? 'estudou' : 'sem estudo'}</span></li>`;
       })
       .join('');
     const goal = studied >= WEEK_GOAL ? ' Meta da semana cumprida.' : '';
@@ -283,14 +295,6 @@ export class Trail {
       <p class="today-week"><b>${studied}</b> de ${WEEK_GOAL} dias de estudo nesta semana${run > 1 ? `, em sequência há ${run} dias` : ''}.${goal}</p>
       <ol class="week" aria-label="Dias de estudo desta semana">${dots}</ol>
     </div>`;
-  }
-
-  /** Marca hoje como dia de estudo: marcar um item, escrever uma explicação ou revisar conta. */
-  touch() {
-    const today = dayKey(new Date());
-    if (this.touched === today) return;
-    this.touched = today;
-    touchToday(today);
   }
 
   /** Diz quando foi a última cópia e cutuca, sem exagero, quando já há trabalho a perder. */
@@ -364,8 +368,9 @@ export class Trail {
     const before = this.completedPhases();
     if (on) {
       this.trail.checks.add(id);
-      this.touch();
+      studiedToday();
     } else this.trail.checks.delete(id);
+    this.edits.checks.set(id, on);
     this.persist();
     this.refresh();
     this.celebrate(before);
@@ -373,8 +378,10 @@ export class Trail {
 
   setNote(id, text) {
     const before = this.completedPhases();
+    this.typed += Math.max(0, text.trim().length - (this.trail.notes[id] || '').trim().length);
     this.trail.notes[id] = text;
-    if (text.trim()) this.touch();
+    this.edits.notes.add(id);
+    if (this.typed >= STUDY_CHARS) studiedToday();
     this.refresh();
     this.celebrate(before);
     clearTimeout(this.saveTimer);
@@ -389,9 +396,19 @@ export class Trail {
     this.persist();
   }
 
-  /** Quando o navegador não deixa guardar (janela anônima, dados desligados), a pessoa precisa saber antes de perder. */
+  /**
+   * Põe as mudanças daqui sobre o que está gravado agora, em vez de gravar a memória inteira: outra aba pode ter mudado o resto.
+   * Quando o navegador não deixa guardar (janela anônima, dados desligados), a pessoa precisa saber antes de perder.
+   */
   persist() {
-    if (saveTrail(this.trail) || this.warnedStorage) return;
+    const latest = loadTrail();
+    for (const [id, on] of this.edits.checks) latest.checks[on ? 'add' : 'delete'](id);
+    for (const id of this.edits.notes) latest.notes[id] = this.trail.notes[id];
+    if (saveTrail(latest)) {
+      this.edits = noEdits();
+      return;
+    }
+    if (this.warnedStorage) return;
     this.warnedStorage = true;
     toast('Não consegui guardar o seu progresso', {
       type: 'warn',
@@ -450,16 +467,32 @@ export class Trail {
     toast('Explicações baixadas', { type: 'ok', sub: 'minhas-explicacoes.md, na pasta de downloads.' });
   }
 
+  undoImport(before) {
+    clearTimeout(this.saveTimer);
+    this.saveTimer = null;
+    this.edits = noEdits();
+    rollback(before);
+    this.reload();
+    toast('Voltei ao que era antes', { type: 'ok', sub: 'O progresso deste navegador está como antes de abrir a cópia.' });
+  }
+
   async importFile(input) {
     const file = input.files[0];
     input.value = '';
     if (!file) return;
     try {
-      importAll(JSON.parse(await file.text()));
-      this.saveTimer = null; // o que estava por salvar foi substituído pela cópia
-      this.trail = loadTrail();
-      this.render();
-      toast('Cópia aberta', { type: 'ok', sub: 'O progresso deste navegador foi substituído pelo do arquivo.' });
+      const copy = JSON.parse(await file.text());
+      this.flush(); // o que estava por salvar entra na cópia que permite voltar atrás
+      const before = exportAll();
+      importAll(copy);
+      this.reload();
+      // Abrir o arquivo errado apagaria semanas de estudo: o aviso fica mais tempo e deixa voltar.
+      toast('Cópia aberta', {
+        type: 'ok',
+        sub: 'O que veio no arquivo entrou no lugar do que estava aqui. O que ele não tinha continua como estava.',
+        timeout: 20000,
+        action: { label: 'Desfazer', run: () => this.undoImport(before) },
+      });
     } catch (e) {
       toast('Não foi possível abrir a cópia', { type: 'warn', sub: e instanceof SyntaxError ? 'Este arquivo não é um JSON válido.' : e.message });
     }

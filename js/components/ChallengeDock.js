@@ -3,6 +3,7 @@ import { subscribe, update, getState } from '../store.js';
 import { escapeHtml, keepFocus } from '../util.js';
 import { forLevel, activeChallenge, byId, context, say } from '../challenges/definitions.js';
 import { toast, burst } from './Toast.js';
+import { studiedToday } from '../platform/studyDay.js';
 
 export class ChallengeDock {
   constructor(el, { onComplete } = {}) {
@@ -88,6 +89,7 @@ export class ChallengeDock {
   complete(c) {
     if (getState().challenges.completed.includes(c.id)) return;
     update((s) => s.challenges.completed.push(c.id), 'challenge');
+    studiedToday();
     const r = this.el.querySelector('.ch-num')?.getBoundingClientRect();
     if (r) burst(r.left + r.width / 2, r.top + r.height / 2);
     toast(`Desafio concluído: ${c.title}`, { type: 'ok', sub: say(c.success, context(getState())), timeout: 6500 });

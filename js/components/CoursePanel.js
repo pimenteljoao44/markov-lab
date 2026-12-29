@@ -1,6 +1,7 @@
 // Janela de aulas: a trilha para assistir antes de praticar, com o progresso de cada etapa.
 // Nenhum vídeo é pedido ao YouTube antes de a pessoa clicar em assistir.
 import { escapeHtml } from '../util.js';
+import { studiedToday } from '../platform/studyDay.js';
 import { COURSE, VIDEOS, MOMENTS, embedUrl, watchUrl, essentialTime } from '../learn/course.js';
 
 const KEY = 'markovlab:course';
@@ -42,8 +43,10 @@ export class CoursePanel {
   }
 
   setDone(id, on) {
-    if (on) this.done.add(id);
-    else this.done.delete(id);
+    if (on) {
+      this.done.add(id);
+      studiedToday();
+    } else this.done.delete(id);
     try {
       localStorage.setItem(KEY, JSON.stringify({ done: [...this.done] }));
     } catch {

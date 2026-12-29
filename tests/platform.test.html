@@ -15,7 +15,7 @@
 import { createStore } from '../js/platform/tinyStore.js';
 import { PHASES, TRACKS, KINDS, allItems, allPhases } from '../js/platform/syllabus.js';
 import { LABS } from '../js/platform/labs.js';
-import { TRAIL_KEY, MIN_EXPLAIN, loadTrail, saveTrail, labProgress, itemProgress, phaseProgress, overallProgress, nextStep, exportAll, importAll, notesMarkdown, startedModules } from '../js/platform/progress.js';
+import { TRAIL_KEY, MIN_EXPLAIN, loadTrail, saveTrail, labProgress, itemProgress, phaseProgress, overallProgress, nextStep, exportAll, importAll, rollback, notesMarkdown, startedModules } from '../js/platform/progress.js';
 import * as R from '../js/platform/review.js';
 import { TERMS } from '../js/platform/cards.js';
 import { buildIndex, search } from '../js/platform/search.js';
@@ -995,6 +995,56 @@ t('revisão/cartões: ids únicos, de módulos que existem, com pergunta e respo
   }
   for (const m of modules) assert(TERMS.some((c) => c.module === m), `o módulo ${m} não tem cartão`);
 });
+// Ids de cartões já publicados: são a chave do cronograma de quem está revisando. Nunca podem sumir nem mudar.
+const PUBLISHED_CARDS = 'sem-memoria absorvente estacionaria amostra cosseno produto-escalar norma embedding gradiente taxa-aprendizado treinar token temperatura topk-topp alucinacao formato-fixo prompt-producao perguntas-metrica linha-base rag rag-erro trecho agente menor-privilegio mcp mcp-risco escopo nist tres-juntas injecao minimizacao lgpd-art6 expectativa matriz-transicao tempo-absorcao correlacao distancia-reta normalizar parecido-verdadeiro derivada minimo-local sobreajuste janela-contexto token-custo treino-contexto validar-saida exemplos-prompt acerto-engana precisao-revocacao rag-ou-ajuste sem-resposta aprovacao-humana idempotencia limite-laco mcp-oferece mcp-credencial dono-risco desligar injecao-defesa vazamento dado-sensivel anonimo treinamento-funcionou confianca-demais'.split(' ');
+t('revisão/cartões: nenhum id publicado sumiu', () => {
+  const now = new Set(TERMS.map((c) => c.id));
+  for (const id of PUBLISHED_CARDS) assert(now.has(`t-${id}`), `o cartão publicado "t-${id}" sumiu: o cronograma de quem já revisa se perderia`);
+});
+t('revisão/próxima: cartão novo que sobrou da cota conta como amanhã', () => {
+  const deck = deckOf('a', 'b', 'c', 'd', 'e', 'f', 'g');
+  const today = '2026-05-10';
+  let review = emptyReview();
+  for (const card of R.dueCards(deck, review, today).fresh) review = R.answer(review, card, 'good', today);
+  same(R.nextDueDay(deck, review, today), '2026-05-11', 'sobraram dois para amanhã');
+  same(R.nextDueDay(deck.slice(0, 5), review, today), '2026-05-13', 'sem sobra, vale o vencimento mais próximo');
+  same(R.nextDueDay([], review, today), null, 'baralho vazio');
+  same(R.nextDueDay([{ ...deck[6], id: 'ex:x', delay: 2 }], emptyReview(), today), null, 'explicação sem data não é cartão novo');
+});
+t('revisão/desfazer: volta só o cartão, devolve a cota do novo e não mexe nos outros', () => {
+  const [a, b] = deckOf('a', 'b');
+  const today = '2026-05-10';
+  let review = R.answer(emptyReview(), a, 'good', today);
+  const beforeB = review;
+  review = R.answer(review, b, 'again', today);
+  same(JSON.stringify(R.undoAnswer(review, 'b', undefined, today)), JSON.stringify(beforeB), 'cartão novo: some e a cota volta');
+  const old = { box: 4, due: today, last: '2026-04-05', reps: 5, lapses: 1 };
+  const graded = R.answer({ cards: { ...review.cards, c: old }, intro: review.intro }, { id: 'c' }, 'again', today);
+  const back = R.undoAnswer(graded, 'c', old, today);
+  same(JSON.stringify(back.cards.c), JSON.stringify(old), 'cartão antigo: estado de antes');
+  same(back.intro.n, 2, 'sem mexer na cota');
+  same(back.cards.b.lapses, 1, 'nem nos outros');
+  same(graded.cards.c.box, 0, 'e sem alterar o conjunto recebido');
+  same(R.reviewedOn(graded, today), 3, 'três respondidos no dia');
+  same(R.reviewedOn(graded, '2026-05-11'), 0);
+});
+t('cópia: navegador cheio no meio da abertura volta tudo como era', () => {
+  const storage = memory({ [TRAIL_KEY]: { checks: ['lgpd'], notes: {} } });
+  const before = storage.getItem(TRAIL_KEY);
+  const set = storage.setItem;
+  storage.setItem = (k, v) => {
+    if (k === R.REVIEW_KEY) throw new Error('cheio');
+    set(k, v);
+  };
+  throws(() => importAll({ format: 'caderno-ia', data: { [TRAIL_KEY]: '{"checks":[]}', [R.REVIEW_KEY]: '{}' } }, storage), /Nada foi mudado/);
+  same(storage.getItem(TRAIL_KEY), before);
+  const copy = exportAll(memory({ [TRAIL_KEY]: { checks: ['lgpd'], notes: {} } }));
+  const other = memory({ [TRAIL_KEY]: { checks: [] }, [R.LOG_KEY]: { days: [] }, alheia: 'fica' });
+  rollback(copy, other);
+  same(other.getItem(TRAIL_KEY), before, 'recoloca');
+  same(other.getItem(R.LOG_KEY), null, 'apaga o que não existia');
+  same(other.getItem('alheia'), 'fica', 'não toca no que não é do caderno');
+});
 t('revisão/cópia: o cronograma e os dias de estudo vão e voltam na cópia de segurança', () => {
   const from = memory({ [TRAIL_KEY]: { checks: ['lgpd'], notes: {} }, [R.REVIEW_KEY]: { cards: { 't-token': { box: 1, due: '2026-02-02', last: '2026-01-30', reps: 1, lapses: 0 } }, intro: { day: '2026-01-30', n: 1 } }, [R.LOG_KEY]: { days: ['2026-01-30'] } });
   const file = exportAll(from);
@@ -1034,6 +1084,17 @@ t('busca: todas as palavras precisam aparecer, e consulta vazia não acha nada',
   assert(search(searchIndex, 'servidor mcp').length > 0, 'duas palavras que aparecem juntas');
   for (const q of ['', '   ', '!!!', '--', '¿?']) same(search(searchIndex, q).length, 0, `consulta ${JSON.stringify(q)}`);
   assert(search(searchIndex, 'o', 3).length <= 3, 'respeita o limite');
+});
+t('busca: acha pela palavra que a pessoa usaria, no singular ou no plural', () => {
+  const titles = (q) => search(searchIndex, q).map((e) => e.title).join(' | ');
+  for (const q of ['alucinação', 'alucinações', 'alucina']) assert(/afirma com segurança algo que não existe/.test(titles(q)), `${q}: ${titles(q)}`);
+  assert(/Laboratório de Markov/.test(titles('matriz')), `matriz: ${titles('matriz')}`);
+  assert(/gradiente/.test(titles('gradientes')), `gradientes: ${titles('gradientes')}`);
+  assert(/vetores/i.test(titles('vetores')), titles('vetores'));
+  assert(/embedding|Vetores/.test(titles('busca semântica')), `busca semântica: ${titles('busca semântica')}`);
+  assert(/overfitting|dados novos/.test(titles('overfitting')), titles('overfitting'));
+  assert(!search(searchIndex, 'redes').some((e) => /redu[zç]/i.test(e.title + e.text) && !/rede/i.test(e.title + e.text)), 'redes não acha "reduzir"');
+  assert(search(searchIndex, 'cosseno').every((e) => e.kind !== 'termo' || e.answer), 'termo traz a resposta');
 });
 t('busca: termo leva ao primeiro item do módulo e todo destino existe na trilha', () => {
   same(JSON.stringify(go('cosseno')), '{"type":"item","id":"3b1b-algebra"}', 'o termo do cosseno leva ao começo do módulo de vetores');

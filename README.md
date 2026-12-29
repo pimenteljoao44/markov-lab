@@ -26,7 +26,7 @@ Funciona direto no navegador. Não tem instalação, conta nem servidor: nada do
 
 Só a fase em andamento abre sozinha; as outras ficam recolhidas, com o título e o progresso à vista, e abrem com um clique. A ficha **Onde você está** mostra o próximo passo, leva direto a ele e tem um índice das cinco fases. Na lista, o próximo passo vem marcado.
 
-**Hoje**, na ficha lateral, mostra quantos cartões vencem, a semana de estudo (de segunda a domingo, com meta de 4 dias) e a sequência de dias. **Procurar** (`Ctrl+K` ou `/`) acha um assunto, um laboratório ou um termo e leva até ele, abrindo a fase.
+**Hoje**, na ficha lateral, mostra quantos cartões vencem, a semana de estudo (de segunda a domingo, com meta de 4 dias) e a sequência de dias. Conta como dia de estudo marcar um item, escrever uma frase numa explicação, revisar um cartão ou usar um laboratório (dez ações, ou um desafio concluído). **Procurar** (`Ctrl+K` ou `/`) acha um assunto, um laboratório ou um termo e leva até ele, abrindo a fase. Um termo já mostra a resposta na própria busca.
 
 ### Revisão espaçada
 
@@ -34,9 +34,11 @@ Entender hoje não é lembrar daqui a um mês. Cada módulo que você começa li
 
 - Você responde de cabeça e diz o quanto lembrou: **Errei** (volta amanhã), **Difícil** (volta em metade do prazo), **Lembrei** (sobe uma caixa) ou **Fácil** (sobe duas). Os prazos são 1, 3, 7, 16, 35 e 80 dias.
 - No máximo 5 cartões novos por dia e 20 por rodada: revisar pouco e sempre vale mais que revisar muito de uma vez.
-- Tudo funciona pelo teclado: `Espaço` mostra a resposta e `1` a `4` respondem.
+- O cartão que você errou volta no fim da mesma rodada, até duas vezes. É treino: o prazo continua sendo amanhã.
+- Tudo funciona pelo teclado: `Espaço` mostra a resposta, `1` a `4` respondem e `Z` desfaz a última resposta.
+- Pode deixar duas abas abertas, ou a página aberta de um dia para o outro: cada resposta é somada ao que já está gravado, com a data do momento.
 
-O progresso fica guardado só no navegador. **Guardar cópia**, na trilha, gera um arquivo para levar a outro computador, com o progresso, o cronograma de revisão e os dias de estudo. **Baixar minhas explicações** junta tudo que você escreveu nos itens "Explique" em um documento só, para ler ou imprimir.
+O progresso fica guardado só no navegador. **Guardar cópia**, na trilha, gera um arquivo para levar a outro computador, com o progresso, o cronograma de revisão e os dias de estudo. **Abrir cópia** põe o que veio no arquivo no lugar do que estava no navegador, mantém o que o arquivo não tem e oferece **Desfazer** por alguns segundos. **Baixar minhas explicações** junta tudo que você escreveu nos itens "Explique" em um documento só, para ler ou imprimir.
 
 Os laboratórios de descida de gradiente, recuperação, laço do agente e permissões aparecem na trilha como "em construção" e entram um por vez. O código das fases 2 em diante é escrito em Python, no ambiente de verdade: a trilha diz o que precisa ficar pronto e você marca quando ficou.
 
@@ -154,7 +156,7 @@ O padrão de código, de design e de texto, e o passo a passo para criar um labo
 
 | Pasta | Conteúdo |
 |---|---|
-| `js/platform/` | O que é comum a todos: a trilha (`syllabus.js`, que agrupa as fases em trilhas), o progresso, o registro de laboratórios, a revisão espaçada (`review.js`, `cards.js`, `ReviewSession.js`), a busca (`search.js`, `Palette.js`), o store mínimo, o caderno de teoria, o dock de desafios e o índice dos painéis laterais |
+| `js/platform/` | O que é comum a todos: a trilha (`syllabus.js`, que agrupa as fases em trilhas), o progresso, o registro de laboratórios, a revisão espaçada (`review.js`, `cards.js`, `ReviewSession.js`), o que conta como dia de estudo (`studyDay.js`), a busca (`search.js`, `Palette.js`), o store mínimo, o caderno de teoria, o dock de desafios e o índice dos painéis laterais |
 | `js/boot.js` | Script comum, carregado antes dos módulos: encaminha links antigos de modelo e avisa quando a página não consegue iniciar |
 | `js/llm/` | Laboratório de LLM: motor de n-gramas e de sorteio, estado, desafios, caderno e componentes |
 | `js/vectors/` | Laboratório de vetores: motor (produto escalar, cosseno, distância, ranking), estado, desafios, caderno e componentes do plano |
@@ -183,7 +185,7 @@ Alguns programas do computador, como antivírus, acrescentam um script próprio 
 Para ver os testes no navegador, abra as páginas com o servidor rodando. O título da aba mostra `OK` ou `FALHOU`:
 
 - http://localhost:5173/tests/math.test.html testa o motor do Laboratório de Markov, a leitura de dados, a validação de arquivos, o desfazer, o link compartilhado, o quiz e todos os modelos da galeria.
-- http://localhost:5173/tests/platform.test.html testa a trilha, o progresso, a cópia de segurança o motor da revisão espaçada (datas, caixas, cota de cartões novos, sequência de dias), a busca da trilha, a proteção dos `id`s já publicados e os motores dos laboratórios de LLM (contagem, temperatura, top-k, top-p, sorteio e a ponte para o Laboratório de Markov) e de vetores (produto escalar, cosseno, ranking, desafios e caderno).
+- http://localhost:5173/tests/platform.test.html testa a trilha, o progresso, a cópia de segurança, o motor da revisão espaçada (datas, caixas, cota de cartões novos, sequência de dias), a busca da trilha, a proteção dos `id`s já publicados e os motores dos laboratórios de LLM (contagem, temperatura, top-k, top-p, sorteio e a ponte para o Laboratório de Markov) e de vetores (produto escalar, cosseno, ranking, desafios e caderno).
 - http://localhost:5173/tests/app.test.html abre o Laboratório de Markov numa janela e percorre os fluxos da interface: links, desfazer, rascunho do assistente, importação de CSV, teclado, contraste, celular e falhas ao carregar.
 - http://localhost:5173/tests/pages.test.html faz o mesmo com a trilha (incluindo a tela Hoje e a busca), a revisão e os laboratórios de LLM e de vetores.
 

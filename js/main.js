@@ -20,6 +20,7 @@ import { ModelStudio } from './components/ModelStudio.js';
 import { Notebook } from './components/Notebook.js';
 import { SideNav } from './platform/SideNav.js';
 import { initShortcuts } from './platform/Shortcuts.js';
+import { watchLab } from './platform/studyDay.js';
 import { CoursePanel } from './components/CoursePanel.js';
 import { buildModel } from './models/catalog.js';
 import { toast, undoToast, dismissActionToasts } from './components/Toast.js';
@@ -358,5 +359,7 @@ document.addEventListener('keydown', (e) => {
     switchLevel(+e.code.slice(-1));
   }
 });
+
+watchLab(); // usar o laboratório conta como dia de estudo
 
 document.documentElement.dataset.ready = '1';

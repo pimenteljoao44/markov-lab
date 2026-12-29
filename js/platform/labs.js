@@ -1,5 +1,6 @@
 // Registro dos laboratórios: o único lugar que sabe onde cada um mora e onde ele guarda o progresso.
 // Um laboratório sem `href` está planejado: aparece na trilha, mas não conta no progresso.
+// `tags` são as palavras que a pessoa procuraria e que o título e o resumo não trazem (usadas pela busca).
 import { CHALLENGES } from '../challenges/definitions.js';
 import { COURSE } from '../learn/course.js';
 import { LLM_CHALLENGES } from '../llm/challenges.js';
@@ -12,6 +13,7 @@ export const LABS = {
     title: 'Laboratório de Markov',
     href: 'markov.html',
     blurb: 'Modele um processo como estados e chances, simule e pergunte ao modelo.',
+    tags: 'matriz de transição, probabilidade, estado absorvente, distribuição estacionária, simulação',
     storage: ['markovlab:v3', 'markovlab:course', 'markovlab:coach'],
     counts: 'desafios e etapas de aula',
     progress: [
@@ -23,6 +25,7 @@ export const LABS = {
     title: 'Do Markov ao LLM',
     href: 'llm.html',
     blurb: 'Treine um modelo de linguagem contando palavras e veja temperatura, top-k e top-p mudarem o sorteio.',
+    tags: 'token, bigrama, contexto, semente, alucinação, entropia',
     storage: [LLM_KEY, 'llmlab:caderno'],
     counts: 'desafios',
     progress: [{ key: LLM_KEY, field: 'completed', ids: LLM_CHALLENGES.map((c) => c.id) }],
@@ -31,6 +34,7 @@ export const LABS = {
     title: 'Vetores e similaridade',
     href: 'vectors.html',
     blurb: 'Arraste setas no plano, compare produto escalar, cosseno e distância, e faça uma busca por significado.',
+    tags: 'embedding, busca semântica, norma, álgebra linear, similaridade',
     storage: [VEC_KEY, 'vectorlab:caderno'],
     counts: 'desafios',
     progress: [{ key: VEC_KEY, field: 'completed', ids: VEC_CHALLENGES.map((c) => c.id) }],

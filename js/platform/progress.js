@@ -124,21 +124,35 @@ export function syncReview(trail, today, storage = localStorage) {
   return { deck, review };
 }
 
+/** Todas as chaves que a plataforma usa: as da trilha e as de cada laboratório. */
+const platformKeys = () => [...OWN_KEYS, ...Object.values(LABS).flatMap((lab) => lab.storage || [])];
+
 /** Tudo que a plataforma guarda neste navegador, para levar a outro computador ou guardar cópia. */
 export function exportAll(storage = localStorage) {
-  const keys = [...OWN_KEYS, ...Object.values(LABS).flatMap((lab) => lab.storage || [])];
   const data = {};
-  for (const key of keys) {
+  for (const key of platformKeys()) {
     const raw = storage.getItem(key);
     if (raw !== null) data[key] = raw;
   }
   return { format: 'caderno-ia', version: 1, data };
 }
 
-/** Recoloca uma cópia. Só aceita as chaves que a própria plataforma usa e só JSON válido. */
+/** Volta exatamente ao que exportAll guardou: o que não existia naquele momento é apagado. Serve só para desfazer. */
+export function rollback(copy, storage = localStorage) {
+  for (const key of platformKeys()) {
+    if (key in copy.data) storage.setItem(key, copy.data[key]);
+    else storage.removeItem(key);
+  }
+}
+
+/**
+ * Recoloca uma cópia. Só aceita as chaves que a própria plataforma usa e só JSON válido. O que o arquivo não traz
+ * fica como está: uma cópia feita antes de existir a revisão não pode apagar o cronograma de hoje.
+ */
 export function importAll(file, storage = localStorage) {
   if (file?.format !== 'caderno-ia' || typeof file.data !== 'object' || !file.data) throw new Error('Este arquivo não é uma cópia do caderno.');
-  const allowed = new Set([...OWN_KEYS, ...Object.values(LABS).flatMap((lab) => lab.storage || [])]);
+  const allowed = new Set(platformKeys());
+  const before = exportAll(storage);
   let restored = 0;
   for (const [key, raw] of Object.entries(file.data)) {
     if (!allowed.has(key) || typeof raw !== 'string') continue;
@@ -147,7 +161,12 @@ export function importAll(file, storage = localStorage) {
     } catch {
       continue;
     }
-    storage.setItem(key, raw);
+    try {
+      storage.setItem(key, raw);
+    } catch {
+      rollback(before, storage); // meia cópia seria pior que nenhuma
+      throw new Error('O navegador não deixou guardar a cópia inteira. Nada foi mudado.');
+    }
     restored++;
   }
   if (!restored) throw new Error('A cópia não tem nada que este caderno reconheça.');

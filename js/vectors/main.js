@@ -9,6 +9,7 @@ import { LabNotebook } from '../platform/LabNotebook.js';
 import { LabDock } from '../platform/LabDock.js';
 import { SideNav } from '../platform/SideNav.js';
 import { initShortcuts } from '../platform/Shortcuts.js';
+import { watchLab } from '../platform/studyDay.js';
 import { renderTex } from '../util.js';
 
 const $ = (id) => document.getElementById(id);
@@ -102,5 +103,7 @@ window.addEventListener('pagehide', () => {
   saveTimer = null;
   store.save();
 });
+
+watchLab(); // usar o laboratório conta como dia de estudo
 
 document.documentElement.dataset.ready = '1';

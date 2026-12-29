@@ -92,9 +92,10 @@ O `success` de cada desafio é onde a lição fica escrita: diz o que a pessoa a
 1. Escreva o motor e os testes dele em `tests/platform.test.html`. Só siga quando os números baterem com a conta feita à mão.
 2. Crie `js/<nome>/state.js`, os desafios e o caderno.
 3. Crie `<nome>.html` copiando a moldura de `llm.html` (política de segurança, `js/boot.js`, cabeçalho, folha, fichas, dock) e ligue o índice dos painéis laterais com `js/platform/SideNav.js` e `css/<nome>.css` só com o que for próprio.
-4. Registre em `js/platform/labs.js`: `href`, as chaves de `localStorage` e de onde vem o progresso. O item correspondente já existe em `syllabus.js` como planejado.
-5. Escreva os testes de fluxo em `tests/pages.test.html`: abre, não fala com outro site, sobrevive a recarregar, sobrevive a salvamento corrompido, cabe no celular, todo controle tem nome.
-6. Rode `python tests/run.py`.
+4. Chame `watchLab()` (`js/platform/studyDay.js`) no fim do ponto de entrada, para o uso contar como dia de estudo, e ponha o link no topo de `index.html`. Há teste para os dois.
+5. Registre em `js/platform/labs.js`: `href`, as chaves de `localStorage`, de onde vem o progresso e, em `tags`, as palavras que a pessoa procuraria. O item correspondente já existe em `syllabus.js` como planejado.
+6. Escreva os testes de fluxo em `tests/pages.test.html`: abre, não fala com outro site, sobrevive a recarregar, sobrevive a salvamento corrompido, cabe no celular, todo controle tem nome.
+7. Rode `python tests/run.py`.
 
 ### Quando não criar um laboratório
 
@@ -102,8 +103,9 @@ Quando o assunto é um documento (política, plano, lista de verificação) ou c
 
 ## Mexendo na trilha
 
-- `id` de item nunca muda depois de publicado: é a chave do progresso de quem já está estudando. O mesmo vale para o `id` de um cartão de revisão (`js/platform/cards.js`): é a chave do cronograma. Há teste com a lista dos ids publicados.
+- `id` de item nunca muda depois de publicado: é a chave do progresso de quem já está estudando. O mesmo vale para o `id` de um cartão de revisão (`js/platform/cards.js`): é a chave do cronograma. Há teste com a lista dos ids publicados, de itens e de cartões: ao publicar cartões novos, acrescente os ids à lista `PUBLISHED_CARDS`.
 - A trilha é uma lista de trilhas (`TRACKS` em `syllabus.js`), cada uma com suas fases. Trilha nova entra no fim da lista, com prefixo nos ids de fase, módulo e item; a Fase 0 de matemática e os laboratórios de matemática não mudam de lugar.
+- O que está gravado no `localStorage` é a verdade, não a memória da página: antes de gravar por cima, leia de novo, porque outra aba pode ter mudado. E a data de hoje se pergunta na hora (`currentDay()`), nunca se guarda ao abrir a página.
 - Módulo novo traz cartões em `cards.js`: um termo por conceito, em pergunta e resposta curtas, com exemplo de ERP em geral. O teste exige que todo módulo tenha pelo menos um.
 - Todo módulo termina com um item `explica`. Há teste para isso.
 - Link novo é conferido antes de entrar, e a data no topo de `syllabus.js` é atualizada.

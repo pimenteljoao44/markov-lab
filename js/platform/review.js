@@ -148,12 +148,17 @@ export function whenText(days) {
   return days === 1 ? 'amanhã' : `em ${days} dias`;
 }
 
-/** O primeiro dia futuro em que algum cartão do baralho vence, ou null quando não há nenhum agendado. */
+/**
+ * O primeiro dia futuro em que haverá o que revisar, ou null quando não há nada pela frente.
+ * Cartão novo que sobrou da cota de hoje entra amanhã: sem contar com ele, a tela mandaria a pessoa
+ * voltar em três dias com cartões esperando por ela no dia seguinte.
+ */
 export function nextDueDay(deck, review, today) {
   let best = null;
   for (const card of deck) {
     const state = review.cards[card.id];
-    if (state && state.due > today && (best === null || state.due < best)) best = state.due;
+    const day = state ? state.due : card.delay === 0 ? addDays(today, 1) : null;
+    if (day && day > today && (best === null || day < best)) best = day;
   }
   return best;
 }
@@ -165,6 +170,24 @@ export function answer(review, card, grade, today) {
   const intro = prev ? review.intro : { day: today, n: (review.intro.day === today ? review.intro.n : 0) + 1 };
   return { cards: { ...review.cards, [card.id]: state }, intro };
 }
+
+/**
+ * Desfaz uma resposta: o cartão volta ao estado `before`, ou some do cronograma se era novo, e a cota de novos é devolvida.
+ * Mexe só nesse cartão, porque os outros podem ter sido respondidos em outra aba nesse meio-tempo.
+ */
+export function undoAnswer(review, id, before, today) {
+  const cards = { ...review.cards };
+  if (before) {
+    cards[id] = before;
+    return { ...review, cards };
+  }
+  delete cards[id];
+  const intro = review.intro.day === today ? { day: today, n: Math.max(0, review.intro.n - 1) } : review.intro;
+  return { cards, intro };
+}
+
+/** Quantos cartões tiveram a última resposta neste dia. */
+export const reviewedOn = (review, day) => Object.values(review.cards).filter((state) => state.last === day).length;
 
 // ── registro de dias de estudo
 
@@ -258,7 +281,7 @@ export function saveLog(days, storage = localStorage) {
   }
 }
 
-/** Marca hoje como dia de estudo no armazenamento. Chamado quando a pessoa faz algo que conta (marcar, escrever, revisar). */
+/** Marca o dia como dia de estudo no armazenamento. Quem decide o que conta como estudo é studyDay.js. */
 export function touchToday(today, storage = localStorage) {
   const days = loadLog(storage);
   const next = logDay(days, today);

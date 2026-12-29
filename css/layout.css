@@ -79,6 +79,14 @@ code { font-family: var(--mono); font-size: .92em; background: var(--line-soft);
 
 .dock { padding: 10px 18px 12px; }
 
+/* Entre o tablet e o notebook largo não cabem as abas inteiras: sem encolhê-las, elas cobrem o link "Trilha". */
+@media (min-width: 1181px) and (max-width: 1365px) {
+  .topbar { gap: 14px; }
+  .tab { padding-left: 10px; padding-right: 12px; gap: 7px; }
+  .tab-sub { display: none; }
+  .tab.cleared .tab-name::after { content: ' ✓'; color: var(--ok-ink); }
+}
+@media (min-width: 1181px) and (max-width: 1260px) { .xp { display: none; } } /* a mesma conta está no Caderno e na trilha */
 @media (max-width: 1180px) {
   body { overflow: auto; }
   .app { height: auto; min-height: 100vh; }
