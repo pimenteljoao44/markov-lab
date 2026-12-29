@@ -70,8 +70,10 @@ function estimate(rand) {
   const b = between(rand, 11, 98) * 100 + between(rand, 1, 99);
   const [ra, rb] = [Math.round(a / 10) * 10, Math.round(b / 1000) * 1000 || 1000];
   const near = ra * rb;
-  const options = [near / 10, near, near * 10].map((n) => `cerca de ${fmt(Math.round(n))}`);
-  return { prompt: `Sem fazer a conta exata: ${fmt(a)} pedidos por dia, cada um de R$ ${fmt(b)}. Quanto dá por dia?`, options, answer: 1, how: `Arredondo: ${fmt(ra)} × ${fmt(rb)} = ${fmt(near)}. O exato é ${fmt(a * b)}, da mesma ordem.` };
+  // A certa cai em qualquer posição: se fosse sempre a do meio, em dois dias ninguém mais precisaria estimar.
+  const answer = Math.floor(rand() * 3);
+  const options = [0, 1, 2].map((i) => `cerca de ${fmt(near * 10 ** (i - answer))}`);
+  return { prompt: `Sem fazer a conta exata: ${fmt(a)} pedidos por dia, cada um de R$ ${fmt(b)}. Quanto dá por dia?`, options, answer, how: `Arredondo: ${fmt(ra)} × ${fmt(rb)} = ${fmt(near)}. O exato é ${fmt(a * b)}, da mesma ordem.` };
 }
 
 const CONTA = {

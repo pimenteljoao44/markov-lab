@@ -1294,6 +1294,23 @@ t('treino: em cinco mil perguntas, a resposta é única, digitável e a conta ab
     if (q.paper) same(build(q.paper[0], String(q.paper[1]), String(q.paper[2])).result, String(q.answer), q.prompt);
   }
 });
+t('treino: a posição da resposta certa não entrega a resposta', () => {
+  const seen = {};
+  for (let i = 0; i < 6000; i++) {
+    const q = question(i % 2 ? 'logica' : 'conta', 1 + (i % 5), calcRand);
+    if (!q.options) continue;
+    const key = `${q.kind} ${q.level}`;
+    (seen[key] ||= q.options.map(() => 0))[q.answer]++;
+    if (q.kind === 'conta') {
+      const value = (o) => Number(o.replace(/\D/g, ''));
+      const [a, b] = q.prompt.replace(/\./g, '').match(/\d+/g).map(Number);
+      const off = (o) => Math.abs(Math.log10(value(o) / (a * b)));
+      same(q.options.indexOf([...q.options].sort((x, y) => off(x) - off(y))[0]), q.answer, `a mais próxima de ${a * b}: ${q.options.join(' | ')}`);
+    }
+  }
+  for (const [key, counts] of Object.entries(seen)) for (const n of counts) assert(n / counts.reduce((x, y) => x + y) > 0.15, `${key}: ${counts.join(', ')}`);
+  assert(Object.keys(seen).some((k) => k.startsWith('conta')), 'há estimativas');
+});
 t('treino: cinco perguntas diferentes, e o nível sobe com tudo certo e desce com quase nada', () => {
   for (let i = 0; i < 200; i++) same(new Set(buildSet({ conta: 1, logica: 1 }, calcRand).map((q) => q.prompt)).size, 5, 'sem repetir na mesma sessão');
   const run = (conta, logica) => [...conta].map((c) => ({ kind: 'conta', ok: c === '1' })).concat([{ kind: 'logica', ok: logica[0] === '1' }, { kind: 'codigo', ok: logica[1] === '1' }]);
