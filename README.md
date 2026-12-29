@@ -8,8 +8,9 @@ Funciona direto no navegador. Não tem instalação, conta nem servidor: nada do
 
 | Página | O que é |
 |---|---|
-| **Trilha** (`index.html`) | As cinco fases, o que fazer hoje, o próximo passo e o seu progresso. É a página inicial. |
+| **Hoje e a trilha** (`index.html`) | A sessão de hoje, em até três passos, e embaixo o mapa das cinco fases. É a página inicial. |
 | **Revisão** (`revisar.html`) | Cartões de termos e das suas próprias explicações, no ritmo certo para não esquecer. |
+| **Entrega** (`entrega.html`) | Modelo para preencher e levar ao trabalho o que você estudou. Hoje há um: a ficha para avaliar um número anunciado por fornecedor. |
 | **Laboratório de Markov** (`markov.html`) | Modele qualquer processo como estados e chances, simule e pergunte ao modelo. |
 | **Do Markov ao LLM** (`llm.html`) | Treine um modelo de linguagem contando palavras e veja temperatura, top-k e top-p mudarem o sorteio. |
 | **Vetores e similaridade** (`vectors.html`) | Arraste setas no plano, compare produto escalar, cosseno e distância e faça uma busca por significado entre dez textos. |
@@ -24,9 +25,13 @@ Funciona direto no navegador. Não tem instalação, conta nem servidor: nada do
 | 3 | Governar: segurança e conformidade | Rascunho de política de governança de agentes |
 | 4 | Levar para as pessoas | Plano de capacitação por papel |
 
-Só a fase em andamento abre sozinha; as outras ficam recolhidas, com o título e o progresso à vista, e abrem com um clique. A ficha **Onde você está** mostra o próximo passo, leva direto a ele e tem um índice das cinco fases. Na lista, o próximo passo vem marcado.
+Só a fase em andamento abre sozinha; as outras ficam recolhidas, com o título e o progresso à vista, e abrem com um clique. A ficha **Onde você está** tem o progresso e um índice das cinco fases. Na lista, o próximo passo vem marcado.
 
-**Hoje**, na ficha lateral, mostra quantos cartões vencem, a semana de estudo (de segunda a domingo, com meta de 4 dias) e a sequência de dias. Conta como dia de estudo marcar um item, escrever uma frase numa explicação, revisar um cartão ou usar um laboratório (dez ações, ou um desafio concluído). **Procurar** (`Ctrl+K` ou `/`) acha um assunto, um laboratório ou um termo e leva até ele, abrindo a fase. Um termo já mostra a resposta na própria busca.
+**A sessão de hoje** diz o que fazer agora e o que vem depois: revisar os cartões que vencem, dar o próximo passo e explicar o que viu. Cada tela leva à seguinte: o laboratório termina em "explicar o que você viu", e a revisão, no próximo passo. O Laboratório de Markov é comprido, então só o essencial dele (o nível 1 e a primeira aula) é preciso para seguir; o resto volta no fim, para aprofundar.
+
+**Conferir a própria resposta.** Nos módulos de vetores e de promessa de fornecedor, depois de escrever a explicação você abre a lista do que uma boa resposta traz, marca o que está lá e revê o que faltou.
+
+Ao lado ficam a semana de estudo (de segunda a domingo, com meta de 4 dias) e a sequência de dias. Conta como dia de estudo marcar um item, escrever uma frase numa explicação, revisar um cartão ou usar um laboratório (dez ações, ou um desafio concluído). **Procurar** (`Ctrl+K` ou `/`) acha um assunto, um laboratório ou um termo e leva até ele, abrindo a fase. Um termo já mostra a resposta na própria busca.
 
 ### Revisão espaçada
 
@@ -156,7 +161,7 @@ O padrão de código, de design e de texto, e o passo a passo para criar um labo
 
 | Pasta | Conteúdo |
 |---|---|
-| `js/platform/` | O que é comum a todos: a trilha (`syllabus.js`, que agrupa as fases em trilhas), o progresso, o registro de laboratórios, a revisão espaçada (`review.js`, `cards.js`, `ReviewSession.js`), o que conta como dia de estudo (`studyDay.js`), a busca (`search.js`, `Palette.js`), o store mínimo, o caderno de teoria, o dock de desafios e o índice dos painéis laterais |
+| `js/platform/` | O que é comum a todos: a trilha (`syllabus.js`, que agrupa as fases em trilhas), o progresso, o registro de laboratórios, a revisão espaçada (`review.js`, `cards.js`, `ReviewSession.js`), a sessão de hoje (`session.js`), o menu (`SiteNav.js`), a autocorreção (`rubrics.js`), as entregas (`templates.js`, `WorkSheet.js`), o que conta como dia de estudo (`studyDay.js`), a busca (`search.js`, `Palette.js`), o store mínimo, o caderno de teoria, o dock de desafios e o índice dos painéis laterais |
 | `js/boot.js` | Script comum, carregado antes dos módulos: encaminha links antigos de modelo e avisa quando a página não consegue iniciar |
 | `js/llm/` | Laboratório de LLM: motor de n-gramas e de sorteio, estado, desafios, caderno e componentes |
 | `js/vectors/` | Laboratório de vetores: motor (produto escalar, cosseno, distância, ranking), estado, desafios, caderno e componentes do plano |

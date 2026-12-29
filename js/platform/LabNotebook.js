@@ -77,6 +77,18 @@ export class LabNotebook {
     }
   }
 
+  /** `#conceito=<id>` no endereço (vindo de um cartão de revisão) abre o caderno já no conceito. */
+  followHash() {
+    const follow = () => {
+      const id = location.hash.match(/^#conceito=([\w-]+)$/)?.[1];
+      if (!id || !Object.hasOwn(this.tips, id)) return;
+      history.replaceState(null, '', location.pathname + location.search);
+      this.open(id);
+    };
+    window.addEventListener('hashchange', follow);
+    follow();
+  }
+
   section(topic) {
     const items = Object.entries(this.tips).filter(([, tip]) => tip.topic === topic);
     return `<section><h3>${escapeHtml(topic)}</h3>${items

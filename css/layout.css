@@ -25,12 +25,28 @@ code { font-family: var(--mono); font-size: .92em; background: var(--line-soft);
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: end;
-  gap: 28px;
-  padding: 14px 18px 0;
+  gap: 0 28px;
+  padding: 6px 18px 0;
   position: relative;
-  z-index: 2;
+  z-index: 7;
 }
-.brand, .top-actions { padding-bottom: 12px; }
+.brand, .top-actions { padding-bottom: 10px; }
+
+/* Menu do caderno: a mesma linha em todas as páginas. O que é só de um laboratório fica na linha do título dele. */
+.site-nav { grid-column: 1 / -1; display: flex; align-items: center; gap: 2px; min-height: 30px; margin: 0 -8px 4px; font-size: 13.5px; }
+.site-nav > a, .site-nav summary, .nav-keys {
+  display: inline-flex; align-items: center; min-height: 28px; padding: 0 9px; border: 0; border-radius: 8px;
+  background: none; color: var(--ink-2); font-weight: 600; text-decoration: none; cursor: pointer; white-space: nowrap; list-style: none;
+}
+.site-nav summary::-webkit-details-marker { display: none; }
+.site-nav summary::after { content: ''; width: .38em; height: .38em; margin: 0 0 .2em .45em; border-right: 2px solid; border-bottom: 2px solid; transform: rotate(45deg); }
+.site-nav > a:hover, .site-nav summary:hover, .nav-keys:hover { background: var(--card); color: var(--ink); }
+.site-nav > a[aria-current], .nav-labs.current summary { color: var(--ink); border-radius: 0; background: linear-gradient(var(--ink), var(--ink)) bottom / calc(100% - 14px) 2.5px no-repeat; }
+.nav-keys { margin-left: auto; font-size: 13px; }
+.nav-labs { position: relative; }
+.nav-pop { position: absolute; left: 0; top: calc(100% + 4px); z-index: 8; display: grid; min-width: 230px; padding: 6px; background: var(--card); border: 1.5px solid var(--ink); border-radius: 10px; box-shadow: 0 3px 0 rgba(31, 42, 68, .2); }
+.nav-pop a { padding: 8px 10px; border-radius: 6px; color: var(--ink); font-weight: 600; text-decoration: none; }
+.nav-pop a:hover, .nav-pop a[aria-current] { background: var(--line-soft); }
 
 .workspace {
   display: grid;
@@ -81,7 +97,7 @@ code { font-family: var(--mono); font-size: .92em; background: var(--line-soft);
 
 /* Entre o tablet e o notebook largo não cabem as abas inteiras: sem encolhê-las, elas cobrem o link "Trilha". */
 @media (min-width: 1181px) and (max-width: 1365px) {
-  .topbar { gap: 14px; }
+  .topbar { column-gap: 14px; }
   .tab { padding-left: 10px; padding-right: 12px; gap: 7px; }
   .tab-sub { display: none; }
   .tab.cleared .tab-name::after { content: ' ✓'; color: var(--ok-ink); }
@@ -98,7 +114,12 @@ code { font-family: var(--mono); font-size: .92em; background: var(--line-soft);
   .brand p { display: none; }
 }
 @media (max-width: 720px) {
-  .topbar { grid-template-columns: 1fr; padding: 10px 12px 0; }
+  .topbar { grid-template-columns: 1fr; padding: 4px 12px 0; }
+  .site-nav { justify-content: space-between; gap: 0; min-height: 44px; margin: 0 -6px; }
+  .site-nav > a, .site-nav summary { min-height: 44px; padding: 0 6px; }
+  .nav-pop a { min-height: 44px; display: flex; align-items: center; }
+  .nav-pop { left: 50%; transform: translateX(-50%); }
+  @media (max-width: 359px) { .site-nav { font-size: 12.5px; } .site-nav > a, .site-nav summary { padding: 0 3px; } }
   .brand, .top-actions { padding-bottom: 4px; }
   .top-actions { justify-content: space-between; flex-wrap: wrap; }
   .xp { margin-right: 0; }
@@ -106,8 +127,6 @@ code { font-family: var(--mono); font-size: .92em; background: var(--line-soft);
   .workspace { padding: 0 10px; }
   .key { display: none !important; }
   .dock { position: static; padding: 12px 10px 16px; }
-  .dock-inner { grid-template-columns: auto minmax(0, 1fr); gap: 10px 12px; padding: 12px; }
-  .ch-num { width: 38px; height: 38px; font-size: 17px; }
   .ch-actions { grid-column: 1 / -1; flex-wrap: wrap; justify-content: space-between; }
   .ch-progress { width: 110px; }
   .tab { padding: 7px 10px 8px 9px; gap: 7px; }

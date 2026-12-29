@@ -1,0 +1,13 @@
+/* Folha de uma entrega e lista de autocorreção: o que a pessoa escreve, com a orientação ao lado. */
+
+.ws-privacy { margin: 12px 0 0; padding: 8px 12px; border-left: 4px solid var(--pen-ink); border-radius: 8px; background: var(--pen-soft); font-size: 13.5px; }
+.ws-field { margin-top: 18px; }
+.ws-field label { font-size: 15.5px; font-weight: 700; }
+.ws-field small { display: block; margin: 1px 0 5px; font-size: 13px; color: var(--ink-2); }
+.ws-ex { display: block; color: var(--ink-3); font-style: italic; }
+/* O campo cresce com o texto onde o navegador sabe fazer isso; nos outros, continua dando para puxar o canto. */
+.ws-field .field.area { width: 100%; min-height: 56px; field-sizing: content; }
+.ws-ready { margin-top: 20px; padding: 10px 14px; border-radius: 10px; background: var(--line-soft); }
+.ws-ready h3 { margin: 0; font-size: 14px; }
+.ws-ready ul { margin: 4px 0 0; padding-left: 18px; font-size: 13.5px; }
+.ws-status { margin: 14px 0 0; font-size: 13.5px; color: var(--ink-2); }

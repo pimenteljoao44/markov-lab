@@ -23,6 +23,21 @@
   background-size: 120px 120px, 120px 120px, 24px 24px, 24px 24px;
   background-position: -1px -1px;
 }
+/* ───────── A sessão de hoje ───────── */
+/* É a primeira coisa da página e a única com botão cheio: responde "o que eu faço agora?" antes de qualquer lista. */
+.session { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 6px 28px; align-items: start; padding: 14px 20px 16px; background: var(--card); border: 1.5px solid var(--ink); border-radius: var(--r); box-shadow: 0 3px 0 rgba(31, 42, 68, .16); }
+.session h2 { margin: 0; font-family: var(--display); font-weight: 400; font-size: 22px; line-height: 1.2; }
+.ss-note { margin: 4px 0 0; font-size: 14px; color: var(--ink-2); }
+.ss-steps { margin: 8px 0 0; padding: 0; list-style: none; }
+.ss-steps li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; padding: 7px 10px; border-radius: 10px; }
+.ss-steps li.now { background: var(--marker-soft); box-shadow: inset 4px 0 0 var(--ink); }
+.ss-steps li.done { color: var(--ink-2); }
+.ss-num { display: grid; place-items: center; width: 26px; height: 26px; border: 1.5px solid var(--ink-3); border-radius: 50%; font-family: var(--display); font-size: 13px; background: #fff; color: var(--ink-2); }
+.now .ss-num { border-color: var(--ink); color: var(--ink); }
+.done .ss-num { background: var(--ok-ink); border-color: var(--ok-ink); color: #fff; }
+.ss-steps small { display: block; font-size: 12.5px; color: var(--ink-2); }
+.ss-side { display: grid; gap: 8px; }
+.ss-how summary { min-height: 24px; font-size: 13.5px; font-weight: 700; cursor: pointer; }
 .trail-side { position: sticky; top: 0; display: flex; flex-direction: column; gap: 14px; }
 
 .trail-intro h2 { margin: 0; font-family: var(--display); font-weight: 400; font-size: 26px; line-height: 1.15; }
@@ -53,7 +68,7 @@
 .ph-prog .ch-progress { width: 110px; }
 .ph-prog .ch-fill, .ch-progress.wide .ch-fill { background: var(--ink); }
 .phase.complete .ch-fill { background: var(--ok); }
-.ph-deliver { margin: 10px 0 0; padding: 6px 10px; border-radius: 8px; background: var(--marker-soft); font-size: 13.5px; color: var(--ink); }
+.ph-deliver { margin: 10px 0 0; padding: 6px 10px; border-radius: 8px; background: var(--line-soft); font-size: 13.5px; color: var(--ink); }
 
 /* ───────── Módulos ───────── */
 .modules { display: grid; gap: 12px; margin-top: 12px; }
@@ -61,8 +76,12 @@
 .module h4 { margin: 0; font-size: 15.5px; font-weight: 700; }
 .problem { margin: 6px 0 8px; padding-left: 10px; border-left: 3px solid var(--c); font-size: 13.5px; color: var(--ink-2); }
 .problem b { display: block; font-size: 11.5px; letter-spacing: .04em; text-transform: uppercase; color: var(--c-ink); }
+.use { margin: 0 0 8px; padding-left: 13px; font-size: 13.5px; color: var(--ink-2); }
+.use b { color: var(--ink); }
 .items { margin: 0; padding: 0; list-style: none; }
 .item { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; align-items: start; gap: 4px 12px; padding: 9px 4px; border-top: 1px dashed var(--line); border-radius: 6px; }
+/* Amarelo é a cor do próximo passo: nos outros itens o botão de abrir é comum. */
+.item:not(.next) .btn-marker { background: #fff; }
 .item.spot { outline: 3px solid var(--marker); outline-offset: 2px; }
 /* O próximo passo: marca-texto e um traço, para ser achado sem depender só da cor. */
 .item.next { background: var(--marker-soft); box-shadow: inset 4px 0 0 var(--ink); padding-left: 10px; }
@@ -73,12 +92,29 @@
 .it-body small { display: block; margin-top: 1px; font-size: 12.5px; color: var(--ink-2); }
 .it-body .field.area { width: 100%; margin-top: 6px; }
 .it-count { font-family: var(--mono); }
+.it-body .it-about { margin-top: 3px; }
+.it-model { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 6px 0 0; }
+.it-model .btn { text-decoration: none; }
+
+/* Autocorreção: a lista fica logo abaixo da resposta, para as duas serem lidas juntas. */
+.rb-box:not(:empty) { margin-top: 8px; }
+.rb { margin: 0; padding: 10px 14px 12px; border: 1.5px solid var(--ink-3); border-radius: 10px; }
+.rb legend { padding: 0 6px; font-weight: 700; }
+.rb-tip, .rb-sum { margin: 0 0 6px; font-size: 13px; color: var(--ink-2); }
+.rb-sum { margin: 8px 0; font-weight: 700; color: var(--ink); }
+.rb ul { margin: 0; padding: 0; list-style: none; }
+.rb li { padding: 6px 0; border-top: 1px dashed var(--line); }
+.rb label { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: start; cursor: pointer; }
+.rb input { width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--ok-ink); }
+.rb details { margin: 2px 0 0 30px; font-size: 13px; color: var(--ink-2); }
+.rb summary { min-height: 24px; cursor: pointer; font-weight: 600; }
+.rb details p { margin: 2px 0 4px; }
 .item.done .it-body > b, .item.done .it-body > a { text-decoration: line-through; text-decoration-color: var(--ok); text-decoration-thickness: 2px; }
 .item[data-kind="explica"].done .it-body b { text-decoration: none; }
 .item.done .it-count { color: var(--ok-ink); }
 
 .kind { display: inline-block; justify-self: start; margin-top: 1px; padding: 1px 8px; border-radius: 999px; border: 1.5px solid var(--line); font-size: 11.5px; font-weight: 700; color: var(--ink-2); background: #fff; white-space: nowrap; }
-.kind[data-kind="lab"] { border-color: var(--ink); background: var(--marker); color: var(--ink); }
+.kind[data-kind="lab"] { border-color: var(--ink); background: var(--ink); color: #fff; }
 .kind[data-kind="entrega"], .kind[data-kind="pratica"] { border-color: var(--ink); color: var(--ink); }
 .kind[data-kind="explica"] { border-color: var(--pen-ink); color: var(--pen-ink); }
 
@@ -89,25 +125,22 @@
 /* ───────── Fichas laterais ───────── */
 .total-pct { font-family: var(--display); font-size: 19px; }
 .ch-progress.wide { width: 100%; margin: 4px 0 12px; }
+.trail-side .ch-progress.wide { margin-bottom: 0; }
 .next-label { margin: 0; font-size: 11.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3); }
-.next-title { margin: 2px 0; font-size: 15px; font-weight: 700; }
+.next-title { font-size: 15px; font-weight: 700; }
 .trail-side .card-sub { margin-bottom: 10px; }
 .method { margin: 4px 0 0; padding-left: 20px; font-size: 13.5px; color: var(--ink-2); }
 .method li { margin: 6px 0; }
 .method b { color: var(--ink); }
 .trail-side .tool-row { margin-bottom: 0; }
-.trail-side .next-actions { margin-bottom: 14px; }
 .trail-side .notes-sub { margin-top: 12px; }
 .backup-note { margin: 0 0 10px; font-size: 13px; color: var(--ink-2); }
 .backup-note.warn { padding: 6px 10px; border-radius: 8px; border-left: 4px solid var(--ink); background: var(--marker-soft); color: var(--ink); }
 
 /* Hoje: revisões, semana de estudo e sequência. */
-.today { margin: 0 0 14px; padding: 10px 0 0; border-top: 1.5px solid var(--line-soft); }
-.rv-line { margin: 2px 0 8px; font-size: 14px; }
-.rv-line b { font-family: var(--mono); }
-.today .tool-row { margin-bottom: 10px; }
-/* Revisar é a ação de todo dia: no celular o botão tem tamanho de dedo. */
-@media (max-width: 720px), (pointer: coarse) { .today .btn { min-height: 44px; } }
+.rv-line { margin: 6px 0 0; font-size: 13.5px; color: var(--ink-2); }
+/* No celular, os botões da sessão têm tamanho de dedo. */
+@media (max-width: 720px), (pointer: coarse) { .session .btn { min-height: 44px; } }
 .today-week { margin: 4px 0 6px; font-size: 13px; color: var(--ink-2); }
 .today-week b { font-family: var(--mono); color: var(--ink); }
 .week { display: flex; gap: 4px; margin: 0; padding: 0; list-style: none; }
@@ -135,20 +168,30 @@
 
 @media (max-width: 1180px) {
   .trail-main { grid-template-columns: minmax(0, 1fr); overflow: visible; }
-  /* Em tela estreita, só "Onde você está" vem antes da trilha; o resto vai para o fim. */
-  .trail-side { display: contents; }
-  .trail-side > .card:first-child { order: -1; }
+  /* Em tela estreita a sessão vem primeiro, depois a trilha; as fichas vão para o fim. */
+  .trail-side { position: static; }
 }
 @media (max-width: 720px) {
   .trail-main { padding: 0 10px 14px; }
-  .trail-sheet { padding: 14px 12px 16px; }
+  .session { grid-template-columns: minmax(0, 1fr); padding: 12px 12px 14px; }
+  .ss-steps li { grid-template-columns: 28px minmax(0, 1fr); }
+  .ss-steps li > .btn { grid-column: 1 / -1; justify-content: center; }
+  .ss-steps li > .text-btn { display: none; } /* o passo de agora basta: os outros chegam na vez deles */
+  .trail-sheet { padding: 14px 8px 16px; }
   .trail-intro h2 { font-size: 21px; }
-  .phase { padding: 16px 12px 12px; }
+  .phase { padding: 16px 10px 10px; }
+  /* Moldura dentro de moldura come a largura do texto: aqui o módulo é só um traço em cima. */
+  .module { padding: 12px 0 4px; border: 0; border-top: 1.5px solid var(--line); border-radius: 0; }
+  .rb { padding: 8px 10px 12px; }
+  .rb details { margin-left: 34px; }
   .ph-head { grid-template-columns: auto minmax(0, 1fr); }
   .ph-prog { grid-column: 1 / -1; }
   .ph-prog .ch-progress { flex: 1; width: auto; }
   .item { grid-template-columns: minmax(0, 1fr) auto; }
   .kind { grid-column: 1 / -1; }
   .it-check { min-height: 24px; }
-  .it-check input { width: 24px; height: 24px; }
+  .it-check input, .rb input { width: 24px; height: 24px; }
+  .rb label { min-height: 44px; }
+  .rb summary { min-height: 36px; padding-top: 6px; }
+  .it-model .btn { min-height: 44px; }
 }

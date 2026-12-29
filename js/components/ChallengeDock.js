@@ -4,11 +4,14 @@ import { escapeHtml, keepFocus } from '../util.js';
 import { forLevel, activeChallenge, byId, context, say } from '../challenges/definitions.js';
 import { toast, burst } from './Toast.js';
 import { studiedToday } from '../platform/studyDay.js';
+import { nextButton } from '../platform/LabDock.js';
 
 export class ChallengeDock {
-  constructor(el, { onComplete } = {}) {
+  /** exit(nível) diz para onde ir quando os desafios do nível acabam: { label, href } ou { label, run }. */
+  constructor(el, { onComplete, exit } = {}) {
     this.el = el;
     this.onComplete = onComplete;
+    this.exit = exit;
     this.renderedId = null;
     el.addEventListener('click', (e) => this.onClick(e));
     subscribe((s, t) => {
@@ -62,7 +65,7 @@ export class ChallengeDock {
             .join('')}</div>
           ${!done && hintsShown < c.hints.length ? `<button class="btn btn-sm btn-quiet" data-hint>Ver dica (${hintsShown + 1} de ${c.hints.length})</button>` : ''}
           <button class="btn btn-sm btn-quiet" data-nav="-1" ${idx <= 0 ? 'disabled' : ''} aria-label="Desafio anterior">‹</button>
-          <button class="btn btn-sm ${done ? 'btn-primary' : 'btn-quiet'}" data-nav="1" ${idx >= list.length - 1 ? 'disabled' : ''}>${done ? 'Próximo desafio' : 'Pular'}</button>
+          ${nextButton({ list, completed: s.challenges.completed, current: c, exit: this.exit?.(s.meta.level) })}
         </div>
       </div>`;
     });
@@ -108,6 +111,10 @@ export class ChallengeDock {
     if (nav) {
       const next = list[list.indexOf(c) + +nav.dataset.nav];
       if (next) update((st) => (st.challenges.active[st.meta.level] = next.id), 'challenge');
+      return;
+    }
+    if (e.target.closest('button[data-exit]')) {
+      this.exit(s.meta.level).run();
       return;
     }
     const go = e.target.closest('[data-go]');

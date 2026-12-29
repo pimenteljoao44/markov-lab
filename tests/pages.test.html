@@ -25,14 +25,18 @@ import { VEC_TIPS } from '../js/vectors/tips.js';
 import { REVIEW_KEY, LOG_KEY, NEW_PER_DAY, dayKey, addDays } from '../js/platform/review.js';
 import { LAB_ACTIONS } from '../js/platform/studyDay.js';
 import { LABS } from '../js/platform/labs.js';
+import { allItems } from '../js/platform/syllabus.js';
+import { LLM_CHALLENGES } from '../js/llm/challenges.js';
 import { TERMS } from '../js/platform/cards.js';
+import { WORK_KEY } from '../js/platform/work.js';
+import { RUBRICS } from '../js/platform/rubrics.js';
 import { EOS } from '../js/llm/ngram.js';
 import { CHALLENGES } from '../js/challenges/definitions.js';
 import { COURSE } from '../js/learn/course.js';
 
 const NOTEBOOK = 'llmlab:caderno';
 const VEC_NOTEBOOK = 'vectorlab:caderno';
-const KEYS = [TRAIL_KEY, TRAIL_UI_KEY, REVIEW_KEY, LOG_KEY, LLM_KEY, NOTEBOOK, VEC_KEY, VEC_NOTEBOOK, 'markovlab:v3', 'markovlab:course', 'markovlab:coach'];
+const KEYS = [TRAIL_KEY, TRAIL_UI_KEY, REVIEW_KEY, LOG_KEY, WORK_KEY, LLM_KEY, NOTEBOOK, VEC_KEY, VEC_NOTEBOOK, 'markovlab:v3', 'markovlab:course', 'markovlab:coach'];
 const BASE = new URL('../', location.href).href;
 const out = document.getElementById('out');
 const backup = Object.fromEntries(KEYS.map((k) => [k, localStorage.getItem(k)]));
@@ -128,6 +132,15 @@ function chooseCopy(data) {
   input.files = list.files;
   input.dispatchEvent(new (win().Event)('change', { bubbles: true }));
 }
+/** Clica como a pessoa e espera a página seguinte ficar pronta. */
+async function follow(el) {
+  assert(el, 'não há para onde ir');
+  const loaded = new Promise((r) => frame.addEventListener('load', r, { once: true }));
+  el.click();
+  await loaded;
+  await ready();
+}
+const where = () => win().location.pathname.split('/').pop();
 const lastToast = () => $$('#toasts .toast').at(-1);
 const cardIds = () => Object.keys(saved(REVIEW_KEY)?.cards || {});
 const handle = (key) => $(`[data-handle="${key}"]`);
@@ -182,8 +195,8 @@ function captureDownloads() {
 
 const TESTS = [
   // ── 0. Só o que é da página
-  ['as cinco páginas trazem a política que barra conteúdo de fora', async () => {
-    for (const page of ['index.html', 'markov.html', 'llm.html', 'vectors.html', 'revisar.html']) {
+  ['as páginas trazem a política que barra conteúdo de fora', async () => {
+    for (const page of ['index.html', 'markov.html', 'llm.html', 'vectors.html', 'revisar.html', 'entrega.html']) {
       const source = await (await fetch(`${BASE}${page}`)).text();
       const policy = source.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1] || '';
       assert(/default-src 'self'/.test(policy), `${page}: sem política`);
@@ -256,12 +269,12 @@ const TESTS = [
     same($('[data-item="lab-vetores"] [data-open]').getAttribute('href'), 'vectors.html', 'link do laboratório de vetores');
     assert(!$('[data-item="lab-gradiente"] [data-open]'), 'laboratório planejado não tem botão de abrir');
   }],
-  ['trilha: "Ir para lá" leva ao próximo passo', async () => {
-    await boot('index.html');
+  ['trilha: "Começar" num passo da própria página leva ao item e põe o foco nele', async () => {
+    await boot('index.html', { storage: PHASE0_DONE });
     await ready();
-    $('[data-goto]').click();
-    assert($('[data-item="lab-markov"]').classList.contains('spot'), 'item destacado');
-    same(doc().activeElement, $('[data-item="lab-markov"] [data-open]'), 'foco no botão de abrir');
+    $('[data-step="next"] [data-goto]').click();
+    assert($('[data-item="3b1b-llm"]').classList.contains('spot'), 'item destacado');
+    same(doc().activeElement, $('[data-item="3b1b-llm"] a'), 'foco no link da aula');
   }],
   ['trilha: só a fase do próximo passo abre sozinha; a escolha de abrir e fechar fica guardada', async () => {
     await boot('index.html');
@@ -288,10 +301,10 @@ const TESTS = [
     same($('.idx-row.current').dataset.phaseGo, 'fase1', 'índice marca a fase atual');
     same($('.item.next').dataset.item, '3b1b-llm', 'próximo passo na lista');
     same($('.item.next').getAttribute('aria-current'), 'step', 'próximo passo para leitor de tela');
-    assert(!$('[data-next-open]') && /Ir para lá/.test(text('[data-goto]')), 'aula não tem botão de abrir laboratório');
+    same($('[data-step="next"] [data-goto]')?.dataset.goto, '3b1b-llm', 'aula é na própria página');
     $('[data-check="3b1b-llm"]').click();
     same($('.item.next').dataset.item, 'lab-llm', 'o marcador acompanha o progresso');
-    same($('[data-next-open]').getAttribute('href'), 'llm.html', 'laboratório abre direto da ficha');
+    same($('[data-next-open]').getAttribute('href'), 'llm.html', 'laboratório abre direto da sessão');
   }],
   ['trilha: o índice leva à fase e a abre, sem mudar a preferência', async () => {
     await boot('index.html');
@@ -306,15 +319,30 @@ const TESTS = [
     await reload();
     assert($('#body-fase3').hidden, 'ir até uma fase não vira preferência');
   }],
-  ['trilha: "Ver na trilha" abre a fase que estava fechada', async () => {
+  ['trilha: ir a um item da sessão abre a fase que estava fechada', async () => {
     await boot('index.html');
     await ready();
     instantScroll();
     $('[data-toggle="fase0"]').click();
     assert($('#body-fase0').hidden, 'fase fechada');
-    $('[data-goto]').click();
+    $('[data-step="explain"] [data-goto]').click();
     assert(!$('#body-fase0').hidden, 'a fase abre');
-    assert($('[data-item="lab-markov"]').classList.contains('spot'), 'item destacado');
+    assert($('[data-item="explica-processos"]').classList.contains('spot'), 'item destacado');
+    same(doc().activeElement, $('[data-note="explica-processos"]'), 'já no campo de escrever');
+  }],
+  ['trilha: um endereço com #item= leva ao item, e recarregar não pula de novo', async () => {
+    await boot('index.html', { hash: '#item=explica-mcp' });
+    await ready();
+    assert(!$('#body-fase2').hidden && $('[data-item="explica-mcp"]').classList.contains('spot'), 'abre a fase e destaca');
+    same(win().location.hash, '', 'o endereço volta ao normal');
+    for (const hash of ['#item=nao-existe', '#item=<img>', '#trilha']) {
+      await boot('index.html', { hash });
+      await ready();
+      assert(!$('.item.spot') && !$('#boot-error'), `${hash} não quebra nada`);
+    }
+    await boot('index.html', { hash: '#procurar' });
+    await ready();
+    await until(() => $('dialog.palette[open]'), 'a busca abrir pelo menu de outra página');
   }],
   ['trilha: abrir e recolher todas as fases', async () => {
     await boot('index.html');
@@ -441,7 +469,7 @@ const TESTS = [
   ['Laboratório de Markov: tem o caminho de volta para a trilha', async () => {
     await boot('markov.html', { storage: { 'markovlab:v3': { level: 3 } } });
     await until(() => $('#model-title')?.textContent, 'o laboratório abrir', 15000);
-    same($('.top-actions a.text-btn').getAttribute('href'), 'index.html');
+    same($('.site-nav a[href="index.html#trilha"]').textContent, 'Trilha');
   }],
 
   // ── 2. Laboratório de LLM
@@ -697,7 +725,7 @@ const TESTS = [
     assert(!/NaN|undefined/.test(doc().body.textContent), 'nenhum número quebrado na tela');
     namedControls();
     same($$('.side-nav [data-panel]').map((b) => b.textContent).join(), 'Medidas,Embedding real,No trabalho', 'painéis');
-    same($('.top-actions a.text-btn').getAttribute('href'), 'index.html', 'volta para a trilha');
+    same($('.site-nav a[href="index.html#trilha"]').textContent, 'Trilha', 'volta para a trilha');
   }],
   ['Vetores: o teclado move a ponta em foco e as medidas acompanham', async () => {
     await boot('vectors.html');
@@ -871,7 +899,7 @@ const TESTS = [
   ['Hoje: sem nada começado, a trilha explica de onde vêm os cartões e mostra a semana vazia', async () => {
     await boot('index.html');
     await ready();
-    assert(/aparecem quando você começa um módulo/.test(text('[data-today]')), text('[data-today]'));
+    assert(/aparecem quando você começa um módulo/.test(text('.session .rv-line')), text('.session'));
     same($$('.week li').length, 7, 'sete dias na semana');
     assert(/^0 de 4 dias/.test(text('.today-week')), text('.today-week'));
     assert(!$('[data-review]'), 'sem botão de revisar quando não há cartão');
@@ -882,7 +910,8 @@ const TESTS = [
   ['Hoje: módulo começado libera cartões e o botão leva à revisão', async () => {
     await boot('index.html', { storage: STARTED });
     await ready();
-    assert(text('.today .rv-line').startsWith(`${NEW_PER_DAY} cartões para revisar hoje`), text('.today .rv-line'));
+    assert(text('[data-step="review"]').includes(`Revisar ${NEW_PER_DAY} cartões`), text('[data-step="review"]'));
+    assert($('[data-step="review"]').classList.contains('now'), 'a revisão vem antes do próximo passo');
     same($('[data-review]').getAttribute('href'), 'revisar.html');
   }],
   ['Hoje: marcar um item e escrever uma explicação contam como dia de estudo', async () => {
@@ -893,7 +922,7 @@ const TESTS = [
     assert(/^1 de 4 dias/.test(text('.today-week')), text('.today-week'));
     assert(/estudou/.test(text('.week li.now')), 'dia marcado também em texto para leitor de tela');
     await until(() => saved(LOG_KEY)?.days?.includes(todayKey()), 'registrar o dia');
-    assert(text('.today .rv-line').startsWith(`${NEW_PER_DAY} cartões`), 'e o módulo começado já libera os cartões');
+    assert(text('[data-step="review"]').includes(`Revisar ${NEW_PER_DAY} cartões`), 'e o módulo começado já libera os cartões');
     await boot('index.html');
     await ready();
     type($('[data-note="explica-vetores"]'), 'Começo a explicar o produto escalar.');
@@ -914,7 +943,7 @@ const TESTS = [
     await ready();
     same(text('h2'), 'Nada para revisar agora');
     assert(/aparecem quando você começa um módulo/.test(text('#review')), text('#review'));
-    same($('#review a.btn').getAttribute('href'), 'index.html', 'volta à trilha');
+    same($('#review a.btn').getAttribute('href'), 'markov.html', 'e leva ao primeiro passo da trilha');
     await noExternalRequests('revisar.html');
     assert(!$('#boot-error'), 'sem mensagem de erro');
     namedControls();
@@ -941,7 +970,9 @@ const TESTS = [
     assert(/4 cartões revisados/.test(text('#review')) && /4\s*Lembrei/.test(text('.rv-stats')) && /Próxima revisão em 3 dias/.test(text('#review')), text('#review'));
     await boot('index.html', { storage: { [TRAIL_KEY]: saved(TRAIL_KEY), [REVIEW_KEY]: saved(REVIEW_KEY), [LOG_KEY]: saved(LOG_KEY) } });
     await ready();
-    assert(/Nada para revisar hoje\. A próxima revisão é em 3 dias/.test(text('.today .rv-line')), text('.today .rv-line'));
+    assert(/^A próxima revisão é em 3 dias/.test(text('.session .rv-line')), text('.session .rv-line'));
+    assert($('[data-step="review"]').classList.contains('done') && /4 cartões revisados/.test(text('[data-step="review"]')), 'a revisão aparece como feita');
+    assert(/Pode parar aqui/.test(text('.ss-note')), 'e a página diz que o dia já valeu');
   }],
   ['Revisão: o teclado revela com Espaço e responde com 1 a 4; errei volta amanhã e conta o tropeço', async () => {
     await boot('revisar.html', { storage: STARTED });
@@ -983,7 +1014,7 @@ const TESTS = [
     await ready();
     await until(() => saved(REVIEW_KEY)?.cards?.['ex:explica-processos'], 'a explicação ganhar a data da primeira revisão');
     same(saved(REVIEW_KEY).cards['ex:explica-processos'].due, addDays(todayKey(), 2), 'primeira revisão dois dias depois');
-    assert(text('.today .rv-line').startsWith(`${NEW_PER_DAY} cartões`), 'só os termos do módulo contam hoje');
+    assert(text('[data-step="review"]').includes(`Revisar ${NEW_PER_DAY} cartões`), 'só os termos do módulo contam hoje');
   }],
   ['Revisão: mais de vinte vencidos viram uma rodada de vinte e um botão para a próxima', async () => {
     const t = todayKey();
@@ -1076,10 +1107,10 @@ const TESTS = [
     const t = todayKey();
     await boot('index.html', { storage: { ...SMALL, [REVIEW_KEY]: { cards: Object.fromEntries(TERMS.filter((c) => c.module === 'promessas').map((c) => [c.id, { box: 0, due: addDays(t, 1), last: t, reps: 1, lapses: 1 }])), intro: { day: t, n: 4 } } } });
     await ready();
-    assert(/Nada para revisar hoje/.test(text('.today .rv-line')), text('.today .rv-line'));
+    assert(!$('[data-review]') && $('[data-step="review"]').classList.contains('done'), text('.session'));
     travel(1);
     win().dispatchEvent(new (win().Event)('focus'));
-    assert(/^4 cartões para revisar hoje/.test(text('.today .rv-line')), text('.today .rv-line'));
+    assert(/Revisar 4 cartões/.test(text('[data-step="review"]')), text('.session'));
   }],
   ['trilha: duas abas abertas não apagam a marcação nem a explicação uma da outra', async () => {
     await boot('index.html');
@@ -1136,7 +1167,7 @@ const TESTS = [
     assert(/Próxima revisão amanhã/.test(text('#review')), text('#review'));
     await boot('index.html', { storage: { [TRAIL_KEY]: saved(TRAIL_KEY), [REVIEW_KEY]: saved(REVIEW_KEY) } });
     await ready();
-    assert(/A próxima revisão é amanhã/.test(text('.today .rv-line')), text('.today .rv-line'));
+    assert(/A próxima revisão é amanhã/.test(text('.session .rv-line')), text('.session .rv-line'));
   }],
   ['Hoje: o dia de hoje fica alinhado com os outros na semana', async () => {
     await boot('index.html');
@@ -1245,7 +1276,7 @@ const TESTS = [
     assert($('[data-check="lgpd"]').checked, 'o progresso continua');
   }],
   ['topo: nenhum link fica escondido atrás de outra peça, em nenhuma largura de computador', async () => {
-    for (const page of ['index.html', 'markov.html', 'llm.html', 'vectors.html', 'revisar.html']) {
+    for (const page of ['index.html', 'markov.html', 'llm.html', 'vectors.html', 'revisar.html', 'entrega.html']) {
       await boot(page);
       await ready();
       await doc().fonts.ready;
@@ -1254,7 +1285,7 @@ const TESTS = [
         await sleep(60);
         for (const el of $$('.topbar a, .topbar button')) {
           const r = el.getBoundingClientRect();
-          if (!r.width) continue;
+          if (!r.width || el.closest('.nav-pop')) continue; // a lista de laboratórios só aparece aberta
           const hit = doc().elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
           assert(hit && el.contains(hit), `${page} com ${width}px: "${text_(el)}" está atrás de ${hit ? hit.className || hit.tagName : 'nada'}`);
         }
@@ -1264,12 +1295,320 @@ const TESTS = [
   ['topo: todo laboratório pronto tem link na página inicial', async () => {
     await boot('index.html');
     await ready();
-    const links = $$('.top-actions a').map((a) => a.getAttribute('href'));
+    const links = $$('.nav-labs a').map((a) => a.getAttribute('href'));
     for (const lab of Object.values(LABS)) if (lab.href) assert(links.includes(lab.href), `falta o link para ${lab.href}`);
     await boot('index.html', { width: 360, height: 700 });
     await ready();
     noOverflow();
   }],
+
+  // ── A jornada: uma tela leva à outra, sem beco e sem procurar
+  ['menu: é o mesmo em todas as páginas, diz onde a pessoa está e fecha como um menu', async () => {
+    const pages = ['index.html', 'revisar.html', 'entrega.html', 'markov.html', 'llm.html', 'vectors.html'];
+    const navs = [];
+    for (const page of pages) navs.push((await (await fetch(`${BASE.replace(location.origin, `${location.origin}/__raw`)}${page}`)).text()).match(/<nav class="site-nav"[\s\S]*?<\/nav>/)?.[0].replace(/\r/g, ''));
+    for (const [i, nav] of navs.entries()) same(nav, navs[0], `menu de ${pages[i]}`);
+    for (const [page, name] of [['index.html', 'Hoje'], ['revisar.html', 'Revisão'], ['vectors.html', 'Vetores e similaridade']]) {
+      await boot(page);
+      await ready();
+      same($$('.site-nav [aria-current="page"]').map((a) => a.textContent).join(), name, `${page}: um só "você está aqui"`);
+    }
+    const labs = $('.nav-labs');
+    assert(labs.classList.contains('current'), 'num laboratório, a lista também diz que é ali');
+    labs.querySelector('summary').click();
+    await until(() => labs.open, 'a lista abrir');
+    pressKey(labs.querySelector('a'), 'Escape');
+    assert(!labs.open && doc().activeElement === labs.querySelector('summary'), 'Esc fecha e devolve o foco');
+    labs.open = true;
+    doc().body.click();
+    assert(!labs.open, 'clicar fora fecha');
+  }],
+  ['sessão: um só botão cheio, na ordem revisar, próximo passo, explicar', async () => {
+    await boot('index.html', { storage: STARTED });
+    await ready();
+    same($$('.ss-steps li').map((li) => li.dataset.step).join(), 'review,next,explain');
+    same($$('.session .btn-primary').length, 1, 'um só botão principal');
+    same($('.session .btn-primary').getAttribute('href'), 'revisar.html');
+    same($('.session .btn-primary').getAttribute('aria-label'), `Começar: Revisar ${NEW_PER_DAY} cartões`, 'o nome diz o que começa');
+    same(text('#session-title'), 'Sua sessão de hoje');
+    await boot('index.html');
+    await ready();
+    same(text('#session-title'), 'Comece por aqui', 'primeira visita');
+    assert($('.ss-how').open, 'na primeira visita, como estudar já vem aberto');
+    $('.ss-how summary').click();
+    $('[data-check="khan-estatistica"]').click();
+    assert(!$('.ss-how').open, 'e continua fechado depois de a pessoa fechar');
+  }],
+  ['sessão: o laboratório de Markov libera o próximo passo com o essencial e volta depois para aprofundar', async () => {
+    const basic = { 'markovlab:v3': { completed: CHALLENGES.filter((c) => c.level === 1).map((c) => c.id) }, 'markovlab:course': { done: [COURSE[0].id] } };
+    await boot('index.html', { storage: basic });
+    await ready();
+    same($('.item.next').dataset.item, 'khan-estatistica', 'o próximo passo andou');
+    assert(/^4 de 17 .*essencial feito, dá para seguir/.test(text('[data-item="lab-markov"] [data-lab-count]')), text('[data-item="lab-markov"] [data-lab-count]'));
+    assert(!$('[data-item="lab-markov"]').classList.contains('done'), 'mas ele não conta como terminado');
+    const items = allItems().map((x) => x.item);
+    const rest = {
+      ...basic,
+      [LLM_KEY]: { completed: LLM_CHALLENGES.map((c) => c.id) },
+      [VEC_KEY]: { completed: VEC_CHALLENGES.map((c) => c.id) },
+      [TRAIL_KEY]: { checks: items.map((i) => i.id), notes: Object.fromEntries(items.filter((i) => i.kind === 'explica').map((i) => [i.id, LONG])) },
+    };
+    await boot('index.html', { storage: rest });
+    await ready();
+    assert(/Laboratório de Markov/.test(text('[data-step="next"]')) && /Para aprofundar/.test(text('[data-step="next"]')), text('.session'));
+  }],
+  ['sessão: trilha concluída não é um beco: oferece levar o que foi escrito', async () => {
+    const items = allItems().map((x) => x.item);
+    await boot('index.html', { storage: { ...PHASE0_DONE, [LLM_KEY]: { completed: LLM_CHALLENGES.map((c) => c.id) }, [TRAIL_KEY]: { checks: items.map((i) => i.id), notes: Object.fromEntries(items.filter((i) => i.kind === 'explica').map((i) => [i.id, LONG])) } } });
+    await ready();
+    const files = captureDownloads();
+    $$('.session .btn-primary').at(-1);
+    // Os cartões de revisão continuam vencendo depois do fim: com eles, a sessão ainda tem o que fazer.
+    assert($('.session .btn-primary'), 'sempre há um botão principal');
+    if ($('.session [data-notes]')) {
+      $('.session [data-notes]').click();
+      same(files.length, 1, 'baixa as explicações');
+    }
+  }],
+  ['fim de laboratório: o último desafio leva a explicar, e nunca sobra botão apagado', async () => {
+    for (const [page, key, list, explain] of [['vectors.html', VEC_KEY, VEC_CHALLENGES, 'explica-vetores'], ['llm.html', LLM_KEY, LLM_CHALLENGES, 'explica-mecanica']]) {
+      const ids = list.map((c) => c.id);
+      await boot(page, { storage: { [key]: { completed: ids, active: ids.at(-1) } } });
+      await ready();
+      const exit = $('.dock [data-exit]');
+      same(exit?.getAttribute('href'), `index.html#item=${explain}`, `${page}: leva à explicação do módulo`);
+      same(text('.dock [data-exit]'), 'Explicar o que você viu');
+      assert(!$('.dock .btn-primary:disabled'), 'nenhum botão principal apagado');
+      await boot(page, { storage: { [key]: { completed: ids.slice(1), active: ids.at(-1) } } });
+      await ready();
+      same(text('.dock .btn-primary'), 'Fazer o que faltou', 'desafio pulado é lembrado');
+      $('.dock .btn-primary').click();
+      assert(text('.dock h3') === list[0].title, 'e leva até ele');
+      await boot(page, { storage: { [key]: { completed: ids, active: ids.at(-1) }, [TRAIL_KEY]: { checks: [], notes: { [explain]: LONG } } } });
+      await ready();
+      same($('.dock [data-exit]').getAttribute('href'), 'markov.html', 'já explicado: segue para o próximo passo da trilha');
+    }
+  }],
+  ['fim de laboratório: em Markov, o nível 1 pede a primeira aula e depois leva a explicar', async () => {
+    const one = CHALLENGES.filter((c) => c.level === 1).map((c) => c.id);
+    await boot('markov.html', { storage: { 'markovlab:v3': { level: 1, completed: one } } });
+    await ready();
+    $$('.dock [data-go]').at(-1).click();
+    same(text('.dock [data-exit]'), 'Ver a primeira aula');
+    $('.dock [data-exit]').click();
+    await until(() => $('dialog.course[open]'), 'as aulas abrirem');
+    $(`[data-done="${COURSE[0].id}"]`).click();
+    $('dialog.course [data-close]').click();
+    same($('.dock a[data-exit]')?.getAttribute('href'), 'index.html#item=explica-processos', 'com a aula vista, o dock já mostra a saída');
+  }],
+  ['trilha: amarelo é só o próximo passo', async () => {
+    await boot('index.html', { storage: PHASE0_DONE });
+    await ready();
+    $('[data-all]').click();
+    const yellow = (el) => ['rgb(255, 228, 92)', 'rgb(255, 246, 196)'].includes(win().getComputedStyle(el).backgroundColor);
+    const lit = $$('.trail-sheet *').filter((el) => yellow(el) && !el.closest('.item.next'));
+    same(lit.length, 0, `fora do próximo passo: ${lit.slice(0, 3).map((el) => el.className || el.tagName).join(', ')}`);
+    assert(yellow($('.item.next')), 'e o próximo passo está marcado');
+  }],
+  ['revisão: ao terminar, o próximo passo já vem na mão', async () => {
+    await boot('revisar.html', { storage: SMALL });
+    await ready();
+    await answerAll(4);
+    same($('[data-onward]').getAttribute('href'), 'markov.html');
+    same(text('[data-onward]'), 'Seguir: Laboratório de Markov');
+    same($$('#review .btn-primary').length, 1, 'um só botão principal');
+  }],
+  ['celular: o desafio aparece antes do laboratório, sem rolar', async () => {
+    for (const page of ['markov.html', 'llm.html', 'vectors.html']) {
+      await boot(page, { width: 375, height: 812 });
+      await ready();
+      const desc = $('.dock .ch-desc').getBoundingClientRect();
+      assert(desc.top > 0 && desc.bottom < 812, `${page}: enunciado entre ${Math.round(desc.top)} e ${Math.round(desc.bottom)} px`);
+      assert(!shown('.ch-num') && desc.width > 300, `${page}: o enunciado usa a largura toda (${Math.round(desc.width)} px)`);
+      assert(!$$('.key-only').some((el) => el.getClientRects().length), 'sem dica de teclado no celular');
+      assert($('.dock').compareDocumentPosition($('main')) & 4, 'também na ordem do teclado e do leitor de tela');
+      noOverflow();
+      frame.style.width = '1280px';
+      await until(() => $('main').compareDocumentPosition($('.dock')) & 4, 'voltar para baixo quando a janela alarga');
+    }
+  }],
+  ['notebook: o plano de vetores cabe inteiro e tem pelo menos 320 px', async () => {
+    await boot('vectors.html', { width: 1366, height: 633 });
+    await ready();
+    for (const mode of ['pair', 'search']) {
+      $(`[data-mode="${mode}"]`).click();
+      const plane = $('.plane').getBoundingClientRect();
+      const wrap = $('.vec-wrap').getBoundingClientRect();
+      assert(plane.width >= 320, `${mode}: plano com ${Math.round(plane.width)} px`);
+      assert(plane.bottom <= wrap.bottom + 1 && plane.top >= wrap.top, `${mode}: plano cortado (${Math.round(plane.bottom)} de ${Math.round(wrap.bottom)})`);
+    }
+  }],
+  ['notebook: os primeiros balões não cobrem nenhum pote', async () => {
+    for (const [width, height] of [[1280, 633], [1366, 633], [1536, 730]]) {
+      await boot('markov.html', { width, height, storage: { 'markovlab:coach': { enabled: true, seen: [] } } });
+      await ready();
+      for (let i = 0; i < 3; i++) {
+        await until(() => !$('.balloon').hidden, 'o balão aparecer');
+        await sleep(350);
+        const b = $('.balloon').getBoundingClientRect();
+        for (const jar of $$('g.node .rim')) {
+          const r = jar.getBoundingClientRect();
+          assert(b.left >= r.right || b.right <= r.left || b.top >= r.bottom || b.bottom <= r.top, `${width}×${height}, balão ${i + 1} ("${text('.balloon .b-title')}") cobre um pote`);
+        }
+        assert(b.top >= 0 && b.bottom <= height && b.right <= width, 'inteiro na tela');
+        $('.balloon .b-ok').click();
+      }
+    }
+  }],
+
+  // ── Autocorreção e entregas
+  ['autocorreção: a lista só aparece depois de escrever e pedir, e marca o que a pessoa achou', async () => {
+    await boot('index.html');
+    await ready();
+    const box = () => $('[data-item="explica-vetores"] [data-rubric]');
+    const note = $('[data-note="explica-vetores"]');
+    assert(!box().textContent, 'antes de escrever, nada: a lista seria cola');
+    type(note, 'curta');
+    assert(!box().textContent, 'com pouco texto também não');
+    type(note, LONG);
+    same(text('[data-item="explica-vetores"] [data-rubric]'), 'Conferir minha resposta');
+    note.focus();
+    type(note, `${LONG} Mais uma frase.`);
+    same(doc().activeElement, note, 'escrever continua no campo');
+    box().querySelector('[data-rubric-toggle]').click();
+    same($$('[data-point]').length, RUBRICS['explica-vetores'].length, 'os pontos');
+    assert($$('[data-point]').every((c) => !c.checked), 'nada vem marcado');
+    assert(/^0 de 5 pontos/.test(text('.rb-sum')) && /Conferida: 0 de 5/.test(text('[data-item="explica-vetores"] [data-note-count]')), text('.rb-sum'));
+    const first = $('[data-point="direcao"]');
+    first.focus();
+    first.click();
+    same(doc().activeElement.dataset.point, 'direcao', 'o foco fica no ponto marcado');
+    assert(/^1 de 5 pontos/.test(text('.rb-sum')), text('.rb-sum'));
+    same($$('.rb details').length, 4, 'cada ponto que faltou pode ser revisto');
+    same($('.rb details a').getAttribute('href'), 'vectors.html#conceito=produto', 'e leva ao conceito no laboratório');
+    same(saved(WORK_KEY).rubric['explica-vetores'].join(), 'direcao');
+    for (const p of RUBRICS['explica-vetores'].slice(1)) $(`[data-point="${p.id}"]`).click();
+    assert(/Todos os pontos estão aí/.test(text('.rb-sum')), text('.rb-sum'));
+    await reload();
+    assert(/Conferida: 5 de 5/.test(text('[data-item="explica-vetores"] [data-note-count]')), 'continua conferida');
+    same(text('[data-item="explica-vetores"] [data-rubric]'), 'Conferir de novo', 'com a lista fechada');
+    assert(/1 explicação escrita, nada para conferir/.test(text('.wrote')), text('.trail-side'));
+    namedControls();
+  }],
+  ['autocorreção: progresso antigo continua valendo e módulo sem lista fica como era', async () => {
+    await boot('index.html', { storage: PHASE0_DONE });
+    await ready();
+    assert($('[data-item="explica-vetores"]').classList.contains('done'), 'a explicação que já contava continua contando');
+    assert(/3 explicações escritas, 1 para conferir/.test(text('.wrote')), 'só cobra a que tem lista');
+    assert(!$('[data-item="explica-processos"] [data-rubric]') && !/Conferida/.test(text('[data-item="explica-processos"]')), 'sem lista, sem botão');
+  }],
+  ['autocorreção: duas abas não apagam a marca uma da outra', async () => {
+    await boot('index.html', { storage: { [TRAIL_KEY]: { checks: [], notes: { 'explica-vetores': LONG } } } });
+    await ready();
+    $('[data-rubric-toggle]').click();
+    localStorage.setItem(WORK_KEY, JSON.stringify({ rubric: { 'explica-vetores': ['limite'] }, docs: { 'entrega-ficha': { numero: 'da outra aba' } } }));
+    $('[data-point="direcao"]').click();
+    same(saved(WORK_KEY).rubric['explica-vetores'].sort().join(), 'direcao,limite');
+    same(saved(WORK_KEY).docs['entrega-ficha'].numero, 'da outra aba');
+  }],
+  ['revisão: a explicação mostra o que uma boa resposta traz, e o cartão diz o nome em inglês e onde estudar', async () => {
+    const t = todayKey();
+    const due = { box: 1, due: t, last: addDays(t, -3), reps: 1, lapses: 0 };
+    await boot('revisar.html', { storage: { [TRAIL_KEY]: { checks: [], notes: { 'explica-vetores': LONG } }, [REVIEW_KEY]: { cards: { 'ex:explica-vetores': due, 't-cosseno': { ...due, due: addDays(t, -1) } }, intro: { day: t, n: 5 } } } });
+    await ready();
+    assert(!$('.rv-study') && !$('.rv-en'), 'antes de mostrar a resposta, nenhuma pista');
+    $('[data-reveal]').click();
+    same(text('.rv-en'), 'Em inglês: cosine similarity');
+    same($('[data-study]').getAttribute('href'), 'vectors.html#conceito=cosseno');
+    key('3');
+    assert(!$('.rv-points'), 'a lista também espera');
+    $('[data-reveal]').click();
+    same($$('.rv-points li').length, 5);
+    key('3');
+    await boot('vectors.html', { hash: '#conceito=cosseno' });
+    await ready();
+    assert($('dialog.notebook[open] details[data-id="cosseno"]').open, 'o caderno abre no conceito');
+    same(win().location.hash, '', 'e recarregar não abre de novo');
+    await boot('vectors.html', { hash: '#conceito=constructor' });
+    await ready();
+    assert(!$('dialog.notebook[open]') && !$('#boot-error'), 'conceito que não existe é ignorado');
+  }],
+  ['entrega: preencher salva sozinho, sobrevive a recarregar, sai como documento e leva a explicar', async () => {
+    await boot('index.html');
+    await ready();
+    const link = $('[data-item="entrega-ficha"] .it-model a');
+    same(link.getAttribute('href'), 'entrega.html#entrega-ficha');
+    await follow(link);
+    same(where(), 'entrega.html');
+    same($$('[data-field]').length, 8, 'campos');
+    assert(/Não escreva nome de cliente, senha nem dado interno/.test(text('.ws-privacy')), 'aviso');
+    namedControls();
+    await noExternalRequests('entrega.html');
+    $('[data-done]').click();
+    same(where(), 'entrega.html', 'folha em branco não é entrega');
+    assert(/em branco/.test(lastToast().textContent), lastToast().textContent);
+    const evil = 'Reduz 77% </textarea><img src=x onerror="window.top.__pwn=1">';
+    type($('[data-field="numero"]'), evil);
+    assert(/^1 de 8 campos/.test(text('.ws-status')), text('.ws-status'));
+    await reload(); // sem esperar o salvamento automático
+    same($('[data-field="numero"]').value, evil, 'o texto volta igual');
+    assert(!$('#sheet img') && !win().top.__pwn, 'e não vira HTML');
+    const files = captureDownloads();
+    $('[data-download]').click();
+    assert((await files[0].text()).includes(`## O número, como foi dito\n\n${evil}`), 'documento');
+    same(saved(LOG_KEY).days.join(), todayKey(), 'escrever uma frase conta como estudo');
+    await follow($('[data-done]'));
+    same(where(), 'index.html');
+    assert($('[data-check="entrega-ficha"]').checked, 'marcada como feita');
+    assert(/1 de 8 campos/.test(text('[data-item="entrega-ficha"] [data-doc-count]')), 'a trilha mostra o andamento');
+    same(doc().activeElement, $('[data-note="explica-promessas"]'), 'já no campo de explicar');
+  }],
+  ['entrega: endereço errado explica o que houve; duas abas somam; cabe no celular', async () => {
+    for (const hash of ['', '#nao-existe', '#constructor', '#explica-rag']) {
+      await boot('entrega.html', { hash });
+      await ready();
+      same(text('#sheet h2'), 'Não achei esse modelo', hash);
+      same($('#sheet a').getAttribute('href'), 'index.html#trilha', 'com saída');
+    }
+    await boot('entrega.html', { hash: '#entrega-ficha', width: 360, height: 700, storage: { [WORK_KEY]: { rubric: {}, docs: { 'entrega-ficha': { quem: 'antes' } } } } });
+    await ready();
+    noOverflow();
+    type($('[data-field="numero"]'), 'daqui');
+    localStorage.setItem(WORK_KEY, JSON.stringify({ rubric: { x: [] }, docs: { 'entrega-ficha': { quem: 'da outra aba' } } }));
+    await until(() => $('[data-field="quem"]').value === 'da outra aba', 'mostrar o que veio da outra aba');
+    await until(() => saved(WORK_KEY).docs['entrega-ficha'].numero === 'daqui', 'gravar o daqui');
+    same(saved(WORK_KEY).docs['entrega-ficha'].quem, 'da outra aba', 'sem apagar o de lá');
+  }],
+  ...[[1366, 633], [375, 812]].map(([width, height]) => [`jornada inteira em ${width}×${height}: cada tela leva à seguinte, da revisão à explicação conferida`, async () => {
+    const before = VEC_CHALLENGES.slice(0, -1).map((c) => c.id);
+    await boot('index.html', {
+      width, height,
+      storage: {
+        'markovlab:v3': { completed: CHALLENGES.filter((c) => c.level === 1).map((c) => c.id) }, 'markovlab:course': { done: [COURSE[0].id] },
+        [VEC_KEY]: { completed: before, active: VEC_CHALLENGES.at(-1).id },
+        [TRAIL_KEY]: { checks: ['khan-estatistica', '3b1b-algebra'], notes: { 'explica-processos': LONG } },
+      },
+    });
+    await ready();
+    await follow($('.session .btn-primary'));
+    same(where(), 'revisar.html', '1. revisar');
+    await answerAll(NEW_PER_DAY);
+    await follow($('#review .btn-primary'));
+    same(where(), 'vectors.html', '2. o próximo passo');
+    $$('.dock [data-quiz]').find((b) => /o tamanho pesa/.test(b.textContent)).click();
+    await follow($('.dock a[data-exit]'));
+    same(where(), 'index.html', '3. explicar');
+    const note = $('[data-note="explica-vetores"]');
+    same(doc().activeElement, note, 'o campo já está em foco');
+    type(note, LONG);
+    $('[data-item="explica-vetores"] [data-rubric-toggle]').click();
+    $('[data-point="direcao"]').click();
+    assert(/Conferida: 1 de 5/.test(text('[data-item="explica-vetores"] [data-note-count]')), '4. conferir');
+    assert(/Pode parar aqui/.test(text('.ss-note')), 'e a página diz que o dia já valeu');
+    assert($('.session .btn-primary'), 'com o próximo passo à mão, se quiser seguir');
+    same($('.item.next').dataset.item, '3b1b-calculo', 'que já é outro');
+    noOverflow();
+  }]),
 
   // ── Busca na trilha
   ['Busca: um termo já mostra a resposta, sem sair da janela', async () => {

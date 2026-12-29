@@ -1,5 +1,6 @@
 // Registro dos laboratórios: o único lugar que sabe onde cada um mora e onde ele guarda o progresso.
 // Um laboratório sem `href` está planejado: aparece na trilha, mas não conta no progresso.
+// `essential` é a parte de cada lista que basta para seguir na trilha. O resto continua contando e volta como "aprofundar".
 // `tags` são as palavras que a pessoa procuraria e que o título e o resumo não trazem (usadas pela busca).
 import { CHALLENGES } from '../challenges/definitions.js';
 import { COURSE } from '../learn/course.js';
@@ -17,8 +18,8 @@ export const LABS = {
     storage: ['markovlab:v3', 'markovlab:course', 'markovlab:coach'],
     counts: 'desafios e etapas de aula',
     progress: [
-      { key: 'markovlab:v3', field: 'completed', ids: CHALLENGES.map((c) => c.id) },
-      { key: 'markovlab:course', field: 'done', ids: COURSE.map((s) => s.id) },
+      { key: 'markovlab:v3', field: 'completed', ids: CHALLENGES.map((c) => c.id), essential: CHALLENGES.filter((c) => c.level === 1).map((c) => c.id) },
+      { key: 'markovlab:course', field: 'done', ids: COURSE.map((s) => s.id), essential: [COURSE[0].id] },
     ],
   },
   llm: {

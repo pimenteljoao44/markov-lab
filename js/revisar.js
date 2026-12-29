@@ -1,7 +1,9 @@
 // Ponto de entrada da página de revisão.
 import { ReviewSession } from './platform/ReviewSession.js';
 import { initShortcuts } from './platform/Shortcuts.js';
+import { initSiteNav } from './platform/SiteNav.js';
 
+initSiteNav();
 new ReviewSession(document.getElementById('review'));
 
 initShortcuts(

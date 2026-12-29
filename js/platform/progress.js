@@ -3,6 +3,7 @@
 import { allPhases } from './syllabus.js';
 import { LABS } from './labs.js';
 import { TERMS } from './cards.js';
+import { WORK_KEY } from './work.js';
 import { REVIEW_KEY, LOG_KEY, buildDeck, ensureStates, loadReview, saveReview } from './review.js';
 
 export const TRAIL_KEY = 'trilha:v1';
@@ -10,8 +11,8 @@ export const TRAIL_KEY = 'trilha:v1';
 export const TRAIL_UI_KEY = 'trilha:ui';
 /** Uma explicação com menos que isso ainda é um título, não um entendimento. */
 export const MIN_EXPLAIN = 80;
-/** Tudo que a própria trilha guarda e a cópia de segurança leva: o progresso, o cronograma de revisão e os dias de estudo. */
-const OWN_KEYS = [TRAIL_KEY, REVIEW_KEY, LOG_KEY];
+/** Tudo que a própria trilha guarda e a cópia de segurança leva: progresso, cronograma de revisão, dias de estudo, autocorreção e entregas. */
+const OWN_KEYS = [TRAIL_KEY, REVIEW_KEY, LOG_KEY, WORK_KEY];
 
 function read(storage, key) {
   try {
@@ -40,21 +41,28 @@ export function saveTrail(trail, storage = localStorage) {
   }
 }
 
-/** Quanto de um laboratório já foi feito, lido do que ele mesmo salvou: { done, total }. */
-export function labProgress(labId, storage = localStorage) {
+/** Conta, no que o laboratório salvou, quantos dos ids escolhidos já foram feitos. */
+function countLab(labId, idsOf, storage) {
   const lab = LABS[labId];
   if (!lab?.progress) return { done: 0, total: 0 };
   let done = 0;
   let total = 0;
   for (const part of lab.progress) {
+    const ids = idsOf(part);
     const list = read(storage, part.key)[part.field];
-    const valid = new Set(part.ids);
-    total += part.ids.length;
+    const valid = new Set(ids);
+    total += ids.length;
     // Só conta o que ainda existe: um desafio removido não pode inflar o progresso.
     if (Array.isArray(list)) done += new Set(list.filter((id) => valid.has(id))).size;
   }
   return { done, total };
 }
+
+/** Quanto de um laboratório já foi feito, lido do que ele mesmo salvou: { done, total }. */
+export const labProgress = (labId, storage = localStorage) => countLab(labId, (part) => part.ids, storage);
+
+/** Quanto do essencial já foi feito. Laboratório sem parte essencial marcada é essencial por inteiro. */
+export const labEssential = (labId, storage = localStorage) => countLab(labId, (part) => part.essential ?? part.ids, storage);
 
 /** Fração concluída de um item, entre 0 e 1. */
 export function itemProgress(item, trail, storage = localStorage) {
@@ -95,16 +103,32 @@ export function overallProgress(trail, storage = localStorage) {
   return { done, total, fraction: total ? done / total : 0 };
 }
 
-/** O primeiro item ainda aberto, na ordem da trilha: é a resposta para "o que eu faço agora?". */
-export function nextStep(trail, storage = localStorage) {
+/** Já dá para seguir: o item está feito ou, num laboratório, o essencial dele está. */
+export function isEnough(item, trail, storage = localStorage) {
+  if (item.kind !== 'lab') return itemProgress(item, trail, storage) === 1;
+  const { done, total } = labEssential(item.lab, storage);
+  return total > 0 && done === total;
+}
+
+function firstOpen(isDone) {
   for (const phase of allPhases()) {
     for (const module of phase.modules) {
-      for (const item of module.items) {
-        if (countable(item) && itemProgress(item, trail, storage) < 1) return { phase, module, item };
-      }
+      for (const item of module.items) if (countable(item) && !isDone(item)) return { phase, module, item };
     }
   }
   return null;
+}
+
+/**
+ * O primeiro item ainda aberto, na ordem da trilha: é a resposta para "o que eu faço agora?".
+ * Primeiro o essencial de tudo; só depois volta para o que ficou por aprofundar (`deepen`). Sem isso, um
+ * laboratório comprido prende a pessoa no mesmo lugar por semanas, mesmo com o resto da fase feito.
+ */
+export function nextStep(trail, storage = localStorage) {
+  const open = firstOpen((item) => isEnough(item, trail, storage));
+  if (open) return { ...open, deepen: false };
+  const rest = firstOpen((item) => itemProgress(item, trail, storage) === 1);
+  return rest && { ...rest, deepen: true };
 }
 
 /** O baralho de hoje: termos dos módulos já começados e as explicações escritas. */

@@ -345,18 +345,37 @@ export class Coach {
     const room = { right: W - r.right, left: r.left, bottom: H - r.bottom, top: r.top };
     const need = { right: bw + GAP + EDGE, left: bw + GAP + EDGE, bottom: bh + GAP + EDGE, top: bh + GAP + EDGE };
     const order = [this.current.place, 'right', 'left', 'bottom', 'top'].filter(Boolean);
-    const side = order.find((p) => room[p] >= need[p]) || Object.keys(room).sort((p, q) => room[q] - room[p])[0];
+    const fits = order.filter((p) => room[p] >= need[p]);
+    if (!fits.length) fits.push(Object.keys(room).sort((p, q) => room[q] - room[p])[0]);
 
     const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
     // Alvos no painel lateral: o balão fica fora do painel, para não cobrir o que se está editando.
     const panel = a.closest?.('.side')?.getBoundingClientRect();
-    let x, y;
-    if (side === 'right') [x, y] = [r.right + GAP, cy - bh / 2];
-    else if (side === 'left') [x, y] = [(panel ? panel.left : r.left) - GAP - bw, cy - bh / 2];
-    else if (side === 'bottom') [x, y] = [cx - bw / 2, r.bottom + GAP];
-    else [x, y] = [cx - bw / 2, r.top - GAP - bh];
-    x = Math.min(Math.max(EDGE, x), W - bw - EDGE);
-    y = Math.min(Math.max(EDGE, y), H - bh - EDGE);
+    const spotAt = (p) => {
+      let x, y;
+      if (p === 'right') [x, y] = [r.right + GAP, cy - bh / 2];
+      else if (p === 'left') [x, y] = [(panel ? panel.left : r.left) - GAP - bw, cy - bh / 2];
+      else if (p === 'bottom') [x, y] = [cx - bw / 2, r.bottom + GAP];
+      else [x, y] = [cx - bw / 2, r.top - GAP - bh];
+      return [Math.min(Math.max(EDGE, x), W - bw - EDGE), Math.min(Math.max(EDGE, y), H - bh - EDGE)];
+    };
+    // Explicar um pote escondendo outro não ajuda: entre os lados em que cabe, vale o que deixa o diagrama à vista.
+    const jars = this.current.fromDot ? [] : [...document.querySelectorAll('g.node .rim')].map((n) => n.getBoundingClientRect());
+    const covers = ([x, y]) => jars.some((j) => j.left < x + bw && j.right > x && j.top < y + bh && j.bottom > y);
+    let side = fits.find((p) => !covers(spotAt(p)));
+    if (!side && jars.length) {
+      // Janela baixa: o balão vai para o pé da tela, como no celular, e o diagrama fica inteiro.
+      const x = Math.min(Math.max(EDGE, cx - bw / 2), W - bw - EDGE);
+      const low = [x, H - bh - EDGE];
+      if (!covers(low)) {
+        el.style.left = `${Math.round(low[0])}px`;
+        el.style.top = `${Math.round(low[1])}px`;
+        el.dataset.place = 'none';
+        return;
+      }
+    }
+    side ||= fits[0];
+    const [x, y] = spotAt(side);
 
     el.style.left = `${Math.round(x)}px`;
     el.style.top = `${Math.round(y)}px`;

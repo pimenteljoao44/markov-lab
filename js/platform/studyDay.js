@@ -48,3 +48,18 @@ export function onNewDay(fn) {
   window.addEventListener('pageshow', check);
   setInterval(check, 60000);
 }
+
+/** Quanto é preciso escrever para o dia contar como estudo: uma frase, não uma letra. */
+const STUDY_CHARS = 30;
+
+/** Devolve uma função (antes, depois) que soma o que foi escrito hoje e marca o dia quando dá uma frase. */
+export function watchTyping() {
+  let typed = 0;
+  onNewDay(() => {
+    typed = 0;
+  });
+  return (before, after) => {
+    typed += Math.max(0, after.trim().length - before.trim().length);
+    if (typed >= STUDY_CHARS) studiedToday();
+  };
+}

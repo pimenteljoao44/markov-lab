@@ -24,17 +24,28 @@
 <body>
   <div class="app">
     <header class="topbar">
+      <nav class="site-nav" aria-label="Caderno">
+        <a href="index.html">Hoje</a>
+        <a href="index.html#trilha">Trilha</a>
+        <details class="nav-labs">
+          <summary>Laboratórios</summary>
+          <div class="nav-pop">
+            <a href="markov.html">Laboratório de Markov</a>
+            <a href="llm.html">Do Markov ao LLM</a>
+            <a href="vectors.html">Vetores e similaridade</a>
+          </div>
+        </details>
+        <a href="revisar.html">Revisão</a>
+        <a href="index.html#procurar" id="btn-search" title="Procurar na trilha (Ctrl+K ou / na página Hoje)">Procurar</a>
+        <button type="button" class="nav-keys" id="btn-shortcuts" title="Atalhos de teclado (tecla ?)">Atalhos</button>
+      </nav>
       <div class="brand">
         <h1>Do Markov ao LLM</h1>
-        <p>o próximo token só depende do contexto</p>
       </div>
       <p class="phase-tag"><b>Fase 1</b> Como um LLM funciona</p>
-      <nav class="top-actions" aria-label="Navegação do caderno">
-        <a class="text-btn" href="index.html">Trilha</a>
-        <a class="text-btn" href="markov.html">Laboratório de Markov</a>
-        <button type="button" class="text-btn" id="btn-shortcuts" title="Atalhos de teclado (tecla ?)">Atalhos</button>
+      <div class="top-actions" role="group" aria-label="Neste laboratório">
         <button class="text-btn" id="btn-notebook" title="Todos os conceitos deste laboratório, em um lugar só">Caderno de teoria <span class="nb-count" id="nb-count"></span></button>
-      </nav>
+      </div>
     </header>
 
     <main class="workspace">
@@ -45,7 +56,7 @@
             <p id="model-sub"></p>
           </div>
           <div class="mb-actions">
-            <button class="btn btn-sm btn-marker" id="btn-corpus">Trocar texto</button>
+            <button class="btn btn-sm" id="btn-corpus">Trocar texto</button>
           </div>
         </div>
         <div class="lesson">

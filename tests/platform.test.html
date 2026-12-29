@@ -15,10 +15,15 @@
 import { createStore } from '../js/platform/tinyStore.js';
 import { PHASES, TRACKS, KINDS, allItems, allPhases } from '../js/platform/syllabus.js';
 import { LABS } from '../js/platform/labs.js';
-import { TRAIL_KEY, MIN_EXPLAIN, loadTrail, saveTrail, labProgress, itemProgress, phaseProgress, overallProgress, nextStep, exportAll, importAll, rollback, notesMarkdown, startedModules } from '../js/platform/progress.js';
+import { TRAIL_KEY, MIN_EXPLAIN, loadTrail, saveTrail, labProgress, labEssential, itemProgress, phaseProgress, overallProgress, nextStep, exportAll, importAll, rollback, notesMarkdown, startedModules } from '../js/platform/progress.js';
 import * as R from '../js/platform/review.js';
 import { TERMS } from '../js/platform/cards.js';
 import { buildIndex, search } from '../js/platform/search.js';
+import { CHALLENGES } from '../js/challenges/definitions.js';
+import { sessionPlan, onward, afterLab, linkTo, studyLink } from '../js/platform/session.js';
+import { RUBRICS } from '../js/platform/rubrics.js';
+import { TEMPLATES, docProgress, docMarkdown } from '../js/platform/templates.js';
+import { WORK_KEY, loadWork, updateWork, isChecked } from '../js/platform/work.js';
 import { tokenize, train, nextCounts, windowOf, contextsSeen, copiedFraction, BOS, EOS, MAX_ORDER } from '../js/llm/ngram.js';
 import { distribution, entropy, effectiveChoices, sample, step, generate } from '../js/llm/sampling.js';
 import { CORPORA, DEFAULT_CORPUS, CUSTOM_CORPUS } from '../js/llm/corpus.js';
@@ -512,7 +517,7 @@ t('trilha: todo módulo parte de um problema e termina com uma explicação', ()
   }
 });
 t('trilha: nenhum texto cita empresa', () => {
-  const text = JSON.stringify(PHASES) + JSON.stringify(CORPORA) + JSON.stringify(TERMS) + Object.values(LABS).map((l) => l.blurb).join(' ');
+  const text = JSON.stringify(PHASES) + JSON.stringify(CORPORA) + JSON.stringify(TERMS) + JSON.stringify(RUBRICS) + JSON.stringify(TEMPLATES) + Object.values(LABS).map((l) => l.blurb).join(' ');
   assert(!/totalmix|totvs|protheus|bolamel/i.test(text), text.match(/.{0,20}(totalmix|totvs|protheus|bolamel).{0,20}/i)?.[0]);
 });
 t('laboratórios: os prontos dizem onde guardam o progresso; os planejados não têm endereço', () => {
@@ -1065,6 +1070,110 @@ t('revisão/módulos começados: só entra no baralho o módulo em que a pessoa 
   const lab = memory({ [LLM_KEY]: { completed: [LLM_CHALLENGES[0].id] } });
   assert(startedModules(loadTrail(lab), lab).has('mecanica'), 'um desafio do laboratório conta');
   assert(!startedModules(trail, storage).has('mcp'), 'módulo intocado fica de fora');
+});
+
+// ── a sessão de hoje
+const DONE_NOTE = 'x'.repeat(MIN_EXPLAIN);
+t('sessão/essencial: é parte do laboratório, e o que não marca essencial é essencial por inteiro', () => {
+  for (const lab of Object.values(LABS)) for (const part of lab.progress || []) for (const id of part.essential || []) assert(part.ids.includes(id), `essencial desconhecido: ${id}`);
+  same(labEssential('markov', memory()).total, 4, 'três desafios do nível 1 e a primeira aula');
+  same(labProgress('markov', memory()).total, 17, 'o total não mudou');
+  same(labEssential('llm', memory()).total, labProgress('llm', memory()).total);
+});
+t('sessão/próximo passo: anda com o essencial e volta para aprofundar no fim, sem perder nada', () => {
+  const one = CHALLENGES.filter((c) => c.level === 1).map((c) => c.id);
+  const storage = memory({ 'markovlab:v3': { completed: one }, 'markovlab:course': { done: ['basico'] } });
+  const trail = loadTrail(storage);
+  same(nextStep(trail, storage).item.id, 'khan-estatistica');
+  same(nextStep(trail, storage).deepen, false);
+  const almost = memory({ 'markovlab:v3': { completed: one } });
+  same(nextStep(loadTrail(almost), almost).item.id, 'lab-markov', 'sem a primeira aula ainda não é o essencial');
+  const items = allItems().map((x) => x.item);
+  const all = memory({
+    'markovlab:v3': { completed: one }, 'markovlab:course': { done: ['basico'] }, [LLM_KEY]: { completed: LLM_CHALLENGES.map((c) => c.id) }, [VEC_KEY]: { completed: VEC_CHALLENGES.map((c) => c.id) },
+    [TRAIL_KEY]: { checks: items.map((i) => i.id), notes: Object.fromEntries(items.filter((i) => i.kind === 'explica').map((i) => [i.id, DONE_NOTE])) },
+  });
+  const last = nextStep(loadTrail(all), all);
+  same(`${last.item.id} ${last.deepen}`, 'lab-markov true', 'o que ficou por aprofundar volta no fim');
+});
+t('sessão/plano: revisar, próximo passo e explicar, com um só passo de agora', () => {
+  const storage = memory();
+  const trail = loadTrail(storage);
+  const ids = (plan) => plan.map((s) => `${s.id}${s.now ? '*' : ''}${s.done ? '✓' : ''}`).join();
+  same(ids(sessionPlan({ cards: 0, reviewed: 0, trail, storage })), 'next*,explain', 'recém-chegado: sem revisão');
+  same(ids(sessionPlan({ cards: 5, reviewed: 0, trail, storage })), 'review*,next,explain');
+  same(ids(sessionPlan({ cards: 0, reviewed: 5, trail, storage })), 'review✓,next*,explain', 'revisão feita fica marcada');
+  same(sessionPlan({ cards: 1, reviewed: 0, trail, storage })[0].title, 'Revisar 1 cartão');
+  assert(/1 minuto\b/.test(sessionPlan({ cards: 1, reviewed: 0, trail, storage })[0].detail), 'singular');
+  trail.notes['explica-processos'] = DONE_NOTE;
+  same(ids(sessionPlan({ cards: 0, reviewed: 0, trail, storage })), 'next*', 'já explicado não pede de novo');
+});
+t('sessão/saídas: o laboratório leva a explicar; depois de explicado, ao próximo passo, nunca a ele mesmo', () => {
+  same(afterLab('vetores', memory()).href, 'index.html#item=explica-vetores');
+  const told = memory({ [TRAIL_KEY]: { checks: [], notes: { 'explica-processos': DONE_NOTE } } });
+  same(afterLab('markov', told).href, 'index.html', 'o próximo passo seria ele mesmo: volta à trilha');
+  same(onward(memory()).href, 'markov.html');
+  const module = allPhases().flatMap((p) => p.modules);
+  for (const id of Object.keys(LABS).filter((id) => LABS[id].href)) assert(module.some((m) => m.items.some((i) => i.lab === id)), `${id} está na trilha`);
+  for (const { item } of allItems()) assert(/^(\w+\.html|index\.html#item=[\w-]+|entrega\.html#[\w-]+)$/.test(linkTo(item)), `${item.id}: ${linkTo(item)}`);
+});
+// O que a pessoa marca e escreve fica salvo por estes ids: nunca podem sumir nem mudar depois de publicados.
+const PUBLISHED_POINTS = { 'explica-vetores': 'direcao tamanho texto-vetor cosseno limite', 'explica-promessas': 'medido base interesse erro decisao' };
+const PUBLISHED_FIELDS = { 'entrega-ficha': 'numero quem amostra base processo erro perguntas decisao' };
+t('autocorreção: cada lista é de uma explicação da trilha e cada ponto leva a um cartão do mesmo módulo', () => {
+  for (const [id, points] of Object.entries(RUBRICS)) {
+    const found = allItems().find((x) => x.item.id === id);
+    same(found?.item.kind, 'explica', id);
+    assert(points.length >= 3 && points.length <= 5, `${id}: ${points.length} pontos`);
+    same(new Set(points.map((p) => p.id)).size, points.length, `${id}: ids únicos`);
+    for (const p of points) {
+      same(TERMS.find((c) => c.id === p.card)?.module, found.module.id, `${id}/${p.id}: cartão ${p.card}`);
+      assert(p.text.endsWith('.') && p.text.length > 30, `${id}/${p.id}: ${p.text}`);
+    }
+  }
+  for (const [id, points] of Object.entries(PUBLISHED_POINTS)) for (const p of points.split(' ')) assert(RUBRICS[id].some((x) => x.id === p), `o ponto publicado "${p}" sumiu de ${id}`);
+});
+t('entregas: cada modelo é de uma entrega da trilha, com campos únicos, orientação e exemplo', () => {
+  for (const [id, template] of Object.entries(TEMPLATES)) {
+    same(allItems().find((x) => x.item.id === id)?.item.kind, 'entrega', id);
+    same(new Set(template.fields.map((f) => f.id)).size, template.fields.length, 'ids únicos');
+    for (const f of template.fields) assert(f.title && f.help.length > 20 && f.example.length > 15, `${id}/${f.id}`);
+    assert(template.ready.length >= 2 && template.when, 'diz quando usar e quando está pronta');
+  }
+  for (const [id, fields] of Object.entries(PUBLISHED_FIELDS)) for (const f of fields.split(' ')) assert(TEMPLATES[id].fields.some((x) => x.id === f), `o campo publicado "${f}" sumiu de ${id}`);
+  same(JSON.stringify(docProgress('entrega-ficha', { numero: 'x', quem: '  ' })), '{"done":1,"total":8}', 'campo só com espaço não conta');
+  const md = docMarkdown('entrega-ficha', 'Ficha', { numero: ' 77% ' });
+  assert(md.startsWith('# Ficha\n\n## O número, como foi dito\n\n77%\n\n## Quem mediu\n\n_Não preenchido._'), md.slice(0, 120));
+});
+t('trabalho escrito: dado corrompido vira vazio, e gravar uma parte não apaga o resto', () => {
+  for (const raw of ['{quebrado', 'null', '[]', '7', { rubric: 'x', docs: [] }, { rubric: { a: 'x' }, docs: { b: null, c: 'x' } }]) same(JSON.stringify(loadWork(memory({ [WORK_KEY]: raw }))), '{"rubric":{},"docs":{}}', JSON.stringify(raw));
+  same(JSON.stringify(loadWork(memory({ [WORK_KEY]: { rubric: { a: ['x', 5] }, docs: { b: { c: 'ok', d: 9 } } } }))), '{"rubric":{"a":["x"]},"docs":{"b":{"c":"ok"}}}', 'o que é válido fica');
+  const storage = memory({ [WORK_KEY]: { rubric: { a: ['x'] }, docs: {} } });
+  assert(updateWork((w) => (w.docs.b = { c: 'novo' }), storage));
+  same(JSON.stringify(loadWork(storage)), '{"rubric":{"a":["x"]},"docs":{"b":{"c":"novo"}}}');
+  assert(isChecked({ rubric: { a: [] } }, 'a') && !isChecked({ rubric: {} }, 'a'), 'conferir e não achar nada também é conferir');
+  assert(!updateWork(() => {}, { getItem: () => null, setItem() { throw new Error('cheio'); } }), 'armazenamento cheio não lança');
+  const copy = exportAll(storage);
+  assert(WORK_KEY in copy.data, 'vai na cópia de segurança');
+  const to = memory();
+  importAll(copy, to);
+  same(loadWork(to).docs.b.c, 'novo', 'e volta dela');
+});
+t('revisão/estudar: todo cartão leva a um lugar que existe', () => {
+  const items = new Set(allItems().map((x) => x.item.id));
+  for (const card of TERMS) {
+    const { href, label } = studyLink(card);
+    assert(label, card.id);
+    const concept = href.match(/^vectors\.html#conceito=([\w-]+)$/)?.[1];
+    if (concept) assert(VEC_TIPS[concept], `${card.id}: conceito "${concept}" não existe`);
+    else assert(items.has(href.match(/^index\.html#item=([\w-]+)$/)?.[1]), `${card.id}: ${href}`);
+  }
+  same(studyLink(TERMS.find((c) => c.id === 't-cosseno')).href, 'vectors.html#conceito=cosseno');
+  same(studyLink({ module: 'nao-existe' }), null);
+  assert(TERMS.filter((c) => c.en).length >= 38, 'termos com o nome em inglês');
+});
+t('trilha: todo módulo diz para que serve no trabalho', () => {
+  for (const m of allPhases().flatMap((p) => p.modules)) assert(m.use?.length > 30 && m.use.endsWith('.') && /^[a-zà-ú]/.test(m.use), `${m.id}: ${m.use}`);
 });
 
 // ── busca na trilha

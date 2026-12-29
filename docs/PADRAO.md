@@ -13,6 +13,18 @@ Uma trilha de estudo de IA em cinco fases (`js/platform/syllabus.js`) com labora
 
 Se um conteúdo novo não cabe nessa forma, ele ainda não está pronto para entrar.
 
+## A jornada vem antes das peças
+
+Toda tela responde a três perguntas: **onde estou, o que faço agora, o que vem depois.** Uma peça boa que não leva à seguinte é um beco, e é no beco que se para de estudar.
+
+- A página inicial é a **sessão de hoje** (`js/platform/session.js`): no máximo três passos, só um com botão cheio. A trilha é o mapa, logo abaixo.
+- Nenhum fim sem saída: laboratório, revisão e entrega terminam num botão que leva ao próximo passo (`afterItem`, `onward`). Botão principal apagado é defeito.
+- O menu do alto é o mesmo em todas as páginas, letra por letra. O que é só de um laboratório fica na linha do título dele.
+- Laboratório comprido diz o que é **essencial** (`essential` em `labs.js`): feito o essencial, a trilha anda, e o resto volta depois como "aprofundar".
+- Amarelo, na trilha, é a cor do próximo passo e de mais nada.
+- No celular, o enunciado do desafio vem antes do laboratório. No notebook comum (1366×633 de área útil), o que se arrasta cabe inteiro na tela.
+- Antes de publicar, percorra as telas do começo ao fim, nos dois tamanhos. Teste verde não mostra confusão.
+
 ## Regras que não se negociam
 
 | Regra | Por quê |
@@ -33,6 +45,7 @@ markov.html         Laboratório de Markov
 llm.html            Do Markov ao LLM
 vectors.html        Vetores e similaridade
 revisar.html        Revisão espaçada
+entrega.html        Folha para preencher uma entrega
 js/platform/        o que é comum: trilha, progresso, registro de laboratórios, store, caderno e dock
 js/llm/, js/vectors/ um laboratório cada: motor, estado, desafios, caderno, componentes
 js/math, js/models, js/coach, js/components, js/levels, js/challenges, js/learn
@@ -92,7 +105,7 @@ O `success` de cada desafio é onde a lição fica escrita: diz o que a pessoa a
 1. Escreva o motor e os testes dele em `tests/platform.test.html`. Só siga quando os números baterem com a conta feita à mão.
 2. Crie `js/<nome>/state.js`, os desafios e o caderno.
 3. Crie `<nome>.html` copiando a moldura de `llm.html` (política de segurança, `js/boot.js`, cabeçalho, folha, fichas, dock) e ligue o índice dos painéis laterais com `js/platform/SideNav.js` e `css/<nome>.css` só com o que for próprio.
-4. Chame `watchLab()` (`js/platform/studyDay.js`) no fim do ponto de entrada, para o uso contar como dia de estudo, e ponha o link no topo de `index.html`. Há teste para os dois.
+4. Copie o menu das outras páginas e acrescente o laboratório novo em todas. No ponto de entrada, chame `initSiteNav()` e `placeDock()` (`js/platform/SiteNav.js`), passe `exit: () => afterLab('<id>')` ao dock e chame `watchLab()` (`js/platform/studyDay.js`), para o uso contar como dia de estudo. Há teste para cada um.
 5. Registre em `js/platform/labs.js`: `href`, as chaves de `localStorage`, de onde vem o progresso e, em `tags`, as palavras que a pessoa procuraria. O item correspondente já existe em `syllabus.js` como planejado.
 6. Escreva os testes de fluxo em `tests/pages.test.html`: abre, não fala com outro site, sobrevive a recarregar, sobrevive a salvamento corrompido, cabe no celular, todo controle tem nome.
 7. Rode `python tests/run.py`.
@@ -108,4 +121,8 @@ Quando o assunto é um documento (política, plano, lista de verificação) ou c
 - O que está gravado no `localStorage` é a verdade, não a memória da página: antes de gravar por cima, leia de novo, porque outra aba pode ter mudado. E a data de hoje se pergunta na hora (`currentDay()`), nunca se guarda ao abrir a página.
 - Módulo novo traz cartões em `cards.js`: um termo por conceito, em pergunta e resposta curtas, com exemplo de ERP em geral. O teste exige que todo módulo tenha pelo menos um.
 - Todo módulo termina com um item `explica`. Há teste para isso.
+- Todo módulo diz para que serve no trabalho (`use`, uma frase).
+- **Autocorreção** (`rubrics.js`): de 3 a 5 pontos que uma boa resposta traz, cada um ligado a um cartão do módulo. A lista só aparece depois de a pessoa escrever e pedir. **Modelo de entrega** (`templates.js`): campos com orientação e exemplo, e "pronta quando". Os ids de pontos e campos publicados não mudam (`PUBLISHED_POINTS` e `PUBLISHED_FIELDS` nos testes).
+- Por enquanto só `vetores` e `promessas` têm autocorreção e modelo. É de propósito: o formato vai ser usado de verdade antes de ir para os outros módulos.
+- Aula ou leitura nova diz quanto tempo leva e em que língua está (`about`), conferido na fonte.
 - Link novo é conferido antes de entrar, e a data no topo de `syllabus.js` é atualizada.

@@ -4,6 +4,8 @@ import { escapeHtml } from '../util.js';
 import { toast } from '../components/Toast.js';
 import { loadTrail, syncReview } from './progress.js';
 import { currentDay, studiedToday, onNewDay } from './studyDay.js';
+import { onward, studyLink } from './session.js';
+import { RUBRICS } from './rubrics.js';
 import { dueCards, answer, undoAnswer, reviewedOn, saveReview, schedule, freshState, isDue, daysBetween, nextDueDay, whenText, NEW_PER_DAY } from './review.js';
 
 /** Uma rodada tem no máximo isto: depois de uns vinte cartões a atenção cai e revisar vira marcar sem ler. */
@@ -123,6 +125,9 @@ export class ReviewSession {
     const explains = card.kind === 'explica';
     const back = this.revealed
       ? `<div class="rv-a" id="rv-answer"><p class="rv-a-label">${explains ? 'O que você escreveu' : 'Resposta'}</p><p class="rv-a-text">${escapeHtml(card.a)}</p>
+          ${card.en ? `<p class="rv-en">Em inglês: <i lang="en">${escapeHtml(card.en)}</i></p>` : ''}
+          ${explains ? this.rubricHtml(card) : ''}
+          ${this.studyHtml(card)}
           ${explains && !retrying ? '<p class="rv-hint">Compare com a sua explicação de agora: faltou alguma coisa? Se faltou, marque “Difícil” ou “Errei”.</p>' : ''}</div>`
       : `<p class="rv-hint">${
           retrying
@@ -146,6 +151,17 @@ export class ReviewSession {
     // Mostrar a resposta leva o foco para o cartão: o leitor de tela lê pergunta e resposta, e as teclas 1 a 4 seguem valendo.
     // Num cartão novo o foco fica no botão, que descreve a pergunta: sem isso, quem não vê a tela ouviria só "Mostrar resposta".
     this.el.querySelector(this.revealed ? '.rv-card' : '[data-reveal]').focus({ preventScroll: true });
+  }
+
+  /** Os mesmos pontos da trilha, para comparar com a explicação de agora sem depender da memória do que faltou. */
+  rubricHtml(card) {
+    const points = RUBRICS[card.id.replace(/^ex:/, '')];
+    return points ? `<p class="rv-a-label">Uma boa resposta traz</p><ul class="rv-points">${points.map((p) => `<li>${escapeHtml(p.text)}</li>`).join('')}</ul>` : '';
+  }
+
+  studyHtml(card) {
+    const study = studyLink(card);
+    return study ? `<p class="rv-study"><a href="${escapeHtml(study.href)}" data-study>Estudar isto: ${escapeHtml(study.label)}</a></p>` : '';
   }
 
   gradesHtml(card, retrying) {
@@ -184,8 +200,8 @@ export class ReviewSession {
       <ul class="rv-stats">${rows}</ul>
       ${more ? `<p class="rv-lead">Ainda há ${plural(more, 'cartão', 'cartões')} para hoje. Quando quiser, faça mais uma rodada.</p>` : next ? `<p class="rv-lead">Próxima revisão ${whenText(daysBetween(today, next))}.</p>` : ''}
       <div class="rv-grades single">
-        ${more ? '<button type="button" class="btn btn-primary btn-flat" data-more>Mais uma rodada</button>' : ''}
-        <a class="btn ${more ? 'btn-quiet' : 'btn-primary btn-flat'}" href="index.html">Voltar à trilha</a>
+        ${more ? '<button type="button" class="btn btn-primary btn-flat" data-more>Mais uma rodada</button>' : this.onwardHtml()}
+        <a class="btn btn-quiet" href="index.html">Parar por hoje</a>
       </div>
       ${this.undoHtml()}`;
   }
@@ -202,7 +218,13 @@ export class ReviewSession {
       <h2 class="rv-done" tabindex="-1">Nada para revisar agora</h2>
       <p class="rv-lead">${why}</p>
       <p class="rv-hint">Revisar pouco e sempre vale mais que revisar muito de uma vez. Até ${NEW_PER_DAY} cartões novos entram por dia.</p>
-      <div class="rv-grades single"><a class="btn btn-primary btn-flat" href="index.html">Voltar à trilha</a></div>`;
+      <div class="rv-grades single">${this.onwardHtml()}</div>`;
+  }
+
+  /** Terminar a revisão é o meio da sessão, não o fim: o próximo passo já vem na mão. */
+  onwardHtml() {
+    const { href, label } = onward();
+    return `<a class="btn btn-primary btn-flat" href="${escapeHtml(href)}" data-onward>${escapeHtml(label)}</a>`;
   }
 
   // ── ações

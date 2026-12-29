@@ -3,10 +3,12 @@
 // O `id` é a chave do cronograma de revisão de quem já estuda: nunca muda depois de publicado.
 // Os exemplos falam de "ERP" em geral, sem citar empresa nenhuma.
 // `tags` são palavras que a pessoa procuraria e que a pergunta não traz: servem só à busca da trilha.
+// `tip` é o conceito do Caderno de teoria que explica o cartão; `en` é o nome em inglês, que é como o termo aparece
+// em documentação, em vaga e nas aulas (a tradução automática troca justamente esses nomes).
 
 const term = (id, module, q, a, tags = '') => ({ id: `t-${id}`, module, q, a, tags });
 
-export const TERMS = [
+const CARDS = [
   // ── Fase 0: matemática
   term('sem-memoria', 'processos', 'O que significa a propriedade "sem memória" numa cadeia de Markov?', 'O próximo estado depende só do estado atual, não do caminho até ele. Se o histórico importa, o modelo precisa de estados que o carreguem.'),
   term('absorvente', 'processos', 'O que é um estado absorvente?', 'Um estado do qual não se sai: a chance de continuar nele é 1. Num processo de trabalho, é o "pedido faturado" ou o "cliente perdido".'),
@@ -81,3 +83,22 @@ export const TERMS = [
   term('treinamento-funcionou', 'capacitacao', 'Como saber se o treinamento funcionou, além de todo mundo ter gostado?', 'Medindo algumas semanas depois: quantos usam, em quais tarefas, quantos erros foram avisados e quanto o tempo mudou. Satisfação no fim da aula não mede nada disso.', 'adoção medir'),
   term('confianca-demais', 'capacitacao', 'Por que confiar demais na IA pode custar tanto quanto não usar?', 'Porque, quando ela acerta quase sempre, as pessoas param de conferir e o erro raro passa. Treine mostrando erros reais e dizendo em que casos conferir é obrigatório.', 'viés de automação'),
 ];
+
+/** Conceito do laboratório do módulo que explica cada cartão. Só o módulo de vetores, por enquanto. */
+const TIPS = { cosseno: 'cosseno', 'produto-escalar': 'produto', norma: 'norma', embedding: 'embedding', 'distancia-reta': 'distancia', normalizar: 'normalizar', 'parecido-verdadeiro': 'limite' };
+
+const ENGLISH = {
+  'sem-memoria': 'memoryless, Markov property', absorvente: 'absorbing state', estacionaria: 'stationary distribution', amostra: 'sample size', 'matriz-transicao': 'transition matrix', correlacao: 'correlation vs. causation',
+  cosseno: 'cosine similarity', 'produto-escalar': 'dot product', norma: 'norm, magnitude', embedding: 'embedding', 'distancia-reta': 'Euclidean distance', normalizar: 'normalization, unit vector', 'parecido-verdadeiro': 'semantic search',
+  gradiente: 'gradient', 'taxa-aprendizado': 'learning rate', treinar: 'training, loss', derivada: 'derivative', 'minimo-local': 'local minimum', sobreajuste: 'overfitting',
+  token: 'token', temperatura: 'temperature', 'topk-topp': 'top-k, top-p (nucleus sampling)', alucinacao: 'hallucination', 'janela-contexto': 'context window', 'exemplos-prompt': 'few-shot prompting',
+  'linha-base': 'baseline', 'acerto-engana': 'accuracy paradox', 'precisao-revocacao': 'precision and recall',
+  rag: 'retrieval-augmented generation', trecho: 'chunk', 'rag-ou-ajuste': 'fine-tuning', agente: 'agent', 'menor-privilegio': 'least privilege', 'aprovacao-humana': 'human in the loop', idempotencia: 'idempotency', mcp: 'Model Context Protocol',
+  injecao: 'prompt injection', vazamento: 'data exfiltration', minimizacao: 'data minimization', 'confianca-demais': 'automation bias',
+};
+
+export const TERMS = CARDS.map((card) => {
+  const id = card.id.slice(2);
+  const en = ENGLISH[id];
+  return { ...card, ...(TIPS[id] && { tip: TIPS[id] }), ...(en && { en, tags: `${card.tags} ${en}`.trim() }) };
+});

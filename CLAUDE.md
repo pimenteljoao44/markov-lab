@@ -19,6 +19,8 @@ Este repositório é um caderno de estudo de IA: uma trilha em cinco fases e lab
 - Validar o que entra (arquivo, link, colagem, `localStorage`) e escapar o que vai para a tela.
 - Reaproveitar `js/platform/` e as classes de `css/components.css` antes de criar algo novo.
 - Incluir teste de fluxo para cada comportamento novo.
+- Pensar na jornada antes da peça: toda tela diz onde a pessoa está, o que faz agora e o que vem depois. Nenhum fim sem saída.
+- Antes de entregar, analisar criticamente: percorrer as telas no notebook e no celular, tentar quebrar e contar o que falhou.
 
 ## Comandos
 

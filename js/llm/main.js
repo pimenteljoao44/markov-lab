@@ -14,6 +14,8 @@ import { LabDock } from '../platform/LabDock.js';
 import { SideNav } from '../platform/SideNav.js';
 import { initShortcuts } from '../platform/Shortcuts.js';
 import { watchLab } from '../platform/studyDay.js';
+import { initSiteNav, placeDock } from '../platform/SiteNav.js';
+import { afterLab } from '../platform/session.js';
 import { toast } from '../components/Toast.js';
 import { escapeHtml } from '../util.js';
 
@@ -132,7 +134,9 @@ new SideNav(document.querySelector('.side'), [
   { id: 'panel-bridge', label: 'Como Markov' },
   { id: 'panel-work', label: 'No trabalho' },
 ]);
-new LabDock($('challenge-dock'), { store, challenges: LLM_CHALLENGES, context });
+new LabDock($('challenge-dock'), { store, challenges: LLM_CHALLENGES, context, exit: () => afterLab('llm') });
+placeDock($('challenge-dock'), document.querySelector('main'));
+initSiteNav();
 
 const corpusDialog = new CorpusDialog(store, { onPick: pickCorpus });
 $('btn-corpus').addEventListener('click', () => corpusDialog.open());
@@ -201,5 +205,6 @@ document.addEventListener('keydown', (e) => {
 });
 
 watchLab(); // usar o laboratório conta como dia de estudo
+notebook.followHash();
 
 document.documentElement.dataset.ready = '1';

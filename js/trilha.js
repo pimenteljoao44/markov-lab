@@ -2,19 +2,36 @@
 import { Trail } from './platform/Trail.js';
 import { Palette } from './platform/Palette.js';
 import { buildIndex } from './platform/search.js';
-import { allPhases } from './platform/syllabus.js';
+import { allPhases, allItems } from './platform/syllabus.js';
 import { LABS } from './platform/labs.js';
 import { TERMS } from './platform/cards.js';
 import { initShortcuts } from './platform/Shortcuts.js';
+import { initSiteNav } from './platform/SiteNav.js';
 
-const trail = new Trail(document.getElementById('phases'), document.getElementById('trail-side'), document.getElementById('trail-tools'));
+const $ = (id) => document.getElementById(id);
+const trail = new Trail($('phases'), $('trail-side'), $('trail-tools'), $('session'));
+initSiteNav();
 
 // Procurar: leva até o item na trilha (abrindo a fase) ou até a fase.
-new Palette({
+const palette = new Palette({
   index: buildIndex({ phases: allPhases(), labs: LABS, terms: TERMS }),
-  button: document.getElementById('btn-search'),
+  button: $('btn-search'),
   onPick: (go) => (go.type === 'phase' ? trail.goToPhase(go.id) : trail.goToItem(go.id)),
 });
+
+/**
+ * Endereços que levam a um lugar da página: `#item=<id>` (vindo de um laboratório ou da revisão) e `#procurar`.
+ * Depois de usado, o endereço volta ao normal: recarregar não pode pular de novo para o mesmo item.
+ */
+function followHash() {
+  const item = location.hash.match(/^#item=([\w-]+)$/)?.[1];
+  if (!item && location.hash !== '#procurar') return;
+  history.replaceState(null, '', location.pathname + location.search);
+  if (!item) palette.open();
+  else if (allItems().some((x) => x.item.id === item)) trail.goToItem(item);
+}
+window.addEventListener('hashchange', followHash);
+followHash();
 
 initShortcuts(
   [
@@ -27,7 +44,7 @@ initShortcuts(
       ],
     },
   ],
-  document.getElementById('btn-shortcuts')
+  $('btn-shortcuts')
 );
 
 document.documentElement.dataset.ready = '1';

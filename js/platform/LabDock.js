@@ -5,12 +5,27 @@ import { escapeHtml, keepFocus } from '../util.js';
 import { toast, burst } from '../components/Toast.js';
 import { studiedToday } from './studyDay.js';
 
+/**
+ * O botão que diz o que vem depois, o mesmo nos dois docks. No fim da lista nunca sobra um botão apagado:
+ * ou faltam desafios pulados, ou o laboratório tem uma saída (`exit`, com `href` ou `run`).
+ */
+export function nextButton({ list, completed, current, exit }) {
+  const done = completed.includes(current.id);
+  if (list.indexOf(current) < list.length - 1) return `<button type="button" class="btn btn-sm ${done ? 'btn-primary' : 'btn-quiet'}" data-nav="1">${done ? 'Próximo desafio' : 'Pular'}</button>`;
+  const missing = list.filter((c) => !completed.includes(c.id) && c !== current);
+  if (missing.length) return `<button type="button" class="btn btn-sm ${done ? 'btn-primary' : 'btn-quiet'}" data-go="${missing[0].id}">${missing.length === 1 ? 'Fazer o que faltou' : `Fazer os ${missing.length} que faltaram`}</button>`;
+  if (!done || !exit) return '';
+  return exit.href
+    ? `<a class="btn btn-sm btn-primary" href="${escapeHtml(exit.href)}" data-exit>${escapeHtml(exit.label)}</a>`
+    : `<button type="button" class="btn btn-sm btn-primary" data-exit>${escapeHtml(exit.label)}</button>`;
+}
+
 const say = (x, ctx) => (typeof x === 'function' ? x(ctx) : x);
 
 export class LabDock {
-  /** challenges: lista com { id, title, desc, hints, success, type?, quiz?, check? }; context(s) → ctx dos validadores. */
-  constructor(el, { store, challenges, context, color = 'var(--lv2)', colorInk = 'var(--lv2-ink)', onComplete }) {
-    Object.assign(this, { el, store, challenges, context, color, colorInk, onComplete });
+  /** challenges: lista com { id, title, desc, hints, success, type?, quiz?, check? }; context(s) → ctx dos validadores; exit() → para onde ir no fim. */
+  constructor(el, { store, challenges, context, color = 'var(--lv2)', colorInk = 'var(--lv2-ink)', onComplete, exit }) {
+    Object.assign(this, { el, store, challenges, context, color, colorInk, onComplete, exit });
     this.renderedId = null;
     el.addEventListener('click', (e) => this.onClick(e));
     store.subscribe((s, t) => {
@@ -57,7 +72,7 @@ export class LabDock {
             .join('')}</div>
           ${!done && hintsShown < c.hints.length ? `<button type="button" class="btn btn-sm btn-quiet" data-hint>Ver dica (${hintsShown + 1} de ${c.hints.length})</button>` : ''}
           <button type="button" class="btn btn-sm btn-quiet" data-nav="-1" ${idx <= 0 ? 'disabled' : ''} aria-label="Desafio anterior">‹</button>
-          <button type="button" class="btn btn-sm ${done ? 'btn-primary' : 'btn-quiet'}" data-nav="1" ${idx >= list.length - 1 ? 'disabled' : ''}>${done ? 'Próximo desafio' : 'Pular'}</button>
+          ${nextButton({ list, completed: s.challenges.completed, current: c, exit: this.exit?.() })}
         </div>
       </div>`;
     });
@@ -110,6 +125,7 @@ export class LabDock {
       if (next) this.go(next.id);
       return;
     }
+    if (e.target.closest('button[data-exit]')) return this.exit().run();
     const dot = e.target.closest('[data-go]');
     if (dot) {
       this.go(dot.dataset.go);

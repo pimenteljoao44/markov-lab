@@ -61,9 +61,9 @@ export class Stage {
     const search = s.mode === 'search';
     const { plane, rank } = this.els;
     this.title.textContent = search ? 'Onde a consulta Q aponta' : 'Duas setas no plano';
-    this.hint.textContent = search
-      ? 'Arraste a ponta de Q. Os números são os textos da lista ao lado, cada um com a seta que o representa.'
-      : 'Arraste as pontas de A e B, ou foque uma ponta e use as setas do teclado. Os números ao lado mudam junto.';
+    this.hint.innerHTML = search // texto fixo, sem nada digitado pela pessoa
+      ? 'Arraste Q. Cada número é um texto da lista.'
+      : 'Arraste as pontas de A e B<span class="key-only">, ou foque uma ponta e use as setas do teclado</span>. Os números das medidas mudam junto.';
     for (const b of plane.querySelectorAll('[data-mode]')) {
       const on = b.dataset.mode === s.mode;
       b.classList.toggle('active', on);

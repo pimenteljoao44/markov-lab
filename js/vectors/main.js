@@ -10,6 +10,8 @@ import { LabDock } from '../platform/LabDock.js';
 import { SideNav } from '../platform/SideNav.js';
 import { initShortcuts } from '../platform/Shortcuts.js';
 import { watchLab } from '../platform/studyDay.js';
+import { initSiteNav, placeDock } from '../platform/SiteNav.js';
+import { afterLab } from '../platform/session.js';
 import { renderTex } from '../util.js';
 
 const $ = (id) => document.getElementById(id);
@@ -50,12 +52,14 @@ new SideNav(document.querySelector('.side'), [
   { id: 'panel-embed', label: 'Embedding real' },
   { id: 'panel-work', label: 'No trabalho' },
 ]);
-new LabDock($('challenge-dock'), { store, challenges: VEC_CHALLENGES, context, color: 'var(--lv1)', colorInk: 'var(--lv1-ink)' });
+new LabDock($('challenge-dock'), { store, challenges: VEC_CHALLENGES, context, color: 'var(--lv1)', colorInk: 'var(--lv1-ink)', exit: () => afterLab('vetores') });
+placeDock($('challenge-dock'), document.querySelector('main'));
+initSiteNav();
 
 // ── barra de baixo: voltar ao exemplo
 $('simbar').innerHTML = `
   <div class="sim-main"><button type="button" class="btn btn-quiet" data-reset title="Devolve A, B e a consulta às posições do começo">Voltar ao exemplo</button></div>
-  <p class="vs-tip">Dica: foque uma ponta com <kbd>Tab</kbd> e mova com as setas do teclado.</p>`;
+  <p class="vs-tip key-only">Dica: foque uma ponta com <kbd>Tab</kbd> e mova com as setas do teclado.</p>`;
 $('simbar').addEventListener('click', (e) => {
   if (!e.target.closest('[data-reset]')) return;
   update((s) => {
@@ -105,5 +109,6 @@ window.addEventListener('pagehide', () => {
 });
 
 watchLab(); // usar o laboratório conta como dia de estudo
+notebook.followHash();
 
 document.documentElement.dataset.ready = '1';

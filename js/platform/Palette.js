@@ -39,7 +39,10 @@ export class Palette {
       else if (e.target.closest('[data-close]') || (e.target === dlg && pressedOutside)) dlg.close();
       pressedOutside = false;
     });
-    button?.addEventListener('click', () => this.open());
+    button?.addEventListener('click', (e) => {
+      e.preventDefault(); // no menu ele é um link, para funcionar a partir das outras páginas
+      this.open();
+    });
     document.addEventListener('keydown', (e) => {
       const chord = (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k';
       const slash = e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.closest?.('input, textarea, select, [contenteditable]');

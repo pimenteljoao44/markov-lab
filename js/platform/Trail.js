@@ -1,20 +1,22 @@
 // Página da trilha: as fases, o que fazer em cada módulo e quanto já foi feito.
 // A lista é desenhada uma vez; marcar um item atualiza só os números, para não tirar o foco de quem está escrevendo.
-import { escapeHtml, keepFocus } from '../util.js';
+import { escapeHtml, keepFocus, download } from '../util.js';
 import { allPhases, KINDS } from './syllabus.js';
 import { LABS } from './labs.js';
 import {
-  loadTrail, saveTrail, itemProgress, labProgress, phaseProgress, overallProgress, nextStep,
+  loadTrail, saveTrail, itemProgress, labProgress, labEssential, phaseProgress, overallProgress, nextStep,
   exportAll, importAll, rollback, notesMarkdown, syncReview, MIN_EXPLAIN, TRAIL_UI_KEY,
 } from './progress.js';
-import { dueCards, nextDueDay, daysBetween, loadLog, streak, weekStart, addDays, whenText, WEEK_GOAL } from './review.js';
-import { currentDay, studiedToday, onNewDay } from './studyDay.js';
+import { sessionPlan, studyLink } from './session.js';
+import { TERMS } from './cards.js';
+import { RUBRICS } from './rubrics.js';
+import { TEMPLATES, docProgress } from './templates.js';
+import { loadWork, updateWork, isChecked } from './work.js';
+import { dueCards, nextDueDay, reviewedOn, daysBetween, loadLog, streak, weekStart, addDays, whenText, WEEK_GOAL } from './review.js';
+import { currentDay, studiedToday, onNewDay, watchTyping } from './studyDay.js';
 import { toast } from '../components/Toast.js';
 
-const titleOf = (item) => (item.kind === 'lab' ? LABS[item.lab].title : item.title);
 const percent = (fraction) => `${Math.round(fraction * 100)}%`;
-/** Quanto é preciso escrever para o dia contar como estudo: uma frase, não uma letra. */
-const STUDY_CHARS = 30;
 const WEEKDAY_LETTER = ['S', 'T', 'Q', 'Q', 'S', 'S', 'D'];
 const WEEKDAY_NAME = ['segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado', 'domingo'];
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -47,26 +49,21 @@ function saveUi(ui) {
 /** O que mudou nesta aba e ainda não foi gravado: marcações { item: ligado? } e quais explicações. */
 const noEdits = () => ({ checks: new Map(), notes: new Set() });
 
-function download(name, text, type) {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([text], { type }));
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-}
-
 export class Trail {
-  constructor(listEl, sideEl, toolsEl) {
-    Object.assign(this, { listEl, sideEl, toolsEl });
+  constructor(listEl, sideEl, toolsEl, sessionEl) {
+    Object.assign(this, { listEl, sideEl, toolsEl, sessionEl });
     this.trail = loadTrail();
     this.ui = loadUi();
     this.choices = this.ui.open;
     this.saveTimer = null;
-    this.typed = 0; // letras escritas hoje nas explicações
+    this.work = loadWork();
+    this.rubricsOpen = new Set(); // listas de autocorreção abertas agora
+    this.typed = watchTyping();
     this.edits = noEdits();
     this.render();
     listEl.addEventListener('change', (e) => {
       if (e.target.matches('[data-check]')) this.setCheck(e.target.dataset.check, e.target.checked);
+      if (e.target.matches('[data-point]')) this.setPoint(e.target.closest('[data-item]').dataset.item, e.target.dataset.point, e.target.checked);
     });
     listEl.addEventListener('input', (e) => {
       if (e.target.matches('[data-note]')) this.setNote(e.target.dataset.note, e.target.value);
@@ -74,11 +71,14 @@ export class Trail {
     listEl.addEventListener('click', (e) => {
       const toggle = e.target.closest('[data-toggle]');
       if (toggle) this.setOpen(toggle.dataset.toggle, !this.open[toggle.dataset.toggle]);
+      const rubric = e.target.closest('[data-rubric-toggle]');
+      if (rubric) this.toggleRubric(rubric.dataset.rubricToggle);
     });
     toolsEl?.addEventListener('click', (e) => {
       if (e.target.closest('[data-all]')) this.setAllOpen(!this.allOpen());
     });
     sideEl.addEventListener('click', (e) => this.onSideClick(e));
+    sessionEl.addEventListener('click', (e) => this.onSideClick(e));
     sideEl.addEventListener('change', (e) => {
       if (e.target.matches('[data-import]')) this.importFile(e.target);
     });
@@ -88,15 +88,13 @@ export class Trail {
     });
     window.addEventListener('storage', () => this.reload());
     window.addEventListener('pagehide', () => this.flush());
-    onNewDay(() => {
-      this.typed = 0;
-      this.refresh();
-    });
+    onNewDay(() => this.refresh());
   }
 
   reload() {
     this.flush();
     this.trail = loadTrail();
+    this.work = loadWork();
     this.ui = loadUi();
     this.choices = this.ui.open;
     this.render();
@@ -133,6 +131,7 @@ export class Trail {
     return `<article class="module" data-module="${module.id}">
       <h4>${escapeHtml(module.title)}</h4>
       <p class="problem"><b>O problema</b>${escapeHtml(module.problem)}</p>
+      <p class="use"><b>No trabalho, serve para</b> ${escapeHtml(module.use)}</p>
       <ul class="items">${module.items.map((item) => this.itemHtml(item)).join('')}</ul>
     </article>`;
   }
@@ -151,13 +150,15 @@ export class Trail {
       const id = `note-${item.id}`;
       return `${open}<label for="${id}"><b>${escapeHtml(item.title)}</b></label>
         <textarea id="${id}" class="field area" rows="3" maxlength="4000" data-note="${item.id}" placeholder="Com as suas palavras, sem consultar.">${escapeHtml(this.trail.notes[item.id] || '')}</textarea>
-        <small class="it-count" data-note-count></small></div></li>`;
+        <small class="it-count" data-note-count></small>${RUBRICS[item.id] ? '<div class="rb-box" data-rubric></div>' : ''}</div></li>`;
     }
     const id = `check-${item.id}`;
     const title = item.href
       ? `<a href="${escapeHtml(item.href)}" target="_blank" rel="noopener">${escapeHtml(item.title)}</a>`
       : `<b>${escapeHtml(item.title)}</b>`;
-    return `${open}${title}${item.note ? `<small>${escapeHtml(item.note)}</small>` : ''}</div>
+    return `${open}${title}${item.note ? `<small>${escapeHtml(item.note)}</small>` : ''}
+      ${item.about ? `<small class="it-about"><b>${escapeHtml(item.about.time)}.</b> ${escapeHtml(item.about.lang)}</small>` : ''}
+      ${TEMPLATES[item.id] ? `<p class="it-model"><a class="btn btn-sm" href="entrega.html#${item.id}">Abrir modelo</a><small class="it-count" data-doc-count></small></p>` : ''}</div>
       <label class="it-check" for="${id}"><input type="checkbox" id="${id}" data-check="${item.id}" ${this.trail.checks.has(item.id) ? 'checked' : ''}><span>${item.kind === 'entrega' || item.kind === 'pratica' ? 'Feito' : 'Visto'}</span></label></li>`;
   }
 
@@ -176,6 +177,7 @@ export class Trail {
     }
     const next = nextStep(this.trail);
     this.markNext(next);
+    this.renderSession();
     this.renderSide(next);
   }
 
@@ -184,12 +186,87 @@ export class Trail {
     el.classList.toggle('done', itemProgress(item, this.trail) === 1);
     if (item.kind === 'lab' && LABS[item.lab].href) {
       const { done, total } = labProgress(item.lab);
-      el.querySelector('[data-lab-count]').textContent = `${done} de ${total} ${LABS[item.lab].counts} concluídos`;
+      const basic = labEssential(item.lab);
+      // Só fala do essencial quando ele é menor que o todo: é o que diz que já dá para seguir.
+      const enough = basic.total === total || done === total ? '' : basic.done === basic.total ? ' · essencial feito, dá para seguir' : ` · essencial: ${basic.done} de ${basic.total}`;
+      el.querySelector('[data-lab-count]').textContent = `${done} de ${total} ${LABS[item.lab].counts} concluídos${enough}`;
     }
     if (item.kind === 'explica') {
       const length = (this.trail.notes[item.id] || '').trim().length;
       el.querySelector('[data-note-count]').textContent =
-        length >= MIN_EXPLAIN ? 'Guardado neste navegador.' : length ? `Mais ${MIN_EXPLAIN - length} caracteres para contar como explicado.` : `Pelo menos ${MIN_EXPLAIN} caracteres. Fica guardado só neste navegador.`;
+        length >= MIN_EXPLAIN ? `Guardado neste navegador.${this.checkedText(item.id)}` : length ? `Mais ${MIN_EXPLAIN - length} caracteres para contar como explicado.` : `Pelo menos ${MIN_EXPLAIN} caracteres. Fica guardado só neste navegador.`;
+      if (RUBRICS[item.id]) this.renderRubric(item.id, el.querySelector('[data-rubric]'), length >= MIN_EXPLAIN);
+    }
+    if (TEMPLATES[item.id]) {
+      const { done, total } = docProgress(item.id, this.work.docs[item.id]);
+      el.querySelector('[data-doc-count]').textContent = done ? `${done} de ${total} campos preenchidos` : '';
+    }
+  }
+
+  // ── autocorreção
+  /** Quantos pontos da lista a pessoa achou na própria resposta. Ponto que saiu da lista não conta. */
+  pointsOf(id) {
+    return RUBRICS[id].filter((p) => this.work.rubric[id]?.includes(p.id)).length;
+  }
+
+  checkedText(id) {
+    return RUBRICS[id] && isChecked(this.work, id) ? ` Conferida: ${this.pointsOf(id)} de ${RUBRICS[id].length} pontos.` : '';
+  }
+
+  /** A lista só aparece depois de a pessoa escrever e pedir: antes disso ela seria cola. */
+  renderRubric(id, box, written) {
+    const open = written && this.rubricsOpen.has(id);
+    const marked = this.work.rubric[id] || [];
+    const state = `${written}|${open}|${marked.join()}|${isChecked(this.work, id)}`;
+    if (box.dataset.state === state) return; // redesenhar a cada letra tiraria o foco e fecharia o que está aberto
+    box.dataset.state = state;
+    const points = RUBRICS[id];
+    const n = this.pointsOf(id);
+    const button = `<button type="button" class="btn btn-sm" data-rubric-toggle="${id}" aria-expanded="${open}">${open ? 'Fechar a lista' : isChecked(this.work, id) ? 'Conferir de novo' : 'Conferir minha resposta'}</button>`;
+    const list = points
+      .map((p) => {
+        const on = marked.includes(p.id);
+        const card = TERMS.find((c) => c.id === p.card);
+        const study = studyLink(card);
+        return `<li><label><input type="checkbox" data-point="${p.id}" ${on ? 'checked' : ''}><span>${escapeHtml(p.text)}</span></label>
+          ${on ? '' : `<details><summary>Rever este ponto</summary><p>${escapeHtml(card.a)}</p><a href="${escapeHtml(study.href)}">Estudar isto</a></details>`}</li>`;
+      })
+      .join('');
+    const verdict = n === points.length ? 'Todos os pontos estão aí. Esta você já sabe explicar.' : `${n} de ${points.length} pontos. Acrescente na resposta o que faltou, com as suas palavras.`;
+    keepFocus(box, () => {
+      box.innerHTML = !written
+        ? ''
+        : open
+          ? `<fieldset class="rb"><legend>O que uma boa resposta traz</legend><p class="rb-tip">Marque só o que está <b>escrito</b> aí em cima, não o que você sabe e deixou de fora.</p><ul>${list}</ul><p class="rb-sum" role="status">${verdict}</p>${button}</fieldset>`
+          : button;
+    });
+  }
+
+  toggleRubric(id) {
+    if (this.rubricsOpen.has(id)) this.rubricsOpen.delete(id);
+    else {
+      this.rubricsOpen.add(id);
+      this.saveWork((work) => (work.rubric[id] ||= []));
+    }
+    this.refresh();
+  }
+
+  setPoint(id, point, on) {
+    this.saveWork((work) => {
+      const marked = new Set(work.rubric[id]);
+      marked[on ? 'add' : 'delete'](point);
+      work.rubric[id] = [...marked];
+    });
+    studiedToday();
+    this.refresh();
+  }
+
+  /** Grava e fica com o que está salvo agora; sem armazenamento, vale até fechar a página. */
+  saveWork(change) {
+    if (updateWork(change)) this.work = loadWork();
+    else {
+      change(this.work);
+      this.warnStorage();
     }
   }
 
@@ -218,18 +295,8 @@ export class Trail {
       <section class="card">
         <div class="card-head"><h2>Onde você está</h2><span class="total-pct">${percent(total.fraction)}</span></div>
         <div class="ch-progress wide" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(total.fraction * 100)}" aria-label="Progresso da trilha"><div class="ch-fill" style="width:${percent(total.fraction)}"></div></div>
-        ${this.nextHtml(next)}
-        ${this.todayHtml()}
+        ${this.explainedHtml()}
         <ol class="idx" aria-label="Ir para uma fase">${index}</ol>
-      </section>
-      <section class="card">
-        <div class="card-head"><h2>Como estudar aqui</h2></div>
-        <ol class="method">
-          <li><b>Comece pelo problema.</b> Cada módulo abre com uma pergunta de trabalho. Tente responder antes de estudar.</li>
-          <li><b>Assista e leia o mínimo.</b> O bastante para entrar no laboratório sabendo o nome das coisas.</li>
-          <li><b>Mexa até conseguir prever.</b> Antes de cada clique, diga o que vai acontecer. Errou a previsão: achou o que estudar.</li>
-          <li><b>Explique por escrito.</b> Sem consultar. Onde a explicação travar, o entendimento também travou.</li>
-        </ol>
       </section>
       <section class="card">
         <div class="card-head"><h2>Seu progresso é seu</h2></div>
@@ -247,54 +314,103 @@ export class Trail {
     });
   }
 
-  nextHtml(next) {
-    if (!next) return '<p class="next-title">Trilha concluída.</p><p class="card-sub">Volte aos laboratórios quando um problema novo aparecer no trabalho.</p>';
-    const lab = next.item.kind === 'lab' ? LABS[next.item.lab] : null;
-    // Quando o próximo passo é um laboratório, o clique mais provável é abri-lo: ele vem primeiro.
-    const actions = lab
-      ? `<a class="btn btn-primary btn-flat" href="${lab.href}" data-next-open>Abrir o laboratório</a>
-         <button type="button" class="btn btn-quiet" data-goto="${next.item.id}">Ver na trilha</button>`
-      : `<button type="button" class="btn btn-primary btn-flat" data-goto="${next.item.id}">Ir para lá</button>`;
-    return `<p class="next-label">Próximo passo</p>
-      <p class="next-title"><span class="kind" data-kind="${next.item.kind}">${KINDS[next.item.kind]}</span> ${escapeHtml(titleOf(next.item))}</p>
-      <p class="card-sub">Fase ${next.phase.num} · ${escapeHtml(next.module.title)}</p>
-      <div class="tool-row next-actions">${actions}</div>`;
-  }
-
-  /** O que fazer hoje além do próximo passo: as revisões que vencem, a semana de estudo e a sequência de dias. */
-  todayHtml() {
+  /**
+   * A sessão de hoje: no máximo três passos, um só com botão cheio. É a resposta para "o que eu faço agora?";
+   * a trilha embaixo é o mapa, para quem quer escolher outro caminho.
+   */
+  renderSession() {
     const today = currentDay();
     const { deck, review } = syncReview(this.trail, today);
     const { due, fresh } = dueCards(deck, review, today);
-    const count = due.length + fresh.length;
+    const cards = due.length + fresh.length;
     const days = loadLog();
+    const steps = sessionPlan({ cards, reviewed: reviewedOn(review, today), trail: this.trail });
+    const now = steps.find((step) => step.now);
+    const newcomer = !days.length && overallProgress(this.trail).done === 0;
+    const title = !now ? 'Trilha concluída' : newcomer ? 'Comece por aqui' : 'Sua sessão de hoje';
+    let note = '';
+    if (!now) note = `Você escreveu ${this.explained().written} explicações. São elas que mostram o que você sabe: baixe, releia e leve para o próximo problema do trabalho.`;
+    else if (newcomer) note = 'Para quem trabalha com sistemas e quer chegar a arquiteto, gestor ou cientista de IA. Você parte de um problema de trabalho, experimenta num laboratório e termina explicando com as suas palavras. É essa última parte que mostra o que ficou.';
+    else if (days.includes(today) && !cards) note = 'Você já estudou hoje. Pode parar aqui sem culpa ou seguir com o próximo passo.';
+    let revision = '';
+    if (!deck.length) revision = 'Os cartões de revisão aparecem quando você começa um módulo.';
+    else if (!cards) {
+      const next = nextDueDay(deck, review, today);
+      const when = next ? `A próxima revisão é ${whenText(daysBetween(today, next))}.` : '';
+      revision = reviewedOn(review, today) ? when : `Nada para revisar hoje. ${when}`;
+    }
+    // A pessoa pode ter aberto ou fechado a explicação do método: redesenhar não pode desfazer a escolha dela.
+    const how = this.sessionEl.querySelector('.ss-how')?.open ?? newcomer;
+    const html = `
+      <div>
+        <h2 id="session-title">${title}</h2>
+        ${note ? `<p class="ss-note">${note}</p>` : ''}
+        <ol class="ss-steps">${steps.map((step, i) => this.stepHtml(step, i, now)).join('')}</ol>
+        ${now ? '' : '<div class="tool-row"><button type="button" class="btn btn-primary btn-flat" data-notes>Baixar minhas explicações</button></div>'}
+        ${revision ? `<p class="rv-line">${revision}</p>` : ''}
+      </div>
+      <div class="ss-side" data-today>
+        ${this.weekHtml(days, today)}
+        <details class="ss-how" ${how ? 'open' : ''}><summary>Como estudar aqui</summary>
+          <ol class="method">
+            <li><b>Comece pelo problema.</b> Tente responder antes de estudar.</li>
+            <li><b>Assista e leia o mínimo.</b> O bastante para saber o nome das coisas.</li>
+            <li><b>Mexa até conseguir prever.</b> Errou a previsão: achou o que estudar.</li>
+            <li><b>Explique por escrito, sem consultar.</b> Onde travar, o entendimento também travou.</li>
+          </ol>
+        </details>
+      </div>`;
+    keepFocus(this.sessionEl, () => {
+      this.sessionEl.innerHTML = html;
+    });
+  }
+
+  stepHtml(step, i, now) {
+    const kind = step.id === 'next' ? `<span class="kind" data-kind="${step.item.kind}">${KINDS[step.item.kind]}</span> ` : '';
+    const attrs = step.id === 'review' ? 'data-review' : 'data-next-open';
+    const label = step.now ? 'Começar' : 'Ir direto';
+    const look = step.now ? 'btn btn-primary btn-flat' : 'text-btn';
+    const name = `${label}: ${escapeHtml(step.title)}`;
+    // Laboratório e revisão têm página própria; o resto é nesta mesma página, mais abaixo.
+    const action = step.done
+      ? ''
+      : step.item && step.href.startsWith('index.html#item=')
+        ? `<button type="button" class="${look}" data-goto="${step.item.id}" aria-label="${name}">${label}</button>`
+        : `<a class="${look}" href="${step.href}" ${attrs} aria-label="${name}">${label}</a>`;
+    return `<li class="${step.done ? 'done' : ''} ${step.now ? 'now' : ''}" data-step="${step.id}" ${step === now ? 'aria-current="step"' : ''}>
+      <span class="ss-num" aria-hidden="true">${step.done ? '✓' : i + 1}</span>
+      <div><span class="next-title">${kind}${escapeHtml(step.title)}${step.done ? '<span class="sr"> (feito)</span>' : ''}</span><small>${escapeHtml(step.detail)}</small></div>
+      ${action}</li>`;
+  }
+
+  /** A semana de estudo: quantos dias, a sequência e um quadrinho por dia. */
+  weekHtml(days, today) {
     const start = weekStart(today);
     const week = Array.from({ length: 7 }, (_, i) => addDays(start, i));
     const studied = week.filter((d) => days.includes(d)).length;
     const run = streak(days, today);
-    let revision;
-    if (count) {
-      revision = `<p class="rv-line"><b>${count}</b> ${count === 1 ? 'cartão' : 'cartões'} para revisar hoje.</p>
-        <div class="tool-row"><a class="btn btn-sm btn-marker" href="revisar.html" data-review>Revisar agora</a></div>`;
-    } else if (!deck.length) {
-      revision = '<p class="rv-line">Os cartões de revisão aparecem quando você começa um módulo.</p>';
-    } else {
-      const next = nextDueDay(deck, review, today);
-      revision = `<p class="rv-line">Nada para revisar hoje.${next ? ` A próxima revisão é ${whenText(daysBetween(today, next))}.` : ''}</p>`;
-    }
     const dots = week
       .map((d, i) => {
         const on = days.includes(d);
         return `<li class="${on ? 'on' : ''} ${d === today ? 'now' : ''}"><span aria-hidden="true">${WEEKDAY_LETTER[i]}</span>${on ? '<i aria-hidden="true">✓</i>' : ''}<span class="sr">${WEEKDAY_NAME[i]}${d === today ? ' (hoje)' : ''}: ${on ? 'estudou' : 'sem estudo'}</span></li>`;
       })
       .join('');
-    const goal = studied >= WEEK_GOAL ? ' Meta da semana cumprida.' : '';
-    return `<div class="today" data-today>
-      <p class="next-label">Hoje</p>
-      ${revision}
-      <p class="today-week"><b>${studied}</b> de ${WEEK_GOAL} dias de estudo nesta semana${run > 1 ? `, em sequência há ${run} dias` : ''}.${goal}</p>
-      <ol class="week" aria-label="Dias de estudo desta semana">${dots}</ol>
-    </div>`;
+    return `<div><p class="today-week"><b>${studied}</b> de ${WEEK_GOAL} dias de estudo nesta semana${run > 1 ? `, em sequência há ${run} dias` : ''}.${studied >= WEEK_GOAL ? ' Meta da semana cumprida.' : ''}</p>
+      <ol class="week" aria-label="Dias de estudo desta semana">${dots}</ol></div>`;
+  }
+
+  /** Escrever e conferir são coisas diferentes: a barra de progresso mostra a primeira, esta linha mostra as duas. */
+  explained() {
+    const ids = Object.keys(this.trail.notes).filter((id) => this.trail.notes[id].trim().length >= MIN_EXPLAIN);
+    const listed = ids.filter((id) => RUBRICS[id]); // só alguns módulos têm lista por enquanto: não cobrar o que não existe
+    return { written: ids.length, listed: listed.length, checked: listed.filter((id) => isChecked(this.work, id)).length };
+  }
+
+  explainedHtml() {
+    const { written, listed, checked } = this.explained();
+    if (!written) return '';
+    const todo = listed - checked;
+    return `<p class="card-sub wrote">${written} ${written === 1 ? 'explicação escrita' : 'explicações escritas'}${listed ? (todo ? `, ${todo} para conferir` : ', nada para conferir') : ''}.</p>`;
   }
 
   /** Diz quando foi a última cópia e cutuca, sem exagero, quando já há trabalho a perder. */
@@ -378,10 +494,9 @@ export class Trail {
 
   setNote(id, text) {
     const before = this.completedPhases();
-    this.typed += Math.max(0, text.trim().length - (this.trail.notes[id] || '').trim().length);
+    this.typed(this.trail.notes[id] || '', text);
     this.trail.notes[id] = text;
     this.edits.notes.add(id);
-    if (this.typed >= STUDY_CHARS) studiedToday();
     this.refresh();
     this.celebrate(before);
     clearTimeout(this.saveTimer);
@@ -408,6 +523,10 @@ export class Trail {
       this.edits = noEdits();
       return;
     }
+    this.warnStorage();
+  }
+
+  warnStorage() {
     if (this.warnedStorage) return;
     this.warnedStorage = true;
     toast('Não consegui guardar o seu progresso', {

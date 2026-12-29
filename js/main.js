@@ -21,6 +21,9 @@ import { Notebook } from './components/Notebook.js';
 import { SideNav } from './platform/SideNav.js';
 import { initShortcuts } from './platform/Shortcuts.js';
 import { watchLab } from './platform/studyDay.js';
+import { initSiteNav, placeDock } from './platform/SiteNav.js';
+import { afterLab } from './platform/session.js';
+import { COURSE } from './learn/course.js';
 import { CoursePanel } from './components/CoursePanel.js';
 import { buildModel } from './models/catalog.js';
 import { toast, undoToast, dismissActionToasts } from './components/Toast.js';
@@ -87,7 +90,10 @@ restoreHistories(savedUndo);
 const coach = new Coach({ onSeenChange: () => updateNotebookCount() });
 connectCoach(coach);
 const course = new CoursePanel({
-  onProgress: updateCourseCount,
+  onProgress() {
+    updateCourseCount();
+    update(null, 'challenge'); // a primeira aula muda a saída do nível 1
+  },
   onPractice({ level: target, challenge, model, wizard }) {
     if (getState().meta.level !== target) switchLevel(target);
     if (challenge) update((st) => (st.challenges.active[target] = challenge), 'challenge');
@@ -166,12 +172,24 @@ initShortcuts(
   ],
   $('btn-shortcuts')
 );
+/**
+ * Para onde ir quando os desafios de um nível acabam. O nível 1 com a primeira aula já é o essencial: dali a pessoa
+ * vai explicar o que viu, e os outros níveis ficam para quando quiser aprofundar.
+ */
+function levelExit(level) {
+  if (level === 2) return { label: 'Ir para o nível 3', run: () => switchLevel(3) };
+  if (level === 1 && !course.done.has(COURSE[0].id)) return { label: 'Ver a primeira aula', run: () => course.open({ stage: COURSE[0].id }) };
+  return afterLab('markov');
+}
+placeDock($('challenge-dock'), document.querySelector('main'));
+initSiteNav();
 new ChallengeDock($('challenge-dock'), {
+  exit: levelExit,
   onComplete() {
     const s = getState();
     const list = forLevel(s.meta.level);
     if (list.every((c) => s.challenges.completed.includes(c.id)) && s.meta.level < 3) {
-      setTimeout(() => toast(`Nível ${s.meta.level} completo`, { type: 'ok', sub: `O nível ${s.meta.level + 1} já está liberado nas abas lá em cima.` }), 900);
+      setTimeout(() => toast(`Nível ${s.meta.level} completo`, { type: 'ok', sub: s.meta.level === 1 ? 'É o essencial deste laboratório. Os níveis 2 e 3 ficam nas abas, para quando quiser aprofundar.' : 'O nível 3 é o seu: monte ali o modelo que quiser.' }), 900);
     }
   },
 });
