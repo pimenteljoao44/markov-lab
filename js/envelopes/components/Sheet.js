@@ -1,0 +1,207 @@
+// A folha dos envelopes. Cada envelope é uma conversa que cresce para baixo: a aposta continua à vista quando o resultado
+// chega, porque a lição é a distância entre os dois.
+import { num } from '../../util.js';
+import { MONTHS, RULE, pocketBand } from '../engine.js';
+import * as T from '../story.js';
+import { ENVELOPES, LAST_STEP, SKIPPED, advance, answer, canOpen, restart } from '../state.js';
+import { calm, drawCrowd, rulerAxis, rulerRow } from './charts.js';
+
+const PACE = 750; // um mês por vez: ver o número crescer é o conteúdo
+const block = (id, html, cls = '') => `<section class="ev-step ${cls}" data-block="${id}" tabindex="-1">${html}</section>`;
+const go = (label, main = true) => `<button type="button" class="btn ${main ? 'btn-primary' : ''}" data-advance>${label}</button>`;
+
+/** Uma pergunta de um toque. Depois de respondida, mostra a escolha e o retorno, sem deixar trocar. */
+function ask(s, id, question, options, { skip = false } = {}) {
+  const chosen = s.bets[id];
+  const open = chosen === undefined;
+  const list = options
+    .map((o, k) => {
+      const state = open ? '' : k === chosen ? 'chosen' : o.right ? 'right' : 'other';
+      const tag = open ? '' : k === chosen ? '<span class="sr"> (sua resposta)</span>' : o.right ? '<span class="sr"> (a resposta)</span>' : '';
+      return `<button type="button" class="${state}" data-answer="${id}" data-choice="${k}" ${open ? '' : 'disabled'}>${o.label}${tag}</button>`;
+    })
+    .join('');
+  return `<fieldset class="ev-ask"><legend>${question}</legend><div class="quiz-opts">${list}</div>
+    ${open && skip ? `<button type="button" class="text-btn" data-answer="${id}" data-choice="${SKIPPED}">Só me mostre</button>` : ''}</fieldset>`;
+}
+const reply = (options, k) => (k === SKIPPED || k === undefined ? '' : `<p class="ev-reply">${options[k].reply}</p>`);
+
+const rule = () => {
+  const [late, talking] = [RULE[1], RULE[2]].map((r) => r.map((p) => Math.round(p * 100)));
+  const ok = RULE[0].map((p) => Math.round(p * 100));
+  return `<div class="ev-rule"><p><b>A regra, todo mês</b></p>
+    <p>De cada 100 <b>atrasados</b>: ${late[0]} voltam a pagar, ${late[1]} continuam atrasados, ${late[2]} entram em negociação e <b>${late[3]} viram inadimplentes</b>.</p>
+    <p>De cada 100 <b>em negociação</b>, <b>${talking[3]} viram inadimplentes</b>.</p>
+    <details><summary>O resto da regra</summary><p>De cada 100 em negociação, ${talking[0]} voltam a pagar, ${talking[1]} voltam a atrasar e ${talking[2]} continuam negociando. De cada 100 em dia, ${ok[1]} atrasam e ${ok[4]} quitam. Quem vira inadimplente não volta.</p></details></div>`;
+};
+
+const crowd = (name, results) => `<div class="ev-crowd"><canvas data-crowd="${name}" aria-hidden="true"></canvas></div>
+  <ol class="ev-months" data-months="${name}">${results.map((n, k) => `<li>Mês ${k + 1}: <b>${T.big(n)}</b></li>`).join('')}</ol>`;
+const sameForAll = '<p class="ev-note">Este envelope é o mesmo para todo mundo que abre esta página.</p>';
+
+/** Os blocos do primeiro envelope, até o passo em que a pessoa está. */
+function first(s, step) {
+  const out = [block('bet', `<h2>Cem clientes atrasaram este mês. Quantos estarão inadimplentes daqui a três?</h2>${rule()}
+    ${ask(s, 'n1', 'Seu palpite: perto de', T.N1.map((o) => ({ label: String(o.value) })), { skip: true })}`)];
+  if (step >= 1) {
+    const n = s.bets.n1;
+    out.push(block('model', `<p class="ev-big">${n === SKIPPED ? '' : `Você disse perto de ${T.N1[n].value}. `}O modelo diz <mark>${T.CENTER}</mark>.</p>
+      ${reply(T.N1, n)}<p>${T.whereFrom()}</p>${step === 1 ? go('Abrir o envelope') : ''}`));
+  }
+  if (step >= 2) out.push(block('open', `<h3>Dentro do envelope</h3>${crowd('small', T.OPENED.small)}${sameForAll}
+      <div class="ev-after">${ask(s, 'why1', `Vieram ${T.OPENED.small[MONTHS - 1]}, e o modelo dizia ${T.CENTER}. Por quê?`, T.WHY1)}</div>`));
+  if (step >= 3) out.push(block('why', `${reply(T.WHY1, s.bets.why1)}${step === 3 ? go(`Abrir outros ${T.TIMES} envelopes iguais`) : ''}`));
+  if (step >= 4) {
+    const many = T.MANY.small(s.seed);
+    out.push(block('many', `<h3>Outros ${T.TIMES} envelopes, sorteados agora</h3><p>${T.fiftySmall(many)}</p>
+      <div class="ev-ruler">${rulerRow({ label: `100 clientes · faixa ${T.fromTo(T.BANDS.small)}`, clients: T.SMALL, band: T.BANDS.small, results: many, center: T.CENTER })}${rulerAxis()}<p class="ev-note">Cada ponto é um envelope. Embaixo, inadimplentes de cada 100.</p></div>
+      <p>${T.bandSays}</p><p class="ev-lesson"><mark>${T.lessonOne}</mark></p>`));
+  }
+  return out;
+}
+
+function second(s, step) {
+  const out = [block('bet', `<h2>Agora são ${T.big(T.BIG)} clientes. Para onde vai a faixa?</h2>
+    <p>A regra é a mesma, e o centro também: ${T.CENTER} de cada 100. Com 100 clientes, a faixa ia ${T.fromTo(T.BANDS.small)} de cada 100.</p>
+    ${ask(s, 'w2', `Com ${T.big(T.BIG)} clientes, a faixa`, T.W2, { skip: true })}`)];
+  if (step >= 1) out.push(block('model', `${reply(T.W2, s.bets.w2)}<p class="ev-big">${T.modelTwo}</p>${step === 1 ? go('Abrir o envelope') : ''}`));
+  if (step >= 2) out.push(block('open', `<h3>Dentro do envelope</h3>${crowd('big', T.OPENED.big)}
+      <div class="ev-after"><p>São ${T.per100(T.OPENED.big[MONTHS - 1], T.BIG)} de cada 100. Dentro da faixa.</p>${sameForAll}
+      ${ask(s, 'why2', `São ${T.BIG / T.SMALL} vezes mais clientes. Quanto a faixa encolheu?`, T.WHY2)}</div>`));
+  if (step >= 3) {
+    const [small, large] = [T.MANY.small(s.seed), T.MANY.big(s.seed)];
+    out.push(block('compare', `${reply(T.WHY2, s.bets.why2)}<h3>Os dois tamanhos na mesma régua</h3>
+      <div class="ev-ruler">${rulerRow({ label: `100 clientes · faixa ${T.range(T.BANDS.small, T.SMALL)}`, clients: T.SMALL, band: T.BANDS.small, results: small })}
+      ${rulerRow({ label: `${T.big(T.BIG)} clientes · faixa ${T.range(T.BANDS.big, T.BIG)}`, clients: T.BIG, band: T.BANDS.big, results: large })}${rulerAxis()}</div>
+      <p>${T.spread(small, T.SMALL)} ${T.spread(large, T.BIG)}</p><p class="ev-lesson"><mark>${T.lessonTwo}</mark></p>${step === 3 ? go('E se fossem só 20 clientes?') : ''}`));
+  }
+  if (step >= 4) out.push(block('tiny', `<div class="ev-ruler">${rulerRow({ label: `${T.TINY} clientes · faixa ${T.range(T.BANDS.tiny, T.TINY)}`, clients: T.TINY, band: T.BANDS.tiny, results: T.MANY.tiny(s.seed) })}${rulerAxis()}</div><p>${T.tinySays}</p>`));
+  return out;
+}
+
+function third(s, step) {
+  const out = [block('bet', `<h2>Trimestre seguinte. Outros ${T.big(T.BIG)} clientes atrasados, o mesmo modelo.</h2>
+    <p>Você vai para a reunião antes de o trimestre acabar.</p>${ask(s, 'w3', 'O que você leva?', T.W3, { skip: true })}`)];
+  for (let k = 0; k < MONTHS && step >= k + 1; k++) {
+    const last = k === MONTHS - 1;
+    out.push(block(`month${k + 1}`, `<h3>Mês ${k + 1}</h3><div class="ev-ruler">${rulerRow({ label: 'faixa do modelo e o que veio', clients: T.BIG, band: T.BANDS.months[k], mark: T.OPENED.shifted[k] })}${rulerAxis()}</div>
+      <p>${T.monthSays(k)}</p>${step === k + 1 && !last ? go(`Abrir o mês ${k + 2}`) : ''}${last ? ask(s, 'why3', 'O que aconteceu?', T.WHY3) : ''}`));
+  }
+  if (step >= 4) out.push(block('why', `${reply(T.WHY3, s.bets.why3)}<p class="ev-lesson"><mark>${T.lessonThree}</mark></p>
+      <p>Olhe o mês 2 de novo: já dava para saber, um mês antes do fim.</p>
+      ${ask(s, 'hidden3', `E com só ${T.SMALL} clientes, em quantos de ${T.TIMES} envelopes a mudança passaria sem ninguém notar?`, T.HIDDEN)}`));
+  if (step >= 5) out.push(block('hidden', `<p>${T.hiddenSays(T.MANY.hidden(s.seed))}</p>`), closing(s));
+  return out;
+}
+
+/** O quadro inteiro e o que se leva para o trabalho. */
+function closing(s) {
+  const b = s.bets;
+  const came = (n) => `${T.big(n)}, ou ${T.per100(n, T.BIG)} de cada 100`;
+  const said = (k, text) => (k === SKIPPED || k === undefined ? 'não apostou' : text(k));
+  const rows = [
+    ['100 clientes', said(b.n1, (k) => `perto de ${T.N1[k].value}`), `${T.CENTER}, ${T.fromTo(T.BANDS.small)}`, T.OPENED.small[MONTHS - 1]],
+    [`${T.big(T.BIG)} clientes`, said(b.w2, (k) => T.W2[k].short), T.fromTo(T.BANDS.big), came(T.OPENED.big[MONTHS - 1])],
+    ['O trimestre seguinte', said(b.w3, (k) => T.W3[k].short), T.fromTo(T.BANDS.big), came(T.OPENED.shifted[MONTHS - 1])],
+  ];
+  return block('closing', `<h2>O que os três disseram</h2>
+    <div class="ev-table" tabindex="0" role="region" aria-label="Os três envelopes"><table><thead><tr><th scope="col">Envelope</th><th scope="col">Você</th><th scope="col">O modelo</th><th scope="col">Veio</th></tr></thead>
+    <tbody>${rows.map(([name, ...cells]) => `<tr><th scope="row">${name}</th>${cells.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+    <ul class="ev-points">${T.CLOSING.map((x) => `<li>${x}</li>`).join('')}</ul>
+    <div class="ev-work"><h3>No trabalho</h3>
+      <p>Leve três coisas: <b>o número, a faixa e quantos casos havia</b>. Todo mês, compare o que veio com a faixa. Um pouco fora, espere. Muito fora, procure o que mudou, não o culpado.</p>
+      <p>Uma régua de bolso: a raiz dos casos, vezes 1,5, para mais e para menos.</p>
+      <p class="ev-pocket"><label for="ev-cases">Se vieram</label> <input id="ev-cases" class="field" type="number" inputmode="numeric" min="1" max="100000" value="${T.CENTER}"> casos, <output for="ev-cases" data-pocket></output></p>
+      <p class="ev-note">Vale quando os casos são poucos perto do total, até uns 20 em cada 100. ${T.LIMITS}</p></div>`, 'ev-closing');
+}
+
+const DRAW = [first, second, third];
+const crowdOf = { small: [T.SMALL, T.OPENED.small], big: [T.BIG, T.OPENED.big] };
+
+export class Sheet {
+  /** exit() → { href, label }: para onde a pessoa vai quando termina. onDone é chamado ao fim de cada envelope. */
+  constructor(el, store, { exit, onDone, newSeed }) {
+    Object.assign(this, { el, store, exit, onDone, newSeed });
+    el.addEventListener('click', (e) => this.onClick(e));
+    el.addEventListener('input', (e) => e.target.id === 'ev-cases' && this.pocket());
+    window.addEventListener('resize', () => this.crowds());
+    store.subscribe((s, t) => this.render(s, t.has('step')));
+  }
+
+  onClick(e) {
+    const s = this.store.get();
+    const before = s.done.length;
+    const step = (fn) => {
+      this.store.update(fn, 'step');
+      if (this.store.get().done.length > before) this.onDone();
+    };
+    const bet = e.target.closest('[data-answer]');
+    if (bet) return step((st) => answer(st, bet.dataset.answer, Number(bet.dataset.choice)));
+    if (e.target.closest('[data-advance]')) return step(advance);
+    const tab = e.target.closest('[data-envelope]');
+    if (tab && canOpen(s, Number(tab.dataset.envelope))) return this.store.update((st) => (st.at = Number(tab.dataset.envelope)), 'envelope');
+    if (e.target.closest('[data-restart]')) this.store.update((st) => restart(st, this.newSeed()), 'envelope');
+  }
+
+  render(s, stepped) {
+    clearTimeout(this.timer);
+    const [i, step] = [s.at, s.steps[s.at]];
+    const finished = step === LAST_STEP[i];
+    const out = this.exit();
+    const tabs = ENVELOPES.map((_, k) => `<button type="button" data-envelope="${k}" ${k === i ? 'aria-current="step"' : ''} ${canOpen(s, k) ? '' : 'disabled'} aria-label="Envelope ${k + 1} de 3${s.steps[k] === LAST_STEP[k] ? ', aberto' : ''}">${s.steps[k] === LAST_STEP[k] ? '✓' : k + 1}</button>`).join('');
+    const end = !finished
+      ? ''
+      : i < 2
+        ? `<p class="ev-next"><button type="button" class="btn btn-primary" data-envelope="${i + 1}">${i ? 'Seguir: o trimestre seguinte' : `Seguir: ${T.big(T.BIG)} clientes`}</button> <a class="text-btn" href="index.html">Parar aqui</a><small>O próximo fica guardado.</small></p>`
+        : `<p class="ev-next"><a class="btn btn-primary" href="${out.href}" data-exit>${out.label}</a> <button type="button" class="text-btn" data-restart>Abrir tudo de novo, com outros sorteios</button></p>`;
+    this.el.innerHTML = `<div class="rv-top"><span class="rv-count">Envelope ${i + 1} de 3</span><div class="ev-tabs" role="group" aria-label="Envelopes">${tabs}</div></div>${DRAW[i](s, step).join('')}${end}`;
+    this.pocket();
+    const blocks = [...this.el.querySelectorAll('[data-block]')];
+    // O bloco novo recebe o foco: quem usa teclado ou leitor de tela segue de onde a história continua.
+    const fresh = stepped ? blocks.find((b) => !this.seen?.has(b.dataset.block)) : blocks[0];
+    this.seen = new Set(blocks.map((b) => b.dataset.block));
+    this.crowds();
+    if (this.started) {
+      fresh?.focus({ preventScroll: true });
+      fresh?.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'start' });
+    }
+    // Quem volta no meio da história cai onde parou, não no começo dela.
+    else if (step) blocks.at(-1).scrollIntoView({ block: 'start' });
+    this.started = true;
+    if (stepped && fresh?.dataset.block === 'open') this.play(fresh);
+  }
+
+  crowds() {
+    for (const canvas of this.el.querySelectorAll('[data-crowd]')) {
+      const [total, results] = crowdOf[canvas.dataset.crowd];
+      drawCrowd(canvas, total, 0, results.at(-1));
+    }
+  }
+
+  /** Abre mês a mês. A pergunta só aparece no fim: antes, ela entregaria o número. */
+  play(box) {
+    if (calm()) return;
+    const canvas = box.querySelector('canvas');
+    const [total, results] = crowdOf[canvas.dataset.crowd];
+    const months = [...box.querySelectorAll('.ev-months li')];
+    box.classList.add('playing');
+    const show = (k) => {
+      months.forEach((li, q) => (li.hidden = q > k));
+      drawCrowd(canvas, total, k > 0 ? results[k - 1] : 0, k < 0 ? 0 : results[k]);
+      if (k < MONTHS - 1) this.timer = setTimeout(() => show(k + 1), PACE);
+      else this.timer = setTimeout(() => {
+        box.classList.remove('playing');
+        drawCrowd(canvas, total, 0, results.at(-1));
+      }, PACE);
+    };
+    show(-1);
+  }
+
+  pocket() {
+    const out = this.el.querySelector('[data-pocket]');
+    if (!out) return;
+    const n = Math.floor(Number(this.el.querySelector('#ev-cases').value));
+    if (!(n >= 1 && n <= 100000)) return void (out.textContent = 'escreva um número de 1 a 100.000.');
+    out.textContent = `o acaso sozinho explica ${T.fromTo(pocketBand(n))}. A raiz de ${T.big(n)} é ${num(Math.sqrt(n), 1)}.`;
+  }
+}

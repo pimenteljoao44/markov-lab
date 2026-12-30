@@ -47,6 +47,7 @@ vectors.html        Vetores e similaridade
 gradiente.html      Descida de gradiente
 raciocinio.html     Conta e lógica: treino diário e contas no papel
 revisar.html        Revisão espaçada
+envelopes.html      Três envelopes: apostar, abrir e explicar a diferença
 entrega.html        Folha para preencher uma entrega
 js/platform/        o que é comum: trilha, progresso, registro de laboratórios, store, caderno e dock
 js/llm/, js/vectors/, js/gradient/ um laboratório cada: motor, estado, desafios, caderno, componentes
@@ -143,6 +144,14 @@ A superfície em 3D tem projeção própria (`surface.js`), sem biblioteca: orto
 
 Os pedidos foram escolhidos para dar conta de cabeça (o fundo é a = 2 e b = 10). Mudar um deles muda as frases dos desafios e do caderno. A superfície de “Duas covas” é inventada, e a tela diz isso.
 
+### Três envelopes: o que muda
+
+Não é laboratório: não tem dock, não tem id na trilha e não conta no progresso. É onde a pessoa responde ao problema do módulo antes de estudar (`start`, em `syllabus.js`), e a chave dele viaja na cópia de segurança pelo laboratório de Markov (`storage`, em `labs.js`), de quem usa a regra.
+
+A ordem é sempre a mesma: apostar, ver o modelo, abrir, explicar a diferença. A aposta não muda depois de ver o resultado, a resposta errada explica em vez de cobrar, e pular é permitido sem que a tela finja que a pessoa disse algo. Aposta só vale a pena onde a intuição costuma falhar: não espalhe o formato por todas as telas.
+
+A faixa (`band`) sai da fórmula, e o envelope (`openEnvelope`), de um sorteio cliente a cliente que não a conhece. "Dentro" e "fora" se decidem em clientes, nunca em "de cada 100", porque o arredondamento mudaria a resposta em 5% das vezes. As três aberturas têm semente fixa e a tela diz isso; os cinquenta envelopes seguintes são sorteados na hora. Nada antes do terceiro pode contar que a regra vai mudar: há teste para a página, a descrição e o convite.
+
 ### Quando não criar um laboratório
 
 Quando o assunto é um documento (política, plano, lista de verificação) ou código que só faz sentido no ambiente de verdade (Python, banco, servidor). Nesses casos o item entra na trilha como `entrega` ou `pratica`, com uma descrição do que precisa ficar pronto. Simular no navegador o que só existe de verdade fora dele ensina a coisa errada.
@@ -151,6 +160,7 @@ Quando o assunto é um documento (política, plano, lista de verificação) ou c
 
 - `id` de item nunca muda depois de publicado: é a chave do progresso de quem já está estudando. O mesmo vale para o `id` de um cartão de revisão (`js/platform/cards.js`): é a chave do cronograma. Há teste com a lista dos ids publicados, de itens e de cartões: ao publicar cartões novos, acrescente os ids à lista `PUBLISHED_CARDS`.
 - A trilha é uma lista de trilhas (`TRACKS` em `syllabus.js`), cada uma com suas fases. Trilha nova entra no fim da lista, com prefixo nos ids de fase, módulo e item; a Fase 0 de matemática e os laboratórios de matemática não mudam de lugar.
+- O GitHub Pages manda guardar os arquivos por dez minutos: quem estava no site logo antes de uma publicação pode juntar módulos velhos com novos. `js/boot.js` busca tudo de novo e recarrega uma vez quando a página não abre. Ao conferir uma publicação, renove os módulos (`cache: 'reload'`) antes de concluir que algo falhou.
 - O que está gravado no `localStorage` é a verdade, não a memória da página: antes de gravar por cima, leia de novo, porque outra aba pode ter mudado. E a data de hoje se pergunta na hora (`currentDay()`), nunca se guarda ao abrir a página.
 - Módulo novo traz cartões em `cards.js`: um termo por conceito, em pergunta e resposta curtas, com exemplo de ERP em geral. O teste exige que todo módulo tenha pelo menos um.
 - Todo módulo termina com um item `explica`. Há teste para isso.

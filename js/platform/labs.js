@@ -10,6 +10,7 @@ import { VEC_CHALLENGES } from '../vectors/challenges.js';
 import { VEC_KEY } from '../vectors/state.js';
 import { GRAD_IDS, GRAD_KEY } from '../gradient/progress.js';
 import { CALC_KEY, GOALS } from '../calc/state.js';
+import { ENV_KEY } from '../envelopes/progress.js';
 
 export const LABS = {
   raciocinio: {
@@ -27,7 +28,7 @@ export const LABS = {
     href: 'markov.html',
     blurb: 'Modele um processo como estados e chances, simule e pergunte ao modelo.',
     tags: 'matriz de transição, probabilidade, estado absorvente, distribuição estacionária, simulação',
-    storage: ['markovlab:v3', 'markovlab:course', 'markovlab:coach'],
+    storage: ['markovlab:v3', 'markovlab:course', 'markovlab:coach', ENV_KEY], // os envelopes usam a regra de um modelo daqui
     counts: 'desafios e etapas de aula',
     progress: [
       { key: 'markovlab:v3', field: 'completed', ids: CHALLENGES.map((c) => c.id), essential: CHALLENGES.filter((c) => c.level === 1).map((c) => c.id) },

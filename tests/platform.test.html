@@ -57,6 +57,10 @@ import { share, sharePair } from '../js/util.js';
 import { TIPS } from '../js/coach/tips.js';
 import { percentHints } from '../js/calc/hints.js';
 import { detour, edgeGeometry, bezierPoint, placeLabels, NODE_R } from '../js/components/geometry.js';
+import { RULE, WORSE, STEADY, SHIFTED, LATE, LOST, risksAlong, chances, band as spanOf, chanceBetween, openEnvelope, openMany, pocketBand, countInside } from '../js/envelopes/engine.js';
+import * as ENV from '../js/envelopes/story.js';
+import { BETS, LAST_STEP, SKIPPED, advance, answer, canOpen, createEnvelopeStore, restart } from '../js/envelopes/state.js';
+import { ENVELOPES, ENV_KEY, envelopesDone } from '../js/envelopes/progress.js';
 import { CLAIMS, RETIRED, plain, checkArrival, checkComeback, checkOrigin } from './claims.js';
 import { LLM_TIPS, LLM_TOPICS } from '../js/llm/tips.js';
 import { chainFromSequences, bridgeUrl, END_STATE, BRIDGE_STATES } from '../js/llm/bridge.js';
@@ -1118,6 +1122,127 @@ t('laboratórios: duas abas não apagam o que a outra concluiu, e a trilha conta
   b.save();
   same(JSON.stringify(createGradientStore(storage).get().pits), '{"deep":true,"shallow":true}', 'as covas também');
 });
+// ── três envelopes
+t('envelopes: a chance de cada mês é a soma dos caminhos possíveis, contados um a um', () => {
+  for (const [rules, said] of [[STEADY, '5.000 9.500 12.100'], [SHIFTED, '5.000 14.000 18.550']]) {
+    const walk = (state, month, last) => (month === last ? (state === LOST ? 1 : 0) : rules[month][state].reduce((sum, p, to) => (p ? sum + p * walk(to, month + 1, last) : sum), 0));
+    same([1, 2, 3].map((m) => (100 * walk(LATE, 0, m)).toFixed(3)).join(' '), said);
+    risksAlong(rules).forEach((p, m) => assert(Math.abs(p - walk(LATE, 0, m + 1)) < 1e-12, `mês ${m + 1}`));
+  }
+  for (const P of [RULE, WORSE]) for (const row of P) assert(Math.abs(row.reduce((a, b) => a + b, 0) - 1) < 1e-12, 'linha soma 1');
+});
+/** Faixa em inteiros exatos, sem um único arredondamento: chance de 121 em 1.000. */
+function exactBand(n, num = 121n, den = 1000n) {
+  const total = den ** BigInt(n);
+  let term = (den - num) ** BigInt(n);
+  let sum = 0n;
+  let lo = null;
+  for (let k = 0; k <= n; k++) {
+    sum += term;
+    if (lo === null && sum * 20n > total) lo = k;
+    if (sum * 20n >= total * 19n) return `${lo}-${k}`;
+    term = (term * BigInt(n - k) * num) / (BigInt(k + 1) * (den - num));
+  }
+}
+t('envelopes: a faixa bate com a conta em inteiros exatos', () => {
+  for (const [n, said] of [[20, '0-5'], [100, '7-18'], [400, '38-59'], [2000, '218-266']]) {
+    const b = spanOf(n, risksAlong(STEADY)[2]);
+    same(`${b.lo}-${b.hi}`, said, `${n} clientes`);
+    same(exactBand(n), said, `${n} clientes, em inteiros`);
+    assert(Math.abs(chances(n, 0.121).reduce((a, x) => a + x, 0) - 1) < 1e-9, 'as chances somam 1');
+  }
+});
+t('envelopes: o sorteio, que não conhece a fórmula, cai na faixa tanto quanto ela diz', () => {
+  same([openEnvelope({ rules: STEADY, clients: 100, seed: 2 }), openEnvelope({ rules: STEADY, clients: 2000, seed: 1002 }), openEnvelope({ rules: SHIFTED, clients: 2000, seed: 2002 })].join('|'), '3,6,9|95,199,261|116,302,391', 'as três aberturas, conferidas num programa separado');
+  const share = (rules, clients, times, b) => countInside(openMany({ rules, clients, seed: 77, times }), b) / times;
+  const near = (x, y, tol, name) => assert(Math.abs(x - y) < tol, `${name}: ${x}, esperado perto de ${y}`);
+  near(share(STEADY, 100, 4000, ENV.BANDS.small), 0.935, 0.015, '100 clientes');
+  near(share(STEADY, 2000, 500, ENV.BANDS.big), 0.907, 0.05, '2.000 clientes');
+  near(share(SHIFTED, 100, 4000, ENV.BANDS.small), 0.505, 0.03, '100 clientes, regra mudada');
+  same(share(SHIFTED, 2000, 200, ENV.BANDS.big), 0, '2.000 clientes, regra mudada');
+  near(ENV.hiddenExact, 0.505, 0.001, 'conta exata da mudança escondida');
+});
+t('envelopes: a régua de bolso vale para taxa baixa, e só para ela', () => {
+  for (const p of [0.05, 0.12, 0.2]) for (const n of [100, 400, 2000]) {
+    const { lo, hi } = pocketBand(Math.round(n * p));
+    const c = chanceBetween(n, p, lo, hi);
+    assert(c > 0.85 && c < 0.95, `${n} casos possíveis a ${p}: ${c}`);
+  }
+  assert(chanceBetween(400, 0.5, ...Object.values(pocketBand(200))) > 0.96, 'a 50% ela é larga demais: por isso a tela diz o limite');
+  same(Object.values(pocketBand(12)).join(), '7,17');
+  same(pocketBand(1).lo, 0, 'nunca negativa');
+});
+t('envelopes: cada frase fecha com os números, em mil sorteios', () => {
+  const n = (s) => Number(s.replace(/\./g, '').replace(',', '.'));
+  for (let seed = 0; seed < 1000; seed++) {
+    const small = ENV.MANY.small(seed);
+    const [, lo, hi, exact] = ENV.fiftySmall(small).match(/menor deu (\d+)\. O maior deu (\d+)\. Exatamente 12, (?:só )?em (\d+|nenhum) ?dos 50\.$/) || [];
+    const sorted = [...small].sort((a, b) => a - b);
+    same([n(lo), n(hi), exact === 'nenhum' ? 0 : n(exact)].join(), [sorted[0], sorted.at(-1), small.filter((x) => x === 12).length].join(), ENV.fiftySmall(small));
+    if (seed % 10) continue;
+    const hidden = ENV.MANY.hidden(seed);
+    const said = ENV.hiddenSays(hidden).match(/^Em (\d+|nenhum) dos 50, .* de 7 a 18\./)[1];
+    same(said === 'nenhum' ? 0 : n(said), hidden.filter((x) => x >= 7 && x <= 18).length, 'mudança escondida');
+    if (seed % 100) continue;
+    const large = [...ENV.MANY.big(seed)].sort((a, b) => a - b);
+    const [, a, b] = ENV.spread(large, 2000).match(/de ([\d,]+) a ([\d,]+) de cada 100/);
+    assert(Math.abs(n(a) - large[0] / 20) <= 0.0501 && Math.abs(n(b) - large.at(-1) / 20) <= 0.0501, ENV.spread(large, 2000));
+  }
+  // As que não mudam: cada número tem de sair da regra.
+  const from = ENV.whereFrom().match(/12: ([\d,]+) no primeiro mês, mais ([\d,]+) no segundo, mais ([\d,]+) no terceiro\. Desses 12, uns (\d+) .* uns (\d+)/).slice(1).map(n);
+  assert(Math.abs(from[0] + from[1] + from[2] - 12.1) < 0.051 && from[3] + from[4] === 12, ENV.whereFrom());
+  assert(/erra em 88 de cada 100/.test(ENV.lessonOne) && Math.max(...chances(100, 0.121)) === chances(100, 0.121)[12], 'doze é o palpite que mais acerta');
+  assert(chanceBetween(100, 0.121, 7, 18) > 0.9, 'mais de 9 em cada 10');
+  same(ENV.modelTwo, 'O modelo espera de 218 a 266 clientes: de 10,9 a 13,3 de cada 100.');
+  assert(ENV.shrink > 4 && ENV.shrink < 5 && /4,6 vezes/.test(ENV.WHY2[0].reply), `encolheu ${ENV.shrink}`);
+  const four = spanOf(400, 0.121);
+  same([Math.floor(four.lo / 4), Math.round(four.hi / 4)].join(), '9,15', 'a faixa de uns 400 clientes');
+  const width = (m) => { const x = spanOf(m, 0.121); return (x.hi - x.lo) / m; };
+  for (const m of [500, 2000]) assert(Math.abs(width(m) / width(4 * m) - 2) < 0.15, `4 vezes mais, metade da faixa: ${width(m) / width(4 * m)}`);
+  same([0, 1, 2].map((k) => ENV.monthSays(k)).join(' '), 'O modelo esperava de 84 a 116. Vieram 116. Dentro da faixa. O modelo esperava de 169 a 212. Vieram 302. Fora da faixa. O modelo esperava de 218 a 266. Vieram 391, quase 20 de cada 100. Fora da faixa.');
+  assert(chanceBetween(2000, 0.121, 391, 2000) < 1e-6 && chanceBetween(2000, risksAlong(STEADY)[1], 302, 2000) < 1e-6, 'tão longe, menos de uma vez em um milhão');
+  same([RULE[LATE][LOST], WORSE[LATE][LOST], RULE[LATE][0]].join(), '0.05,0.2,0.5', 'passaram de 5 para 20; metade volta a pagar');
+  for (const list of [ENV.WHY1, ENV.WHY2, ENV.WHY3, ENV.HIDDEN]) same(list.filter((o) => o.right).length, 1, 'uma resposta certa por pergunta');
+});
+t('envelopes/estado: não se pula adiante, a aposta não muda depois, e salvamento estranho não quebra', () => {
+  const storage = memory();
+  const s = createEnvelopeStore(storage, 5);
+  s.update((x) => answer(x, 'n1', 2));
+  s.update((x) => answer(x, 'n1', 4));
+  same([s.get().bets.n1, s.get().steps[0]].join(), '2,1', 'a primeira resposta é a que vale');
+  assert(!canOpen(s.get(), 1), 'o segundo só abre depois do primeiro');
+  s.update(advance);
+  s.update((x) => answer(x, 'why1', 0));
+  s.update(advance);
+  s.save();
+  same(s.get().done.join(), 'cem');
+  assert(canOpen(s.get(), 1) && !canOpen(s.get(), 2) && !envelopesDone(storage));
+  const again = createEnvelopeStore(storage, 99).get();
+  same([again.at, again.steps, again.seed].join(), '0,4,0,0,5', 'recarregar volta onde estava, com os mesmos sorteios');
+  // Outra aba terminou outro envelope nesse meio-tempo.
+  storage.setItem(ENV_KEY, JSON.stringify({ ...JSON.parse(storage.getItem(ENV_KEY)), done: ENVELOPES }));
+  s.save();
+  assert(envelopesDone(storage), 'terminar não se desfaz');
+  s.update((x) => restart(x, 8));
+  same([s.get().at, s.get().steps, Object.keys(s.get().bets).length].join(), '0,0,0,0,0', 'tudo de novo');
+  s.save();
+  assert(envelopesDone(storage), 'recomeçar não apaga que já foi feito');
+  for (const raw of ['{quebrado', 'null', '5', { at: 2, steps: [9, 'a', null], bets: { n1: 77, w2: 'x' }, done: 'sim', seed: -4 }, { at: 2, steps: [4, 4, 5], bets: {} }]) {
+    const x = createEnvelopeStore(memory({ [ENV_KEY]: raw }), 3).get();
+    same([x.at, x.steps[0], x.seed].join(), '0,0,3', JSON.stringify(raw));
+  }
+  const skipped = createEnvelopeStore(memory({ [ENV_KEY]: { steps: [1, 0, 0], bets: { n1: SKIPPED } } }), 3).get();
+  same(skipped.steps[0], 1, 'quem pulou a aposta também continua de onde parou');
+  same(Object.keys(BETS).length + LAST_STEP.length, 10);
+});
+t('envelopes: nada antes do terceiro conta que a regra vai mudar', async () => {
+  const html = await (await fetch('../envelopes.html')).text();
+  assert(!/regra mud|mudou|mudança/.test(html), 'nem a página nem a descrição dela');
+  const before = [ENV.N1, ENV.WHY1, ENV.W2, ENV.WHY2, ENV.W3].flat().map((o) => `${o.label} ${o.reply}`).join(' ') + ENV.lessonOne + ENV.lessonTwo + ENV.tinySays + ENV.modelTwo;
+  assert(!/regra mud|mudou de regra|piorou/.test(before), before);
+  assert(!/regra/.test(PHASES[0].modules.find((m) => m.start).start.about), 'nem o convite na trilha');
+});
+
 // ── frases que se provam
 t('frases: cada afirmação está no texto, vale nos casos dela e falha fora da condição', async () => {
   for (const c of CLAIMS) {

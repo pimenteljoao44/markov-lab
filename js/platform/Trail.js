@@ -3,6 +3,7 @@
 import { escapeHtml, keepFocus, download } from '../util.js';
 import { allPhases, KINDS } from './syllabus.js';
 import { LABS } from './labs.js';
+import { envelopesDone } from '../envelopes/progress.js';
 import {
   loadTrail, saveTrail, itemProgress, labProgress, labEssential, phaseProgress, overallProgress, nextStep,
   exportAll, importAll, rollback, notesMarkdown, syncReview, MIN_EXPLAIN, TRAIL_UI_KEY,
@@ -131,9 +132,16 @@ export class Trail {
     return `<article class="module" data-module="${module.id}">
       <h4>${escapeHtml(module.title)}</h4>
       <p class="problem"><b>O problema</b>${escapeHtml(module.problem)}</p>
+      ${module.start ? this.startHtml(module.start) : ''}
       <p class="use"><b>No trabalho, serve para</b> ${escapeHtml(module.use)}</p>
       <ul class="items">${module.items.map((item) => this.itemHtml(item)).join('')}</ul>
     </article>`;
+  }
+
+  /** O convite para responder ao problema antes de estudar: "tente responder antes" precisa de um lugar para tentar. */
+  startHtml({ href, about }) {
+    const done = envelopesDone();
+    return `<p class="mod-start"><a class="btn btn-sm" href="${escapeHtml(href)}">${done ? 'Abrir de novo' : 'Tentar responder agora'}</a><small>${escapeHtml(about)}${done ? ' Você já abriu.' : ''}</small></p>`;
   }
 
   itemHtml(item) {

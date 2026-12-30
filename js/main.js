@@ -24,6 +24,7 @@ import { completedEverywhere } from './platform/tinyStore.js';
 import { watchLab } from './platform/studyDay.js';
 import { initSiteNav, placeDock } from './platform/SiteNav.js';
 import { afterLab } from './platform/session.js';
+import { envelopesDone } from './envelopes/progress.js';
 import { COURSE } from './learn/course.js';
 import { CoursePanel } from './components/CoursePanel.js';
 import { buildModel } from './models/catalog.js';
@@ -175,11 +176,12 @@ initShortcuts(
 );
 /**
  * Para onde ir quando os desafios de um nível acabam. O nível 1 com a primeira aula já é o essencial: dali a pessoa
- * vai explicar o que viu, e os outros níveis ficam para quando quiser aprofundar.
+ * responde à pergunta do módulo, nos envelopes, e vai explicar o que viu. Os outros níveis ficam para aprofundar.
  */
 function levelExit(level) {
   if (level === 2) return { label: 'Ir para o nível 3', run: () => switchLevel(3) };
   if (level === 1 && !course.done.has(COURSE[0].id)) return { label: 'Ver a primeira aula', run: () => course.open({ stage: COURSE[0].id }) };
+  if (level === 1 && !envelopesDone()) return { label: 'Responder à pergunta do módulo', href: 'envelopes.html' };
   return afterLab('markov');
 }
 placeDock($('challenge-dock'), document.querySelector('main'));

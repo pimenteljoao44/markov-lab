@@ -42,6 +42,8 @@ export const PHASES = [
         title: 'Probabilidade e processos',
         problem: 'De cada 100 clientes que atrasaram este mês, quantos estarão inadimplentes daqui a três? E quanto tempo um pedido leva, em média, até ser faturado?',
         use: 'estimar inadimplência, prazo de um pedido ou vida de um contrato sem depender de palpite.',
+        // Onde a pessoa tenta responder ao problema antes de estudar. Não é item da trilha: não tem id nem conta no progresso.
+        start: { href: 'envelopes.html', about: 'Três envelopes, uns 6 minutos.' },
         items: [
           lab('markov'),
           leitura('khan-estatistica', 'Khan Academy: estatística e probabilidade', 'https://pt.khanacademy.org/math/statistics-probability', 'Distribuições, correlação contra causalidade e intervalo de confiança. Em português.'),

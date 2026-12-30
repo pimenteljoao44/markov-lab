@@ -194,3 +194,7 @@
   .rb summary { min-height: 36px; padding-top: 6px; }
   .it-model .btn { min-height: 44px; }
 }
+
+/* O convite para responder ao problema antes de estudar */
+.mod-start { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 8px 0 12px; }
+.mod-start small { font-size: 13px; color: var(--ink-2); }

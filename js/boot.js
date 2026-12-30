@@ -11,9 +11,37 @@
     return;
   }
 
+  // O servidor manda o navegador guardar os arquivos por alguns minutos. Quem estava aqui logo antes de uma publicação
+  // pode juntar módulos velhos com novos, e a página não abre. Uma vez só, busca tudo de novo e recarrega; se não
+  // resolver, o defeito é outro e a mensagem aparece.
+  var RENEWED = 'caderno:renovado';
+  var renewing = false;
+  function renew() {
+    if (renewing) return true;
+    if (location.protocol === 'file:' || !window.fetch || !window.performance) return false;
+    try {
+      if (Date.now() - Number(sessionStorage.getItem(RENEWED)) < 120000) return false;
+      sessionStorage.setItem(RENEWED, String(Date.now()));
+    } catch (_) {
+      return false; // sem onde anotar que já tentou, recarregar poderia não ter fim
+    }
+    renewing = true;
+    var files = performance.getEntriesByType('resource').map(function (r) { return r.name; }).filter(function (url) {
+      return ours(url) && /\.(js|css)(\?|$)/.test(url);
+    });
+    Promise.all(files.map(function (url) { return fetch(url, { cache: 'reload' }); })).then(
+      function () { location.reload(); },
+      function () {
+        renewing = false;
+        bootFailed();
+      }
+    );
+    return true;
+  }
+
   // Sem isto sobraria só a moldura, com botões que não respondem: melhor dizer o que houve.
   function bootFailed() {
-    if (root.dataset.ready || document.getElementById('boot-error')) return;
+    if (root.dataset.ready || document.getElementById('boot-error') || renew()) return;
     var local = location.protocol === 'file:';
     var box = document.createElement('div');
     box.id = 'boot-error';
