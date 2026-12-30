@@ -88,11 +88,15 @@ export function openMany({ rules, clients, seed, times }) {
 }
 
 /**
- * A régua de bolso: os casos, mais ou menos uma vez e meia a raiz deles. Dá quase a mesma faixa da conta inteira quando
- * a taxa é baixa, até uns 20 em cada 100, e cabe na calculadora do celular.
+ * A régua de bolso: os casos esperados, mais ou menos uma vez e meia a raiz deles. Dá quase a mesma faixa da conta
+ * inteira quando a taxa é baixa, até uns 20 em cada 100, e cabe na calculadora do celular.
+ * Para comparar um mês com outro é preciso mais folga (`BETWEEN`): os dois balançam, e não só o de agora. Com 1,5, um
+ * em cada quatro meses iguais pareceria diferente.
  */
-export function pocketBand(cases) {
-  const reach = 1.5 * Math.sqrt(cases);
+export const EXPECTED = 1.5;
+export const BETWEEN = 2;
+export function pocketBand(cases, times = EXPECTED) {
+  const reach = times * Math.sqrt(cases);
   return { lo: Math.max(0, Math.round(cases - reach)), hi: Math.round(cases + reach) };
 }
 

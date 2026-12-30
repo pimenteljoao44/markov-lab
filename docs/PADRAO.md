@@ -152,6 +152,10 @@ A ordem é sempre a mesma: apostar, ver o modelo, abrir, explicar a diferença. 
 
 A faixa (`band`) sai da fórmula, e o envelope (`openEnvelope`), de um sorteio cliente a cliente que não a conhece. "Dentro" e "fora" se decidem em clientes, nunca em "de cada 100", porque o arredondamento mudaria a resposta em 5% das vezes. As três aberturas têm semente fixa e a tela diz isso; os cinquenta envelopes seguintes são sorteados na hora. Nada antes do terceiro pode contar que a regra vai mudar: há teste para a página, a descrição e o convite.
 
+As contagens são sempre até o mês, nunca só do mês, e a frase diz isso ("ao todo"). A régua de bolso (`pocketBand`) parte dos casos **esperados**. Comparar um mês com outro é outra conta (`BETWEEN`), porque os dois balançam; com a folga da primeira, um em cada quatro meses iguais pareceria diferente. Há teste que sorteia os dois meses e conta os alarmes falsos.
+
+Duas abas se juntam ao gravar (`mergeSaved`): vale o passo mais adiantado e a primeira aposta de cada pergunta; recomeçar numa vale para as duas. Logo depois de um passo, cliques do mouse são ignorados por meio segundo (`SETTLE`): a folha rola, e o resto de um clique duplo cairia numa resposta que a pessoa não leu.
+
 ### Quando não criar um laboratório
 
 Quando o assunto é um documento (política, plano, lista de verificação) ou código que só faz sentido no ambiente de verdade (Python, banco, servidor). Nesses casos o item entra na trilha como `entrega` ou `pratica`, com uma descrição do que precisa ficar pronto. Simular no navegador o que só existe de verdade fora dele ensina a coisa errada.

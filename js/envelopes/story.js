@@ -1,6 +1,6 @@
 // O que os envelopes dizem. Texto puro montado dos números do motor: o teste lê cada frase pronta e refaz a conta.
 import { num } from '../util.js';
-import { MONTHS, SHIFTED, STEADY, band, chanceBetween, chances, countInside, openEnvelope, openMany, risksAlong, sources } from './engine.js';
+import { BETWEEN, MONTHS, SHIFTED, STEADY, band, chanceBetween, chances, countInside, openEnvelope, openMany, pocketBand, risksAlong, sources } from './engine.js';
 
 export const SMALL = 100;
 export const BIG = 2000;
@@ -91,20 +91,20 @@ export const WHY2 = [
 export function spread(results, clients) {
   return `Com ${big(clients)} clientes, os ${TIMES} envelopes foram ${range({ lo: Math.min(...results), hi: Math.max(...results) }, clients)} de cada 100.`;
 }
-export const lessonTwo = 'Para a faixa cair pela metade, é preciso 4 vezes mais clientes.';
+export const lessonTwo = 'Para a faixa, em cada 100, cair pela metade, é preciso 4 vezes mais clientes.';
 export const tinySays = `Com ${TINY} clientes, a faixa vai ${range(BANDS.tiny, TINY)} de cada 100. Um único cliente a mais já muda ${100 / TINY} pontos.`;
 
 // ── envelope 3
 export const W3 = [
-  { label: `${fromTo(BANDS.big).replace('de', 'De')}, a do modelo`, short: 'a do modelo' },
-  { label: 'Uma mais larga, por garantia', short: 'uma mais larga' },
-  { label: 'Só o número: 242', short: 'só o 242' },
+  { label: `${fromTo(BANDS.big).replace('de', 'De')}, a do modelo`, short: 'a do modelo', reply: 'É levar o número junto com o quanto ele costuma balançar.' },
+  { label: 'Uma mais larga, por garantia', short: 'uma mais larga', reply: 'Quanto mais larga, mais ela acerta e menos ela diz.' },
+  { label: 'Só o número: 242', short: 'só o 242', reply: 'Ele quase nunca vem cravado. Quem ouve só 242 estranha um 250, que é normal.' },
 ];
 export function monthSays(k) {
   const { lo, hi } = BANDS.months[k];
   const n = OPENED.shifted[k];
   const where = n >= lo && n <= hi ? 'Dentro da faixa.' : 'Fora da faixa.';
-  return `O modelo esperava de ${lo} a ${hi}. Vieram ${n}${k === MONTHS - 1 ? `, quase ${Math.ceil((100 * n) / BIG)} de cada 100` : ''}. ${where}`;
+  return `Até o mês ${k + 1}, o modelo esperava de ${lo} a ${hi} inadimplentes. São ${n} ao todo${k === MONTHS - 1 ? `, quase ${Math.ceil((100 * n) / BIG)} de cada 100` : ''}. ${where}`;
 }
 export const WHY3 = [
   { label: 'Azar', reply: 'Um pouco fora acontece 1 vez em cada 10. Tão longe assim, menos de uma vez em um milhão.' },
@@ -120,8 +120,13 @@ export function hiddenSays(results) {
 export const hiddenExact = chanceBetween(SMALL, risksAlong(SHIFTED)[2], BANDS.small.lo, BANDS.small.hi);
 
 export const CLOSING = [
-  'Cem clientes: faixa larga. Quase não erra, e esconde metade das mudanças como esta.',
+  'Cem clientes: faixa larga. Acerta tanto quanto a outra, mas diz pouco, e esconde metade das mudanças como esta.',
   'Dois mil: faixa estreita. Serve para decidir, e mostra quando algo mudou.',
   'Nenhuma faixa vale depois que a regra muda. Mais dados não consertam uma regra velha: eles mostram o erro.',
 ];
+/** A ficha do trabalho, com um número da pessoa. A primeira conta é contra o esperado; a segunda, contra outro mês. */
+export const pocketSays = (n) => ({
+  expected: `o acaso sozinho leva ${fromTo(pocketBand(n))}.`,
+  between: `Se ${big(n)} foi o que veio no mês passado, use 2 no lugar de 1,5: ${fromTo(pocketBand(n, BETWEEN))}. É preciso mais folga porque os dois meses balançam.`,
+});
 export const LIMITS = 'A conta supõe que um cliente não puxa o outro. Numa crise eles se puxam, e a faixa de verdade é mais larga. Os números da regra são ilustrativos.';

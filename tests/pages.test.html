@@ -2492,7 +2492,7 @@ const TESTS = [
     press('[data-advance]');
     focused('open');
     await until(() => !$('.playing'), 'os três meses', 6000);
-    same($$('.ev-months li').map((li) => li.textContent).join(' '), 'Mês 1: 3 Mês 2: 6 Mês 3: 9');
+    same($$('.ev-months li').map((li) => li.textContent).join(' '), 'Até o mês 1: 3 Até o mês 2: 6 Até o mês 3: 9');
     press('[data-answer="why1"][data-choice="0"]');
     assert(/A conta está certa/.test(text('[data-block="why"]')) && $('[data-answer="why1"].right'), 'errar explica, e mostra a resposta');
     press('[data-advance]');
@@ -2508,6 +2508,7 @@ const TESTS = [
     press('.btn[data-envelope="2"]');
     press('[data-answer="w3"][data-choice="0"]');
     assert(!/391|302/.test(doc().body.innerText), 'um mês por vez');
+    assert(/levar o número junto/.test(text('[data-block="month1"]')), 'a escolha do que levar recebe resposta');
     press('[data-advance]');
     press('[data-advance]');
     press('[data-answer="why3"][data-choice="2"]');
@@ -2541,13 +2542,48 @@ const TESTS = [
       $('#ev-cases').dispatchEvent(new (win().Event)('input', { bubbles: true }));
       return text('[data-pocket]');
     };
-    assert(/de 7 a 17\. A raiz de 12 é 3,5/.test(text('[data-pocket]')), text('[data-pocket]'));
+    assert(/o acaso sozinho leva de 7 a 17/.test(text('[data-pocket]')) && /de 5 a 19/.test(text('[data-between]')), text('[data-pocket]'));
     assert(/de 85 a 115/.test(pocket('100')) && /de 0 a 3/.test(pocket('1')), pocket('100'));
     for (const bad of ['', '0', '-3', '1e9']) assert(/escreva um número/.test(pocket(bad)), `"${bad}": ${text('[data-pocket]')}`);
     $('[data-restart]').click();
     same(text('.rv-count'), 'Envelope 1 de 3');
     await until(() => saved(ENV_KEY).steps.join() === '0,0,0' && saved(ENV_KEY).seed !== 11, 'outros sorteios');
     same(saved(ENV_KEY).done.length, 3, 'o que foi feito continua feito');
+  }],
+  ['Envelopes: clique duplo não responde a pergunta que ainda não foi lida', async () => {
+    await boot('envelopes.html', { storage: { [ENV_KEY]: { at: 2, steps: [4, 4, 2], bets: { n1: 1, why1: 2, w2: 0, why2: 0, w3: 1 }, done: ['cem', 'dois-mil'], seed: 11 } } });
+    await ready();
+    const mouse = (el) => el.dispatchEvent(new (win().MouseEvent)('click', { bubbles: true, detail: 1 }));
+    mouse($('[data-advance]'));
+    assert($('[data-answer="why3"]'), 'o mês 3 abriu');
+    mouse($('[data-answer="why3"][data-choice="0"]'));
+    assert(!$('[data-answer="why3"]').disabled, 'o resto do clique duplo não vale');
+    await sleep(560);
+    mouse($('[data-answer="why3"][data-choice="0"]'));
+    assert($('[data-answer="why3"]').disabled, 'um clique de verdade vale');
+  }],
+  ['Envelopes: outra aba andou, e esta acompanha; mudar o tamanho no meio não mostra o fim', async () => {
+    await boot('envelopes.html', { storage: { [ENV_KEY]: { at: 0, steps: [1, 0, 0], bets: { n1: 1 }, done: [], seed: 11 } } });
+    await ready();
+    const value = JSON.stringify({ at: 0, steps: [4, 0, 0], bets: { n1: 1, why1: 2 }, done: ['cem'], seed: 11, round: 0 });
+    localStorage.setItem(ENV_KEY, value);
+    win().dispatchEvent(new (win().StorageEvent)('storage', { key: ENV_KEY, newValue: value }));
+    assert($('[data-block="many"]'), 'a tela mostra o que a outra aba fez');
+    await boot('envelopes.html', { storage: { [ENV_KEY]: { at: 0, steps: [1, 0, 0], bets: { n1: 1 }, done: [], seed: 11 } } });
+    await ready();
+    $('[data-advance]').click();
+    const blue = () => {
+      const c = $('canvas');
+      const px = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      let n = 0;
+      for (let i = 0; i < px.length; i += 4) if (px[i] === 47 && px[i + 1] === 107 && px[i + 2] === 255) n++;
+      return n;
+    };
+    const before = blue();
+    win().dispatchEvent(new (win().Event)('resize'));
+    same(blue(), before, 'nenhum quadradinho a mais');
+    await until(() => !$('.playing'), 'os três meses', 6000);
+    assert(blue() > before, 'no fim, todos');
   }],
   ['Envelopes: no notebook só a folha rola, e no celular nada passa da largura', async () => {
     const all = { at: 2, steps: [4, 4, 5], bets: { n1: 3, why1: 1, w2: 1, why2: 2, w3: 1, why3: 1, hidden3: 2 }, done: ENVELOPES, seed: 4 };
@@ -2566,12 +2602,12 @@ const TESTS = [
     assert(!$('#boot-error') && $('[data-answer="n1"]'), 'salvamento quebrado começa do começo');
   }],
   ['página que juntou versões: busca tudo de novo e abre sozinha; se o defeito é outro, avisa', async () => {
-    const open = async (module) => {
+    const open = async (module, before = '') => {
       frame?.remove();
       await sleep(0);
       const html = await (await fetch(`${BASE}revisar.html`)).text();
       frame = document.createElement('iframe');
-      frame.srcdoc = html.replace('<head>', `<head><base href="${BASE}">`).replace('src="js/revisar.js"', `src="${module}"`);
+      frame.srcdoc = html.replace('<head>', `<head><base href="${BASE}">${before}`).replace('src="js/revisar.js"', `src="${module}"`);
       document.getElementById('stage').appendChild(frame);
     };
     sessionStorage.removeItem('caderno:renovado');
@@ -2585,6 +2621,11 @@ const TESTS = [
     await until(() => $('#boot-error'), 'a mensagem, depois de uma única tentativa', 8000);
     await sleep(600);
     assert($('#boot-error'), 'não fica recarregando sem fim');
+    sessionStorage.removeItem('caderno:renovado');
+    await open('js/nao-existe.js', '<script src="tests/hooks/slow.js"></' + 'script>');
+    await until(() => $('#boot-error'), 'a mensagem, mesmo quando a busca passa do prazo e falha', 4000);
+    assert(!/Atualizando/.test(doc().body.textContent), 'e o aviso de espera sai');
+    sessionStorage.removeItem('caderno:renovado');
   }],
   ['conta: o que não dá para fazer é explicado, sem apagar a folha nem virar HTML', async () => {
     await boot('raciocinio.html', { hash: '#papel' });

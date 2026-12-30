@@ -16,22 +16,33 @@
   // resolver, o defeito é outro e a mensagem aparece.
   var RENEWED = 'caderno:renovado';
   var renewing = false;
+  var tried = false;
   function renew() {
     if (renewing) return true;
-    if (location.protocol === 'file:' || !window.fetch || !window.performance) return false;
+    if (tried || location.protocol === 'file:' || !window.fetch || !window.performance) return false;
     try {
       if (Date.now() - Number(sessionStorage.getItem(RENEWED)) < 120000) return false;
       sessionStorage.setItem(RENEWED, String(Date.now()));
     } catch (_) {
       return false; // sem onde anotar que já tentou, recarregar poderia não ter fim
     }
-    renewing = true;
+    renewing = tried = true;
+    var wait = document.createElement('div');
+    wait.className = 'boot-error';
+    wait.setAttribute('role', 'status');
+    wait.textContent = 'Atualizando a página…';
+    (document.body || root).appendChild(wait);
     var files = performance.getEntriesByType('resource').map(function (r) { return r.name; }).filter(function (url) {
       return ours(url) && /\.(js|css)(\?|$)/.test(url);
     });
     Promise.all(files.map(function (url) { return fetch(url, { cache: 'reload' }); })).then(
-      function () { location.reload(); },
       function () {
+        // De novo, agora: em rede lenta a busca pode passar do prazo, e a volta tentaria outra vez, sem fim.
+        sessionStorage.setItem(RENEWED, String(Date.now()));
+        location.reload();
+      },
+      function () {
+        wait.remove();
         renewing = false;
         bootFailed();
       }

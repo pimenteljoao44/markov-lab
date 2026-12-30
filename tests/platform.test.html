@@ -57,9 +57,9 @@ import { share, sharePair } from '../js/util.js';
 import { TIPS } from '../js/coach/tips.js';
 import { percentHints } from '../js/calc/hints.js';
 import { detour, edgeGeometry, bezierPoint, placeLabels, NODE_R } from '../js/components/geometry.js';
-import { RULE, WORSE, STEADY, SHIFTED, LATE, LOST, risksAlong, chances, band as spanOf, chanceBetween, openEnvelope, openMany, pocketBand, countInside } from '../js/envelopes/engine.js';
+import { RULE, WORSE, STEADY, SHIFTED, LATE, LOST, risksAlong, chances, band as spanOf, chanceBetween, openEnvelope, openMany, pocketBand, countInside, BETWEEN } from '../js/envelopes/engine.js';
 import * as ENV from '../js/envelopes/story.js';
-import { BETS, LAST_STEP, SKIPPED, advance, answer, canOpen, createEnvelopeStore, restart } from '../js/envelopes/state.js';
+import { BETS, LAST_STEP, SKIPPED, advance, answer, canOpen, createEnvelopeStore, mergeSaved, restart } from '../js/envelopes/state.js';
 import { ENVELOPES, ENV_KEY, envelopesDone } from '../js/envelopes/progress.js';
 import { CLAIMS, RETIRED, plain, checkArrival, checkComeback, checkOrigin } from './claims.js';
 import { LLM_TIPS, LLM_TOPICS } from '../js/llm/tips.js';
@@ -1169,6 +1169,22 @@ t('envelopes: a régua de bolso vale para taxa baixa, e só para ela', () => {
     assert(c > 0.85 && c < 0.95, `${n} casos possíveis a ${p}: ${c}`);
   }
   assert(chanceBetween(400, 0.5, ...Object.values(pocketBand(200))) > 0.96, 'a 50% ela é larga demais: por isso a tela diz o limite');
+  // Comparar um mês com o outro é outra conta: os dois balançam. Regra igual nos dois meses, e quantas vezes acusaria mudança.
+  const r = mulberry32(31);
+  const draw = (n, p) => { let k = 0; for (let i = 0; i < n; i++) if (r() < p) k++; return k; };
+  const alarm = (times) => {
+    let out = 0;
+    for (let i = 0; i < 6000; i++) {
+      const { lo, hi } = pocketBand(draw(300, 0.12), times);
+      const now = draw(300, 0.12);
+      if (now < lo || now > hi) out++;
+    }
+    return out / 6000;
+  };
+  assert(alarm(1.5) > 0.2, 'com 1,5 a tela mandaria procurar culpado em um de cada quatro meses iguais');
+  assert(alarm(BETWEEN) < 0.16, `com 2, ${alarm(BETWEEN)}`);
+  const said = ENV.pocketSays(12);
+  same(`${said.expected} ${said.between}`, 'o acaso sozinho leva de 7 a 17. Se 12 foi o que veio no mês passado, use 2 no lugar de 1,5: de 5 a 19. É preciso mais folga porque os dois meses balançam.');
   same(Object.values(pocketBand(12)).join(), '7,17');
   same(pocketBand(1).lo, 0, 'nunca negativa');
 });
@@ -1199,8 +1215,12 @@ t('envelopes: cada frase fecha com os números, em mil sorteios', () => {
   same([Math.floor(four.lo / 4), Math.round(four.hi / 4)].join(), '9,15', 'a faixa de uns 400 clientes');
   const width = (m) => { const x = spanOf(m, 0.121); return (x.hi - x.lo) / m; };
   for (const m of [500, 2000]) assert(Math.abs(width(m) / width(4 * m) - 2) < 0.15, `4 vezes mais, metade da faixa: ${width(m) / width(4 * m)}`);
-  same([0, 1, 2].map((k) => ENV.monthSays(k)).join(' '), 'O modelo esperava de 84 a 116. Vieram 116. Dentro da faixa. O modelo esperava de 169 a 212. Vieram 302. Fora da faixa. O modelo esperava de 218 a 266. Vieram 391, quase 20 de cada 100. Fora da faixa.');
+  same([0, 1, 2].map((k) => ENV.monthSays(k)).join(' '), 'Até o mês 1, o modelo esperava de 84 a 116 inadimplentes. São 116 ao todo. Dentro da faixa. Até o mês 2, o modelo esperava de 169 a 212 inadimplentes. São 302 ao todo. Fora da faixa. Até o mês 3, o modelo esperava de 218 a 266 inadimplentes. São 391 ao todo, quase 20 de cada 100. Fora da faixa.');
   assert(chanceBetween(2000, 0.121, 391, 2000) < 1e-6 && chanceBetween(2000, risksAlong(STEADY)[1], 302, 2000) < 1e-6, 'tão longe, menos de uma vez em um milhão');
+  const hits = [ENV.BANDS.small, ENV.BANDS.big].map((b, i) => chanceBetween([100, 2000][i], 0.121, b.lo, b.hi));
+  assert(hits.every((x) => x > 0.9 && x < 0.94), `as duas faixas acertam tanto quanto: ${hits}`);
+  assert(chances(2000, 0.121)[242] < 0.03 && 250 <= ENV.BANDS.big.hi, '242 cravado quase nunca vem, e 250 é normal');
+  for (const list of [ENV.N1, ENV.WHY1, ENV.W2, ENV.WHY2, ENV.W3, ENV.WHY3]) assert(list.every((o) => o.reply?.length > 3), 'toda resposta recebe um retorno');
   same([RULE[LATE][LOST], WORSE[LATE][LOST], RULE[LATE][0]].join(), '0.05,0.2,0.5', 'passaram de 5 para 20; metade volta a pagar');
   for (const list of [ENV.WHY1, ENV.WHY2, ENV.WHY3, ENV.HIDDEN]) same(list.filter((o) => o.right).length, 1, 'uma resposta certa por pergunta');
 });
@@ -1219,6 +1239,24 @@ t('envelopes/estado: não se pula adiante, a aposta não muda depois, e salvamen
   assert(canOpen(s.get(), 1) && !canOpen(s.get(), 2) && !envelopesDone(storage));
   const again = createEnvelopeStore(storage, 99).get();
   same([again.at, again.steps, again.seed].join(), '0,4,0,0,5', 'recarregar volta onde estava, com os mesmos sorteios');
+  // Duas abas na mesma rodada: a que ficou para trás não apaga a que andou, e a primeira aposta é a que vale.
+  const shared = memory();
+  const [a, b] = [createEnvelopeStore(shared, 1), createEnvelopeStore(shared, 2)];
+  for (const move of [(x) => answer(x, 'n1', 2), advance, (x) => answer(x, 'why1', 0), advance]) a.update(move);
+  a.update((x) => (x.at = 1));
+  a.update((x) => answer(x, 'w2', 1));
+  a.save();
+  b.update((x) => answer(x, 'n1', 4));
+  b.save();
+  const both = JSON.parse(shared.getItem(ENV_KEY));
+  same([both.steps, both.bets.n1, both.bets.w2, both.seed].join(), '4,1,0,2,1,1', JSON.stringify(both));
+  // Recomeçar numa aba vale para as duas.
+  a.update((x) => restart(x, 50));
+  a.save();
+  b.update((x) => mergeSaved(x, shared));
+  same([b.get().steps, Object.keys(b.get().bets).length, b.get().seed, b.get().done].join(), '0,0,0,0,50,cem');
+  b.save();
+  same(JSON.parse(shared.getItem(ENV_KEY)).seed, 50, 'e a aba antiga não traz a rodada velha de volta');
   // Outra aba terminou outro envelope nesse meio-tempo.
   storage.setItem(ENV_KEY, JSON.stringify({ ...JSON.parse(storage.getItem(ENV_KEY)), done: ENVELOPES }));
   s.save();
@@ -1238,6 +1276,9 @@ t('envelopes/estado: não se pula adiante, a aposta não muda depois, e salvamen
 t('envelopes: nada antes do terceiro conta que a regra vai mudar', async () => {
   const html = await (await fetch('../envelopes.html')).text();
   assert(!/regra mud|mudou|mudança/.test(html), 'nem a página nem a descrição dela');
+  const sheet = await (await fetch('../js/envelopes/components/Sheet.js')).text();
+  const early = sheet.slice(0, sheet.indexOf('function third(')) + sheet.slice(sheet.indexOf('  render(s, tags)'));
+  assert(!/regra (vai )?mud|piorou/.test(early), 'nem os dois primeiros envelopes, nem os botões que levam ao terceiro');
   const before = [ENV.N1, ENV.WHY1, ENV.W2, ENV.WHY2, ENV.W3].flat().map((o) => `${o.label} ${o.reply}`).join(' ') + ENV.lessonOne + ENV.lessonTwo + ENV.tinySays + ENV.modelTwo;
   assert(!/regra mud|mudou de regra|piorou/.test(before), before);
   assert(!/regra/.test(PHASES[0].modules.find((m) => m.start).start.about), 'nem o convite na trilha');

@@ -32,22 +32,48 @@ function reachable(step, envelope, bets) {
   return step;
 }
 
-export function createEnvelopeStore(storage, freshSeed) {
-  const raw = load(storage);
+/** Lê um salvamento sem confiar nele. */
+function read(raw) {
   const bets = {};
   for (const [id, n] of Object.entries(BETS)) if (int(raw.bets?.[id], SKIPPED, n - 1)) bets[id] = raw.bets[id];
   const steps = LAST_STEP.map((last, i) => reachable(int(raw.steps?.[i], 0, last) ? raw.steps[i] : 0, i, bets));
-  const done = doneIn(raw);
-  // Só se está num envelope se os anteriores já foram até o fim.
-  const open = steps.findIndex((s, i) => s < LAST_STEP[i]);
+  return { at: raw.at, steps, bets, done: doneIn(raw), seed: int(raw.seed, 0, 2 ** 32 - 1) ? raw.seed : null, round: int(raw.round, 0, 1e6) ? raw.round : 0 };
+}
+
+/** Só se está num envelope se os anteriores já foram até o fim. */
+function settle(s) {
+  const open = s.steps.findIndex((x, i) => x < LAST_STEP[i]);
   const furthest = open < 0 ? ENVELOPES.length - 1 : open;
-  const store = createStore({ at: int(raw.at, 0, furthest) ? raw.at : furthest, steps, bets, done, seed: int(raw.seed, 0, 2 ** 32 - 1) ? raw.seed : freshSeed });
+  if (!int(s.at, 0, furthest)) s.at = furthest;
+}
+
+/**
+ * Junta o que outra aba gravou. Na mesma rodada, vale o passo mais adiantado de cada envelope e a aposta que já estava
+ * gravada, que foi a primeira. Se a outra aba recomeçou, a rodada dela é a que vale. Terminar não se desfaz em nenhum caso.
+ */
+export function mergeSaved(s, storage) {
+  const other = read(load(storage));
+  s.done = ENVELOPES.filter((id) => s.done.includes(id) || other.done.includes(id));
+  if (other.seed === null || other.round < s.round) return;
+  if (other.round > s.round) Object.assign(s, { steps: other.steps, bets: other.bets, seed: other.seed, round: other.round });
+  else {
+    Object.assign(s.bets, other.bets);
+    s.seed = other.seed;
+    s.steps = s.steps.map((x, i) => reachable(Math.max(x, other.steps[i]), i, s.bets));
+  }
+  settle(s);
+}
+
+export function createEnvelopeStore(storage, freshSeed) {
+  const initial = read(load(storage));
+  initial.seed ??= freshSeed;
+  settle(initial);
+  const store = createStore(initial);
   store.save = () => {
     const s = store.get();
     try {
-      // Terminar não se desfaz: o que outra aba terminou entra na conta.
-      const all = ENVELOPES.filter((id) => s.done.includes(id) || doneIn(load(storage)).includes(id));
-      storage.setItem(ENV_KEY, JSON.stringify({ at: s.at, steps: s.steps, bets: s.bets, done: all, seed: s.seed }));
+      mergeSaved(s, storage);
+      storage.setItem(ENV_KEY, JSON.stringify({ at: s.at, steps: s.steps, bets: s.bets, done: s.done, seed: s.seed, round: s.round }));
     } catch {
       /* armazenamento indisponível */
     }
@@ -73,5 +99,5 @@ export const canOpen = (s, i) => i === 0 || s.steps[i - 1] === LAST_STEP[i - 1];
 
 /** Tudo de novo, com outros sorteios. O que já foi terminado continua terminado. */
 export function restart(s, seed) {
-  Object.assign(s, { at: 0, steps: LAST_STEP.map(() => 0), bets: {}, seed });
+  Object.assign(s, { at: 0, steps: LAST_STEP.map(() => 0), bets: {}, seed, round: s.round + 1 });
 }

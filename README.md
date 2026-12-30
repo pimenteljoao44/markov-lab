@@ -16,7 +16,7 @@ Funciona direto no navegador. Não tem instalação, conta nem servidor: nada do
 | **Do Markov ao LLM** (`llm.html`) | Treine um modelo de linguagem contando palavras e veja temperatura, top-k e top-p mudarem o sorteio. |
 | **Vetores e similaridade** (`vectors.html`) | Arraste setas no plano, compare produto escalar, cosseno e distância e faça uma busca por significado entre dez textos. |
 | **Descida de gradiente** (`gradiente.html`) | Ajuste uma reta a cinco pedidos, veja o erro virar uma curva e depois uma tigela em 3D, e desça até o fundo passo a passo, com a conta à mostra. |
-| **Três envelopes** (`envelopes.html`) | Aposte quantos clientes ficarão inadimplentes, abra o envelope e explique a diferença: quanto um número balança por acaso, e como ver que não foi acaso. |
+| **Três envelopes** (`envelopes.html`) | Aposte quantos clientes ficarão inadimplentes, abra o envelope e explique a diferença: quanto um número balança por acaso, e o que levar para a reunião. |
 
 ### A trilha
 
