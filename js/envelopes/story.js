@@ -97,7 +97,7 @@ export const tinySays = `Com ${TINY} clientes, a faixa vai ${range(BANDS.tiny, T
 // ── envelope 3
 export const W3 = [
   { label: `${fromTo(BANDS.big).replace('de', 'De')}, a do modelo`, short: 'a do modelo', reply: 'É levar o número junto com o quanto ele costuma balançar.' },
-  { label: 'Uma mais larga, por garantia', short: 'uma mais larga', reply: 'Quanto mais larga, mais ela acerta e menos ela diz.' },
+  { label: 'Uma mais larga, por garantia', short: 'uma mais larga', reply: 'Com os mesmos clientes, alargar a faixa faz ela acertar mais e dizer menos.' },
   { label: 'Só o número: 242', short: 'só o 242', reply: 'Ele quase nunca vem cravado. Quem ouve só 242 estranha um 250, que é normal.' },
 ];
 export function monthSays(k) {
@@ -120,13 +120,13 @@ export function hiddenSays(results) {
 export const hiddenExact = chanceBetween(SMALL, risksAlong(SHIFTED)[2], BANDS.small.lo, BANDS.small.hi);
 
 export const CLOSING = [
-  'Cem clientes: faixa larga. Acerta tanto quanto a outra, mas diz pouco, e esconde metade das mudanças como esta.',
+  'Cem clientes: a faixa já nasce larga. Acerta tanto quanto a de dois mil, mas diz pouco, e esconde metade das mudanças como esta.',
   'Dois mil: faixa estreita. Serve para decidir, e mostra quando algo mudou.',
   'Nenhuma faixa vale depois que a regra muda. Mais dados não consertam uma regra velha: eles mostram o erro.',
 ];
 /** A ficha do trabalho, com um número da pessoa. A primeira conta é contra o esperado; a segunda, contra outro mês. */
 export const pocketSays = (n) => ({
-  expected: `o acaso sozinho leva ${fromTo(pocketBand(n))}.`,
-  between: `Se ${big(n)} foi o que veio no mês passado, use 2 no lugar de 1,5: ${fromTo(pocketBand(n, BETWEEN))}. É preciso mais folga porque os dois meses balançam.`,
+  expected: `só pelo acaso vêm ${fromTo(pocketBand(n))}, em umas 9 de cada 10 vezes.`,
+  between: `Para comparar com o mês passado, use 2 no lugar de 1,5, porque os dois meses balançam: se vieram ${big(Math.round(n))}, ${fromTo(pocketBand(Math.round(n), BETWEEN))}. Só vale com praticamente o mesmo total de clientes, contados no mesmo prazo. Se o total mudou, faça a primeira conta, com o esperado para o total de agora.`,
 });
 export const LIMITS = 'A conta supõe que um cliente não puxa o outro. Numa crise eles se puxam, e a faixa de verdade é mais larga. Os números da regra são ilustrativos.';

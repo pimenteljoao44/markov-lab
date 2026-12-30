@@ -91,7 +91,8 @@ export function openMany({ rules, clients, seed, times }) {
  * A régua de bolso: os casos esperados, mais ou menos uma vez e meia a raiz deles. Dá quase a mesma faixa da conta
  * inteira quando a taxa é baixa, até uns 20 em cada 100, e cabe na calculadora do celular.
  * Para comparar um mês com outro é preciso mais folga (`BETWEEN`): os dois balançam, e não só o de agora. Com 1,5, um
- * em cada quatro meses iguais pareceria diferente.
+ * em cada quatro meses iguais pareceria diferente. As duas acertam em umas 9 de cada 10 vezes; a segunda, só quando os
+ * dois meses têm praticamente o mesmo total de clientes.
  */
 export const EXPECTED = 1.5;
 export const BETWEEN = 2;

@@ -58,6 +58,7 @@ import { TIPS } from '../js/coach/tips.js';
 import { percentHints } from '../js/calc/hints.js';
 import { detour, edgeGeometry, bezierPoint, placeLabels, NODE_R } from '../js/components/geometry.js';
 import { RULE, WORSE, STEADY, SHIFTED, LATE, LOST, risksAlong, chances, band as spanOf, chanceBetween, openEnvelope, openMany, pocketBand, countInside, BETWEEN } from '../js/envelopes/engine.js';
+import { envelopesStarted } from '../js/envelopes/progress.js';
 import * as ENV from '../js/envelopes/story.js';
 import { BETS, LAST_STEP, SKIPPED, advance, answer, canOpen, createEnvelopeStore, mergeSaved, restart } from '../js/envelopes/state.js';
 import { ENVELOPES, ENV_KEY, envelopesDone } from '../js/envelopes/progress.js';
@@ -1172,19 +1173,39 @@ t('envelopes: a régua de bolso vale para taxa baixa, e só para ela', () => {
   // Comparar um mês com o outro é outra conta: os dois balançam. Regra igual nos dois meses, e quantas vezes acusaria mudança.
   const r = mulberry32(31);
   const draw = (n, p) => { let k = 0; for (let i = 0; i < n; i++) if (r() < p) k++; return k; };
-  const alarm = (times) => {
+  const alarm = (times, before = 300, after = before) => {
     let out = 0;
     for (let i = 0; i < 6000; i++) {
-      const { lo, hi } = pocketBand(draw(300, 0.12), times);
-      const now = draw(300, 0.12);
+      const { lo, hi } = pocketBand(draw(before, 0.12), times);
+      const now = draw(after, 0.12);
       if (now < lo || now > hi) out++;
     }
     return out / 6000;
   };
   assert(alarm(1.5) > 0.2, 'com 1,5 a tela mandaria procurar culpado em um de cada quatro meses iguais');
   assert(alarm(BETWEEN) < 0.16, `com 2, ${alarm(BETWEEN)}`);
+  assert(alarm(BETWEEN, 100, 200) > 0.6, 'com o dobro de clientes ela acusa o que não houve: por isso a frase traz a condição');
+  // "Umas 9 de cada 10 vezes": com o esperado inteiro ou com vírgula, de taxa bem baixa até 20 em cada 100.
+  for (const p of [0.02, 0.05, 0.1, 0.12, 0.2]) for (const cases of [2, 2.5, 5, 12, 12.9, 40, 100, 242]) {
+    const n = Math.round(cases / p);
+    if (n > 5000) continue;
+    const { lo, hi } = pocketBand(cases);
+    const right = chanceBetween(n, cases / n, lo, hi);
+    assert(right > 0.87 && right < 0.98, `${cases} casos em ${n}: ${right}`);
+  }
   const said = ENV.pocketSays(12);
-  same(`${said.expected} ${said.between}`, 'o acaso sozinho leva de 7 a 17. Se 12 foi o que veio no mês passado, use 2 no lugar de 1,5: de 5 a 19. É preciso mais folga porque os dois meses balançam.');
+  same(said.expected, 'só pelo acaso vêm de 7 a 17, em umas 9 de cada 10 vezes.');
+  assert(/se vieram 12, de 5 a 19\. Só vale com praticamente o mesmo total de clientes, contados no mesmo prazo\./.test(said.between), said.between);
+  assert(/de 8 a 18,/.test(ENV.pocketSays(12.9).expected) && /se vieram 13,/.test(ENV.pocketSays(12.9).between), 'o esperado pode ter vírgula; o que veio, não');
+  assert(/^Com os mesmos clientes,/.test(ENV.W3[1].reply) && /a de dois mil/.test(ENV.CLOSING[0]), '"mais larga" traz a condição nas duas frases');
+  const store = memory();
+  same(envelopesStarted(store), false, 'nada feito');
+  store.setItem(ENV_KEY, JSON.stringify({ at: 0, steps: [0, 0, 0], bets: {}, done: [] }));
+  same(envelopesStarted(store), false, 'só abrir a página não é ter o que perder');
+  store.setItem(ENV_KEY, JSON.stringify({ bets: { n1: 0 }, done: [] }));
+  same(envelopesStarted(store), true, 'uma aposta já é');
+  store.setItem(ENV_KEY, '{quebrado');
+  same(envelopesStarted(store), false);
   same(Object.values(pocketBand(12)).join(), '7,17');
   same(pocketBand(1).lo, 0, 'nunca negativa');
 });

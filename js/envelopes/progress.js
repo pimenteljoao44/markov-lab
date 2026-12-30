@@ -3,11 +3,21 @@
 export const ENV_KEY = 'envelopes:v1';
 export const ENVELOPES = ['cem', 'dois-mil', 'trimestre'];
 
-export function envelopesDone(storage = localStorage) {
+function saved(storage) {
   try {
-    const done = JSON.parse(storage.getItem(ENV_KEY))?.done;
-    return Array.isArray(done) && ENVELOPES.every((id) => done.includes(id));
+    return JSON.parse(storage.getItem(ENV_KEY)) || {};
   } catch {
-    return false;
+    return {};
   }
+}
+
+export function envelopesDone(storage = localStorage) {
+  const { done } = saved(storage);
+  return Array.isArray(done) && ENVELOPES.every((id) => done.includes(id));
+}
+
+/** Já há aposta guardada, ou envelope terminado antes de recomeçar: existe o que perder. */
+export function envelopesStarted(storage = localStorage) {
+  const { done, bets } = saved(storage);
+  return (Array.isArray(done) && done.length > 0) || Object.keys(bets || {}).length > 0;
 }

@@ -409,6 +409,11 @@ const TESTS = [
     await ready();
     same(text('.backup-note'), 'Nada para guardar ainda.', 'sem progresso');
     assert(!$('.backup-note.warn'), 'sem alarme à toa');
+    await boot('index.html', { storage: { [ENV_KEY]: { at: 0, steps: [4, 0, 0], bets: { n1: 1, why1: 2 }, done: ['cem'], seed: 3 } } });
+    await ready();
+    assert(/ainda não guardou uma cópia/.test(text('.backup-note')), 'os envelopes vão na cópia: há o que guardar');
+    await boot('index.html');
+    await ready();
     $('[data-check="khan-estatistica"]').click();
     assert($('.backup-note.warn'), 'com progresso e sem cópia');
     assert(/ainda não guardou uma cópia/.test(text('.backup-note')), text('.backup-note'));
@@ -2542,8 +2547,9 @@ const TESTS = [
       $('#ev-cases').dispatchEvent(new (win().Event)('input', { bubbles: true }));
       return text('[data-pocket]');
     };
-    assert(/o acaso sozinho leva de 7 a 17/.test(text('[data-pocket]')) && /de 5 a 19/.test(text('[data-between]')), text('[data-pocket]'));
+    assert(/só pelo acaso vêm de 7 a 17/.test(text('[data-pocket]')) && /de 5 a 19/.test(text('[data-between]')), text('[data-pocket]'));
     assert(/de 85 a 115/.test(pocket('100')) && /de 0 a 3/.test(pocket('1')), pocket('100'));
+    assert(/de 0 a 5,/.test(pocket('2.5')), `vírgula conta: ${pocket('2.5')}`);
     for (const bad of ['', '0', '-3', '1e9']) assert(/escreva um número/.test(pocket(bad)), `"${bad}": ${text('[data-pocket]')}`);
     $('[data-restart]').click();
     same(text('.rv-count'), 'Envelope 1 de 3');
@@ -2558,9 +2564,34 @@ const TESTS = [
     assert($('[data-answer="why3"]'), 'o mês 3 abriu');
     mouse($('[data-answer="why3"][data-choice="0"]'));
     assert(!$('[data-answer="why3"]').disabled, 'o resto do clique duplo não vale');
-    await sleep(560);
+    await sleep(660);
     mouse($('[data-answer="why3"][data-choice="0"]'));
     assert($('[data-answer="why3"]').disabled, 'um clique de verdade vale');
+    // Seguir e recomeçar também trocam o que está embaixo do ponteiro.
+    await boot('envelopes.html', { storage: { [ENV_KEY]: { at: 0, steps: [4, 0, 0], bets: { n1: 1, why1: 2 }, done: ['cem'], seed: 11 } } });
+    await ready();
+    mouse($('.btn[data-envelope="1"]'));
+    mouse($('[data-answer="w2"]'));
+    assert(!$('[data-answer="w2"]').disabled, 'seguir: a aposta do segundo continua aberta');
+    mouse($('.ev-tabs [data-envelope="0"]'));
+    same(text('.rv-count'), 'Envelope 1 de 3', 'as abas do topo não esperam');
+    await boot('envelopes.html', { storage: { [ENV_KEY]: { at: 2, steps: [4, 4, 5], bets: { n1: 1, why1: 2, w2: 0, why2: 0, w3: 1, why3: 0, hidden3: 0 }, done: ENVELOPES, seed: 11 } } });
+    await ready();
+    mouse($('[data-restart]'));
+    mouse($('[data-answer="n1"][data-choice="4"]'));
+    assert(!$('[data-answer="n1"]').disabled, 'recomeçar: a primeira aposta continua aberta');
+  }],
+  ['Envelopes: quem foi rever outro volta para onde tinha parado', async () => {
+    const half = { at: 1, steps: [4, 3, 0], bets: { n1: 1, why1: 2, w2: 0, why2: 0 }, done: ['cem'], seed: 11 };
+    for (const back of ['.ev-tabs [data-envelope="1"]', '.btn[data-envelope="1"]']) {
+      await boot('envelopes.html', { storage: { [ENV_KEY]: half } });
+      await ready();
+      $('.ev-tabs [data-envelope="0"]').click();
+      same(doc().activeElement.dataset.block, $$('[data-block]')[0].dataset.block, 'um envelope terminado abre no começo');
+      $(back).click();
+      same(doc().activeElement.dataset.block, $$('[data-block]').at(-1).dataset.block, `${back}: o que falta fazer`);
+      assert(doc().activeElement.querySelector('[data-advance]'), 'com o próximo botão ali');
+    }
   }],
   ['Envelopes: outra aba andou, e esta acompanha; mudar o tamanho no meio não mostra o fim', async () => {
     await boot('envelopes.html', { storage: { [ENV_KEY]: { at: 0, steps: [1, 0, 0], bets: { n1: 1 }, done: [], seed: 11 } } });
@@ -2602,6 +2633,7 @@ const TESTS = [
     assert(!$('#boot-error') && $('[data-answer="n1"]'), 'salvamento quebrado começa do começo');
   }],
   ['página que juntou versões: busca tudo de novo e abre sozinha; se o defeito é outro, avisa', async () => {
+    const forget = () => Object.keys(sessionStorage).filter((k) => k.startsWith('caderno:renovado')).forEach((k) => sessionStorage.removeItem(k));
     const open = async (module, before = '') => {
       frame?.remove();
       await sleep(0);
@@ -2610,22 +2642,27 @@ const TESTS = [
       frame.srcdoc = html.replace('<head>', `<head><base href="${BASE}">${before}`).replace('src="js/revisar.js"', `src="${module}"`);
       document.getElementById('stage').appendChild(frame);
     };
-    sessionStorage.removeItem('caderno:renovado');
+    forget();
     sessionStorage.removeItem('teste:instavel');
+    sessionStorage.setItem('caderno:renovado:/outra.html', String(Date.now())); // outra página se renovou agora há pouco
     await open('tests/hooks/flaky.js');
     await until(() => doc()?.documentElement?.dataset.ready, 'a página se consertar', 8000);
     assert(!$('#boot-error'), 'sem mensagem');
-    assert(sessionStorage.getItem('caderno:renovado'), 'e ficou anotado que já tentou');
-    sessionStorage.removeItem('caderno:renovado');
+    assert(sessionStorage.getItem(`caderno:renovado:${win().location.pathname}`), 'e ficou anotado que esta página já tentou');
+    forget();
     await open('js/nao-existe.js');
     await until(() => $('#boot-error'), 'a mensagem, depois de uma única tentativa', 8000);
     await sleep(600);
     assert($('#boot-error'), 'não fica recarregando sem fim');
-    sessionStorage.removeItem('caderno:renovado');
+    forget();
     await open('js/nao-existe.js', '<script src="tests/hooks/slow.js"></' + 'script>');
     await until(() => $('#boot-error'), 'a mensagem, mesmo quando a busca passa do prazo e falha', 4000);
     assert(!/Atualizando/.test(doc().body.textContent), 'e o aviso de espera sai');
-    sessionStorage.removeItem('caderno:renovado');
+    forget();
+    await open('js/nao-existe.js', '<script src="tests/hooks/stuck.js"></' + 'script>');
+    await until(() => $('#boot-error'), 'a mensagem, mesmo quando o servidor não responde nunca', 4000);
+    assert(/Recarregue a página/.test(text('#boot-error')), text('#boot-error'));
+    forget();
   }],
   ['conta: o que não dá para fazer é explicado, sem apagar a folha nem virar HTML', async () => {
     await boot('raciocinio.html', { hash: '#papel' });

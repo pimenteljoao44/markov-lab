@@ -14,7 +14,9 @@
   // O servidor manda o navegador guardar os arquivos por alguns minutos. Quem estava aqui logo antes de uma publicação
   // pode juntar módulos velhos com novos, e a página não abre. Uma vez só, busca tudo de novo e recarrega; se não
   // resolver, o defeito é outro e a mensagem aparece.
-  var RENEWED = 'caderno:renovado';
+  // A anotação é de cada página: a renovação de uma não busca os módulos da outra.
+  var RENEWED = 'caderno:renovado:' + location.pathname;
+  var DEADLINE = 20000; // servidor que aceita o pedido e não responde: melhor avisar do que esperar para sempre
   var renewing = false;
   var tried = false;
   function renew() {
@@ -35,7 +37,9 @@
     var files = performance.getEntriesByType('resource').map(function (r) { return r.name; }).filter(function (url) {
       return ours(url) && /\.(js|css)(\?|$)/.test(url);
     });
-    Promise.all(files.map(function (url) { return fetch(url, { cache: 'reload' }); })).then(
+    var all = Promise.all(files.map(function (url) { return fetch(url, { cache: 'reload' }); }));
+    var late = new Promise(function (_, fail) { setTimeout(fail, DEADLINE); });
+    Promise.race([all, late]).then(
       function () {
         // De novo, agora: em rede lenta a busca pode passar do prazo, e a volta tentaria outra vez, sem fim.
         sessionStorage.setItem(RENEWED, String(Date.now()));
@@ -65,7 +69,7 @@
       document.createTextNode(
         local
           ? 'Abrir o arquivo com dois cliques não funciona. Veja “Como rodar” no README.'
-          : 'Recarregue com Ctrl+Shift+R. Se o problema continuar, confira sua conexão.'
+          : 'Recarregue a página (no computador, com Ctrl+Shift+R). Se o problema continuar, confira sua conexão.'
       )
     );
     (document.body || root).appendChild(box);

@@ -3,7 +3,7 @@
 import { escapeHtml, keepFocus, download } from '../util.js';
 import { allPhases, KINDS } from './syllabus.js';
 import { LABS } from './labs.js';
-import { envelopesDone } from '../envelopes/progress.js';
+import { envelopesDone, envelopesStarted } from '../envelopes/progress.js';
 import {
   loadTrail, saveTrail, itemProgress, labProgress, labEssential, phaseProgress, overallProgress, nextStep,
   exportAll, importAll, rollback, notesMarkdown, syncReview, MIN_EXPLAIN, TRAIL_UI_KEY,
@@ -426,7 +426,7 @@ export class Trail {
   /** Diz quando foi a última cópia e cutuca, sem exagero, quando já há trabalho a perder. */
   backupHtml() {
     const { backupAt } = this.ui;
-    const touched = overallProgress(this.trail).done > 0 || Object.values(this.trail.notes).some((t) => t.trim());
+    const touched = overallProgress(this.trail).done > 0 || Object.values(this.trail.notes).some((t) => t.trim()) || envelopesStarted();
     let text = 'Nada para guardar ainda.';
     let warn = false;
     if (!backupAt && touched) {

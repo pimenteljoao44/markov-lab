@@ -152,9 +152,9 @@ A ordem é sempre a mesma: apostar, ver o modelo, abrir, explicar a diferença. 
 
 A faixa (`band`) sai da fórmula, e o envelope (`openEnvelope`), de um sorteio cliente a cliente que não a conhece. "Dentro" e "fora" se decidem em clientes, nunca em "de cada 100", porque o arredondamento mudaria a resposta em 5% das vezes. As três aberturas têm semente fixa e a tela diz isso; os cinquenta envelopes seguintes são sorteados na hora. Nada antes do terceiro pode contar que a regra vai mudar: há teste para a página, a descrição e o convite.
 
-As contagens são sempre até o mês, nunca só do mês, e a frase diz isso ("ao todo"). A régua de bolso (`pocketBand`) parte dos casos **esperados**. Comparar um mês com outro é outra conta (`BETWEEN`), porque os dois balançam; com a folga da primeira, um em cada quatro meses iguais pareceria diferente. Há teste que sorteia os dois meses e conta os alarmes falsos.
+As contagens são sempre até o mês, nunca só do mês, e a frase diz isso ("ao todo"). A régua de bolso (`pocketBand`) parte dos casos **esperados**. Comparar um mês com outro é outra conta (`BETWEEN`), porque os dois balançam; com a folga da primeira, um em cada quatro meses iguais pareceria diferente. As duas acertam em umas 9 de cada 10 vezes, e a segunda só com praticamente o mesmo total de clientes nos dois meses: com 10% a mais, em 2.000, já erra uma em cada três. Há teste para os dois lados da condição. "Casos", na ficha, são sempre os inadimplentes; o total se chama clientes.
 
-Duas abas se juntam ao gravar (`mergeSaved`): vale o passo mais adiantado e a primeira aposta de cada pergunta; recomeçar numa vale para as duas. Logo depois de um passo, cliques do mouse são ignorados por meio segundo (`SETTLE`): a folha rola, e o resto de um clique duplo cairia numa resposta que a pessoa não leu.
+Duas abas se juntam ao gravar (`mergeSaved`): vale o passo mais adiantado e a primeira aposta de cada pergunta; recomeçar numa vale para as duas. Logo depois que a folha muda, cliques do mouse são ignorados por pouco mais de meio segundo (`SETTLE`), menos nas abas do topo: a folha rola, e o resto de um clique duplo cairia numa resposta que a pessoa não leu.
 
 ### Quando não criar um laboratório
 

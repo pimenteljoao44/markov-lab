@@ -6,7 +6,7 @@ import { ENVELOPES, LAST_STEP, SKIPPED, advance, answer, canOpen, restart } from
 import { calm, drawCrowd, rulerAxis, rulerRow } from './charts.js';
 
 /** Depois de um passo, quanto tempo um clique ainda pode ser o resto do anterior. */
-const SETTLE = 500;
+const SETTLE = 600;
 const PACE = 750; // um mês por vez: ver o número crescer é o conteúdo
 const block = (id, html, cls = '') => `<section class="ev-step ${cls}" data-block="${id}" tabindex="-1">${html}</section>`;
 const go = (label, main = true) => `<button type="button" class="btn ${main ? 'btn-primary' : ''}" data-advance>${label}</button>`;
@@ -111,9 +111,9 @@ function closing(s) {
     <tbody>${rows.map(([name, ...cells]) => `<tr><th scope="row">${name}</th>${cells.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
     <ul class="ev-points">${T.CLOSING.map((x) => `<li>${x}</li>`).join('')}</ul>
     <div class="ev-work"><h3>No trabalho</h3>
-      <p>Leve três coisas: <b>o número, a faixa e quantos casos havia</b>. Todo mês, compare o que veio com a faixa do que se esperava. Um pouco fora, espere. Muito fora, procure o que mudou, não o culpado.</p>
-      <p>Uma régua de bolso para essa faixa: a raiz dos casos esperados, vezes 1,5, para mais e para menos.</p>
-      <p class="ev-pocket"><label for="ev-cases">Se o esperado são</label> <input id="ev-cases" class="field" type="number" inputmode="numeric" min="1" max="100000" value="${T.CENTER}"> casos, <output for="ev-cases" data-pocket></output></p>
+      <p>Leve três coisas: <b>o número, a faixa e de quantos clientes ele saiu</b>. Todo mês, compare o que veio com a faixa do que se esperava. Um pouco fora, espere. Muito fora, procure o que mudou, não o culpado.</p>
+      <p>Uma régua de bolso, que dá quase a mesma faixa: a raiz dos casos esperados (aqui, os inadimplentes), vezes 1,5, para mais e para menos.</p>
+      <p class="ev-pocket"><label for="ev-cases">Se o esperado são</label> <input id="ev-cases" class="field" type="number" inputmode="decimal" step="any" min="1" max="100000" value="${T.CENTER}"> casos, <output for="ev-cases" data-pocket></output></p>
       <p data-between></p>
       <p class="ev-note">Vale quando os casos são poucos perto do total, até uns 20 em cada 100. ${T.LIMITS}</p></div>`, 'ev-closing');
 }
@@ -133,12 +133,11 @@ export class Sheet {
 
   onClick(e) {
     // A folha rola a cada passo, e o segundo clique de um clique duplo cairia numa resposta que a pessoa nem leu.
-    // Teclado (detail 0) não tem esse problema: o foco só muda quando ela quer.
-    if (e.detail && performance.now() - this.steppedAt < SETTLE) return;
+    // Teclado (detail 0) não tem esse problema: o foco só muda quando ela quer. As abas do topo não respondem a nada.
+    if (e.detail && performance.now() - this.steppedAt < SETTLE && !e.target.closest('.ev-tabs')) return;
     const s = this.store.get();
     const before = s.done.length;
     const step = (fn) => {
-      this.steppedAt = performance.now();
       this.store.update(fn, 'step');
       if (this.store.get().done.length > before) this.onDone();
     };
@@ -166,15 +165,18 @@ export class Sheet {
     this.pocket();
     const blocks = [...this.el.querySelectorAll('[data-block]')];
     // O bloco novo recebe o foco: quem usa teclado ou leitor de tela segue de onde a história continua.
-    const fresh = stepped ? blocks.find((b) => !this.seen?.has(b.dataset.block)) : blocks[0];
+    // Quem volta a um envelope pela metade cai onde parou; num envelope terminado ou novo, no começo.
+    const fresh = stepped ? blocks.find((b) => !this.seen?.has(b.dataset.block)) : step && !finished ? blocks.at(-1) : blocks[0];
     this.seen = new Set(blocks.map((b) => b.dataset.block));
     this.crowds();
-    this.steppedAt ??= -SETTLE;
+    // Toda folha que muda por um clique arma a espera, não só os passos: seguir e recomeçar também trocam o que está
+    // embaixo do ponteiro.
+    this.steppedAt = this.started ? performance.now() : -SETTLE;
     if (this.started && !tags.has('other-tab')) {
       fresh?.focus({ preventScroll: true });
       fresh?.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'start' });
     }
-    // Quem volta no meio da história cai onde parou, não no começo dela.
+    // Recarregar também volta para onde a pessoa parou.
     else if (step) blocks.at(-1).scrollIntoView({ block: 'start' });
     this.started = true;
     if (stepped && fresh?.dataset.block === 'open') this.play(fresh);
@@ -210,7 +212,7 @@ export class Sheet {
   pocket() {
     const out = this.el.querySelector('[data-pocket]');
     if (!out) return;
-    const n = Math.floor(Number(this.el.querySelector('#ev-cases').value));
+    const n = Number(this.el.querySelector('#ev-cases').value); // o esperado pode ter vírgula: 12,1
     const between = this.el.querySelector('[data-between]');
     if (!(n >= 1 && n <= 100000)) {
       out.textContent = 'escreva um número de 1 a 100.000.';
