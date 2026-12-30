@@ -1,5 +1,5 @@
 // Janela para trocar o texto de treino: um dos prontos ou um texto colado.
-// O texto colado fica só neste navegador; nada é enviado a lugar nenhum.
+// O texto colado fica só neste aparelho; nada é enviado a lugar nenhum.
 import { escapeHtml } from '../../util.js';
 import { CORPORA, CUSTOM_CORPUS } from '../corpus.js';
 import { tokenize, MAX_TEXT } from '../ngram.js';
@@ -47,7 +47,7 @@ export class CorpusDialog {
           .map(([id, c]) => `<li><button type="button" class="corpus-pick ${s.corpus.id === id ? 'current' : ''}" data-corpus="${id}"><b>${escapeHtml(c.title)}</b><small>${escapeHtml(c.about)}</small></button></li>`)
           .join('')}</ul>
         <label class="corpus-own" for="corpus-text"><b>Ou cole o seu texto</b>
-          <small>Uma frase por linha ou separadas por ponto. Não cole dados pessoais nem informação confidencial: o texto fica salvo neste navegador.</small></label>
+          <small>Uma frase por linha ou separadas por ponto. Não cole dados pessoais nem informação confidencial: o texto fica salvo neste aparelho.</small></label>
         <textarea id="corpus-text" class="field area" rows="7" maxlength="${MAX_TEXT}" spellcheck="false">${escapeHtml(s.corpus.custom)}</textarea>
         <p class="wz-tip" data-status aria-live="polite"></p>
       </div>

@@ -118,12 +118,3 @@ export function keepFocus(root, rebuild) {
 }
 
 export const deepClone = (o) => JSON.parse(JSON.stringify(o));
-
-/** Entrega um arquivo de texto pela pasta de downloads, sem passar por servidor. */
-export function download(name, text, type) {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([text], { type }));
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-}

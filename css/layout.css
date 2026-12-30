@@ -146,6 +146,7 @@ code { font-family: var(--mono); font-size: .92em; background: var(--line-soft);
   box-shadow: 0 4px 0 rgba(31, 42, 68, .2);
 }
 .boot-error b { display: block; margin-bottom: 4px; }
+.boot-error .btn { display: flex; margin-top: 12px; }
 
 /* Só fixa o desafio embaixo quando sobra altura: em tela baixa ele cobriria o diagrama. */
 @media (max-width: 1180px) and (min-width: 721px) and (min-height: 760px) {

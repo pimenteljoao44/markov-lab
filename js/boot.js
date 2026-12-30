@@ -72,6 +72,15 @@
           : 'Recarregue a página (no computador, com Ctrl+Shift+R). Se o problema continuar, confira sua conexão.'
       )
     );
+    if (!local) {
+      // Aberto pelo ícone da Tela de Início, o caderno não tem o botão de recarregar do navegador.
+      var again = document.createElement('button');
+      again.type = 'button';
+      again.className = 'btn';
+      again.textContent = 'Recarregar';
+      again.addEventListener('click', function () { location.reload(); });
+      box.appendChild(again);
+    }
     (document.body || root).appendChild(box);
   }
 

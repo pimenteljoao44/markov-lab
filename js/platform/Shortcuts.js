@@ -50,8 +50,8 @@ export function initShortcuts(sections, button) {
   button?.addEventListener('click', open);
   document.addEventListener('keydown', (e) => {
     if (e.key !== '?' || e.ctrlKey || e.metaKey || e.altKey) return;
-    // Em campo de texto o "?" é só um caractere.
-    if (e.target.closest('input:not([type="range"]):not([type="checkbox"]), textarea, select, [contenteditable]')) return;
+    // Em campo de texto o "?" é só um caractere. Campo de arquivo não recebe texto e fica com o foco depois de "Abrir cópia".
+    if (e.target.closest('input:not([type="range"]):not([type="checkbox"]):not([type="file"]), textarea, select, [contenteditable]')) return;
     if (document.querySelector('dialog[open]')) return;
     e.preventDefault();
     open();

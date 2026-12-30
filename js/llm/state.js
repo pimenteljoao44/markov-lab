@@ -34,7 +34,7 @@ function loadSaved(storage) {
 
 /** Texto de treino em uso: um dos prontos ou o que a pessoa colou. */
 export function corpusOf(s) {
-  if (s.corpus.id === CUSTOM_CORPUS) return { title: 'Meu texto', about: 'Texto colado por você. Ele fica só neste navegador.', text: s.corpus.custom };
+  if (s.corpus.id === CUSTOM_CORPUS) return { title: 'Meu texto', about: 'Texto colado por você. Ele fica só neste aparelho.', text: s.corpus.custom };
   return CORPORA[s.corpus.id];
 }
 

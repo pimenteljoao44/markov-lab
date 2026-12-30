@@ -216,6 +216,27 @@ function captureDownloads() {
   return files;
 }
 
+/**
+ * Faz a página pensar que está num iPhone, no navegador ou aberta pelo ícone da Tela de Início. `share` é o que a folha de
+ * compartilhar responde. Devolve os arquivos que chegaram a ela.
+ */
+function pretendIPhone({ icon, share = async () => {}, canShare = () => true }) {
+  const shared = [];
+  const set = (name, value) => Object.defineProperty(win().navigator, name, { configurable: true, value });
+  set('standalone', icon);
+  set('maxTouchPoints', 5);
+  set('canShare', canShare);
+  set('share', (data) => {
+    shared.push(...data.files);
+    return share();
+  });
+  win().dispatchEvent(new (win().StorageEvent)('storage', { key: null })); // a trilha se redesenha
+  return shared;
+}
+const refuse = (name) => async () => {
+  throw new DOMException('não', name);
+};
+
 const TESTS = [
   // ── 0. Só o que é da página
   ['as páginas trazem a política que barra conteúdo de fora', async () => {
@@ -227,6 +248,51 @@ const TESTS = [
       assert(!/<script(?![^>]*\ssrc=)[^>]*>/.test(source), `${page}: script embutido no HTML`);
       assert(!/\son[a-z]+\s*=/.test(source), `${page}: tratador de evento embutido no HTML`);
       assert(source.indexOf('Content-Security-Policy') < source.indexOf('<script'), `${page}: a política vem antes de qualquer script`);
+    }
+  }],
+  ['tela de início: toda página traz o mesmo ícone e o mesmo nome, e cada arquivo existe no tamanho que diz', async () => {
+    const raw = async (path) => (await fetch(`${BASE.replace(location.origin, `${location.origin}/__raw`)}${path}`)).text();
+    const tags = (source) => source.match(/<(?:link rel="(?:apple-touch-icon|manifest)"|meta name="(?:apple-mobile-web-app-title|theme-color)")[^>]*>/g)?.join('\n');
+    const first = tags(await raw(PAGES[0]));
+    same(first.split('\n').length, 4, 'ícone, manifesto, nome e cor');
+    for (const page of PAGES) same(tags(await raw(page)), first, page);
+    const url = new URL('manifest.webmanifest', BASE);
+    const manifest = JSON.parse(await raw('manifest.webmanifest'));
+    const start = new URL(manifest.start_url, url).href;
+    same(start, `${BASE}index.html`, 'abre na sessão de hoje');
+    assert(start.startsWith(new URL(manifest.scope, url).href), 'a página inicial está dentro do escopo');
+    for (const page of PAGES) assert(new URL(page, BASE).href.startsWith(new URL(manifest.scope, url).href), `${page}: fora do escopo abriria no navegador`);
+    // O site publicado mora numa subpasta, e os testes, na raiz: um caminho começado em "/" só quebraria lá.
+    const folder = 'https://exemplo.invalid/pasta/';
+    const paths = [manifest.start_url, manifest.scope, ...manifest.icons.map((i) => i.src), ...[...first.matchAll(/href="([^"]+)"/g)].map((m) => m[1])];
+    for (const path of paths) assert(new URL(path, folder).href.startsWith(folder), `${path}: sairia da pasta do site`);
+    same(manifest.display, 'standalone', 'abre sem a barra do navegador');
+    assert(!('id' in manifest), 'um id relativo valeria para o domínio inteiro, que é dividido com outros projetos');
+    assert(manifest.short_name.length <= 12, 'o nome cabe embaixo do ícone');
+    same(first.match(/web-app-title" content="([^"]+)"/)[1], manifest.short_name, 'o mesmo nome nos dois lugares');
+    const icons = [...manifest.icons, { src: first.match(/apple-touch-icon" href="([^"]+)"/)[1], sizes: '180x180', purpose: 'maskable' }];
+    assert(icons.some((i) => i.sizes === '192x192') && icons.some((i) => i.sizes === '512x512' && i.purpose === 'maskable'));
+    for (const icon of icons) {
+      const img = new Image();
+      img.src = new URL(icon.src, url).href;
+      await img.decode();
+      same(`${img.naturalWidth}x${img.naturalHeight}`, icon.sizes, icon.src);
+      const size = img.naturalWidth;
+      const canvas = Object.assign(document.createElement('canvas'), { width: size, height: size });
+      const g = canvas.getContext('2d', { willReadFrequently: true });
+      g.drawImage(img, 0, 0);
+      const { data } = g.getImageData(0, 0, size, size);
+      const at = (i) => data.slice(i * 4, i * 4 + 4).join();
+      const ground = at(0);
+      let drawn = 0;
+      for (let i = 0; i < size * size; i++) {
+        same(data[i * 4 + 3], 255, `${icon.src}: o iPhone pinta de preto o que é transparente`);
+        if (at(i) === ground) continue;
+        drawn++;
+        const away = Math.hypot((i % size) - size / 2 + 0.5, Math.floor(i / size) - size / 2 + 0.5);
+        assert(away <= size * 0.4 + 1, `${icon.src}: desenho fora do círculo que nenhum sistema recorta`);
+      }
+      assert(drawn > size * size * 0.15, `${icon.src}: o desenho aparece`);
     }
   }],
   ['script de outro site é barrado pelo navegador, sem derrubar a página', async () => {
@@ -433,6 +499,147 @@ const TESTS = [
     await reload();
     same(text('.backup-note'), 'Última cópia guardada hoje.', 'a data sobrevive a recarregar');
   }],
+  ['tela de início: pelo ícone, a cópia sai pela folha de compartilhar, e só conta como guardada se saiu', async () => {
+    const worked = { [TRAIL_KEY]: { checks: ['khan-estatistica'], notes: { 'explica-processos': LONG } } };
+    const open = async (options) => {
+      await boot('index.html', { storage: worked });
+      await ready();
+      return { downloads: captureDownloads(), shared: pretendIPhone(options) };
+    };
+    let { downloads, shared } = await open({ icon: true });
+    $('[data-export]').click();
+    await until(() => lastToast(), 'o aviso');
+    same(downloads.length, 0, 'baixar deixaria a pessoa numa tela sem saída');
+    same(shared.length, 1);
+    same(shared[0].name, 'caderno-de-ia.json');
+    const copy = JSON.parse(await shared[0].text());
+    assert(copy.format === 'caderno-ia' && copy.data[TRAIL_KEY].includes(LONG), 'o arquivo é a cópia inteira');
+    assert(/Cópia guardada/.test(lastToast().textContent) && /no lugar que você escolheu/.test(lastToast().textContent), lastToast().textContent);
+    same(text('.backup-note'), 'Última cópia guardada hoje.');
+    $('[data-notes]').click();
+    await until(() => shared.length === 2, 'as explicações pela mesma folha');
+    same(shared[1].name, 'minhas-explicacoes.md');
+
+    ({ downloads, shared } = await open({ icon: true, share: refuse('AbortError') }));
+    $('[data-export]').click();
+    await sleep(60);
+    same(shared.length, 1);
+    assert(!lastToast() && !downloads.length, 'desistir não vira aviso nem download');
+    assert(/ainda não guardou uma cópia/.test(text('.backup-note')), 'e a cópia continua por guardar');
+    same(saved(TRAIL_UI_KEY)?.backupAt || 0, 0, 'nem fica anotada');
+
+    ({ downloads, shared } = await open({ icon: true, share: refuse('NotAllowedError') }));
+    $('[data-export]').click();
+    await until(() => lastToast(), 'o aviso');
+    assert(/O arquivo não saiu/.test(lastToast().textContent), lastToast().textContent);
+    assert(!/está guardado/.test(lastToast().textContent), 'a página não sabe disso: o navegador pode ter recusado a gravação');
+    assert(/ainda não guardou uma cópia/.test(text('.backup-note')), 'falha não conta como cópia');
+
+    // A folha demora a cobrir a tela, e o segundo toque chega antes: o sistema o recusa, mas o arquivo está saindo.
+    let finish;
+    let busy = false;
+    const slow = () => {
+      if (busy) return refuse('InvalidStateError')();
+      busy = true;
+      return new Promise((resolve) => (finish = resolve));
+    };
+    ({ downloads, shared } = await open({ icon: true, share: slow }));
+    $('[data-export]').click();
+    $('[data-export]').click();
+    await sleep(30);
+    same(shared.length, 1, 'toque duplo abre a folha uma vez');
+    assert(!lastToast(), 'e não diz que falhou');
+    finish();
+    await until(() => lastToast(), 'o aviso');
+    assert(/Cópia guardada/.test(lastToast().textContent) && $$('.toast').length === 1, 'um aviso só');
+    // A folha que travou é outra história: passado o tempo do toque duplo, a pessoa fica sabendo.
+    ({ downloads, shared } = await open({ icon: true, share: slow }));
+    busy = false;
+    $('[data-export]').click();
+    const clock = win().performance.now.bind(win().performance);
+    win().performance.now = () => clock() + 3000;
+    $('[data-export]').click();
+    await until(() => lastToast(), 'o aviso de que não abriu');
+    assert(/O arquivo não saiu/.test(lastToast().textContent), lastToast().textContent);
+
+    ({ downloads, shared } = await open({ icon: true, canShare: () => false }));
+    $('[data-export]').click();
+    same(downloads.length, 1, 'aparelho antigo, sem a folha: ainda dá para levar o arquivo');
+    for (const icon of [false, undefined]) {
+      ({ downloads, shared } = await open({ icon }));
+      $('[data-export]').click();
+      assert(downloads.length === 1 && !shared.length, 'no navegador, continua baixando');
+      assert(/na pasta de downloads/.test(lastToast().textContent), lastToast().textContent);
+    }
+    // Num Mac, o caderno na Dock também se diz "standalone", mas lá baixar funciona.
+    ({ downloads, shared } = await open({ icon: true }));
+    Object.defineProperty(win().navigator, 'maxTouchPoints', { configurable: true, value: 0 });
+    $('[data-export]').click();
+    assert(downloads.length === 1 && !shared.length, 'no Mac, baixa');
+    win().dispatchEvent(new (win().StorageEvent)('storage', { key: null }));
+    assert(/abre pelo ícone/.test(text('[data-backup]')) && !/neste navegador/.test(text('[data-backup]')), 'mas o progresso também é separado, e a ficha diz');
+  }],
+  ['tela de início: a entrega e o modelo de Markov também saem pela folha de compartilhar', async () => {
+    for (const [page, hash, button, name] of [['entrega.html', '#entrega-ficha', '[data-download]', 'entrega-ficha.md'], ['markov.html', '', '#btn-export', /\.json$/]]) {
+      await boot(page, { hash, storage: { 'markovlab:v3': { level: 3 } } });
+      await ready();
+      const downloads = captureDownloads();
+      const shared = pretendIPhone({ icon: true });
+      $(button).click();
+      await until(() => shared.length === 1, `${page}: o arquivo chegar à folha`);
+      assert(typeof name === 'string' ? shared[0].name === name : name.test(shared[0].name), shared[0].name);
+      assert((await shared[0].text()).length > 50 && !downloads.length, page);
+      assert(!/neste navegador/.test(doc().body.textContent), `${page}: aberta pelo ícone, não está no navegador`);
+    }
+  }],
+  ['tela de início: a ficha do progresso diz a verdade do lugar em que a pessoa está', async () => {
+    await boot('index.html', { width: 360, height: 700 });
+    await ready();
+    const card = () => text('[data-backup]');
+    assert(!/iPhone|ícone/.test(card()) && !$('.home-how') && !$('[data-bring]'), 'fora do iPhone, nada muda');
+    pretendIPhone({ icon: false });
+    assert(/só neste navegador/.test(card()) && /7 dias sem você usar/.test(card()), card());
+    same($$('.home-how li b').map(text_).join(' '), 'Leve o que já fez. Crie o ícone. Abra pelo ícone. Estude sempre por ele.', 'os passos, na única ordem que funciona');
+    assert(/Se já há progresso/.test($$('.home-how li')[0].textContent) && /Se não, é só começar/.test($$('.home-how li')[2].textContent), 'quem começa agora não procura um arquivo que não tem');
+    assert(!$('[data-bring]'), 'no navegador não há de onde trazer');
+    assert(!$('.home-how').open, 'fechada, para não empurrar o resto');
+    $('.home-how').open = true;
+    await sleep(0);
+    noOverflow();
+    $('[data-check="khan-estatistica"]').click();
+    assert($('.home-how').open, 'marcar um item não fecha o que a pessoa está seguindo');
+    pretendIPhone({ icon: true });
+    assert(/abre pelo ícone/.test(card()) && !$('.home-how'), card());
+    assert(/substitui o que já estiver/.test(card()), 'abrir a cópia apaga o que foi feito aqui, e isso se diz antes');
+    type($('[data-note="explica-processos"]'), LONG);
+    assert(/Guardado aqui/.test(text('[data-item="explica-processos"] [data-note-count]')), 'a explicação escrita também');
+    assert(!/neste navegador|deste navegador/.test(doc().body.textContent), 'nenhum texto da página diz que está no navegador');
+    assert(!$('[data-bring]'), 'quem já tem progresso não vê o atalho de trazer');
+
+    await boot('index.html', { width: 360, height: 700 });
+    await ready();
+    pretendIPhone({ icon: true });
+    noOverflow();
+    namedControls();
+    instantScroll();
+    $('[data-bring]').click();
+    same(doc().activeElement, $('[data-backup] h2'), 'o foco vai para a ficha');
+    await until(() => {
+      const { top, bottom } = $('[data-backup] .tool-row').getBoundingClientRect();
+      return top >= 0 && bottom <= win().innerHeight;
+    }, 'os botões de guardar e abrir à vista');
+    const input = $('[data-import]');
+    input.focus();
+    same(doc().activeElement, input, 'abrir a cópia também funciona pelo teclado');
+    assert(win().getComputedStyle($('.file-btn')).outlineStyle === 'solid', 'e o botão mostra que está com o foco');
+    // Depois de escolher ou cancelar, o foco fica no campo de arquivo: os atalhos precisam continuar valendo.
+    pressKey(input, '?');
+    assert($('dialog.shortcuts[open]'), 'a lista de atalhos abre');
+    $('dialog.shortcuts [data-close]').click();
+    input.focus();
+    pressKey(input, '/');
+    assert($('dialog[open]'), 'a busca abre');
+  }],
   ['trilha: cópia antiga com trabalho novo volta a lembrar', async () => {
     const day = 86400000;
     await boot('index.html', { storage: { [TRAIL_UI_KEY]: { backupAt: Date.now() - 20 * day }, [TRAIL_KEY]: { checks: ['khan-estatistica'], notes: {} } } });
@@ -457,6 +664,65 @@ const TESTS = [
     $('[data-check="3b1b-algebra"]').click();
     same($$('.toast').filter((t) => /Não consegui guardar/.test(t.textContent)).length, 1, 'avisa uma vez só');
     assert($('[data-item="3b1b-algebra"]').classList.contains('done'), 'a página continua funcionando sem guardar');
+    type($('[data-note="explica-processos"]'), LONG);
+    const files = captureDownloads();
+    $('[data-export]').click();
+    const trailIn = async (file) => JSON.parse(JSON.parse(await file.text()).data[TRAIL_KEY]);
+    const whole = (copy) => copy.checks.includes('khan-estatistica') && copy.checks.includes('3b1b-algebra') && copy.notes['explica-processos'] === LONG;
+    assert(whole(await trailIn(files[0])), 'a cópia que o aviso manda guardar leva o que o navegador recusou');
+    assert(/Ainda não está guardado/.test(text('[data-item="explica-processos"] [data-note-count]')), 'e o texto não diz que está guardado');
+    // Outra aba, deste ou de outro projeto do mesmo domínio, grava qualquer coisa: a página relê, sem perder o que só ela tem.
+    win().dispatchEvent(new (win().StorageEvent)('storage', { key: 'outro-projeto' }));
+    same($('[data-note="explica-processos"]').value, LONG, 'o texto continua na tela');
+    assert($('[data-check="khan-estatistica"]').checked, 'e a marca também');
+    same(text('.backup-note'), 'Última cópia guardada hoje.');
+    $('[data-item="explica-processos"] [data-rubric-toggle]').click();
+    $('[data-item="explica-processos"] [data-point]').click();
+    $('[data-export]').click();
+    const point = RUBRICS['explica-processos'][0].id;
+    const last = JSON.parse(await files.at(-1).text());
+    assert(whole(JSON.parse(last.data[TRAIL_KEY])), 'a cópia seguinte ainda leva tudo');
+    same(JSON.parse(last.data[WORK_KEY]).rubric['explica-processos'].join(), point, 'inclusive a autocorreção');
+  }],
+  ['trilha: o que o navegador recusou é gravado quando ele volta a aceitar, e abrir uma cópia não mistura nem perde', async () => {
+    await boot('index.html');
+    await ready();
+    const native = win().Storage.prototype.setItem;
+    const block = () => (win().Storage.prototype.setItem = () => { throw new Error('cheio'); });
+    const free = () => (win().Storage.prototype.setItem = native);
+    const count = () => text('[data-item="explica-processos"] [data-note-count]');
+    const tick = (id) => $(`[data-check="${id}"]`).click();
+    block();
+    type($('[data-note="explica-processos"]'), LONG);
+    await until(() => /Ainda não está guardado/.test(count()), 'a recusa aparecer embaixo do texto');
+    $('[data-item="explica-processos"] [data-rubric-toggle]').click();
+    free();
+    tick('khan-estatistica');
+    await until(() => saved(TRAIL_KEY)?.notes?.['explica-processos'] === LONG, 'o texto recusado ser gravado junto com a marca');
+    assert(/Guardado aqui/.test(count()), count());
+    $('[data-item="explica-processos"] [data-point]').click();
+    same(saved(WORK_KEY).rubric['explica-processos'].length, 1, 'a autocorreção também se recupera');
+
+    // Recusou, voltou a aceitar, e a pessoa abre uma cópia antes de qualquer outra gravação.
+    block();
+    const later = `${LONG} E mais esta frase.`;
+    type($('[data-note="explica-processos"]'), later);
+    await until(() => /Ainda não está guardado/.test(count()), 'a segunda recusa'); // só aparece depois de a gravação ter sido tentada
+    tick('3b1b-algebra');
+    $$('[data-item="explica-processos"] [data-point]')[1].click();
+    free();
+    assert(!saved(TRAIL_KEY).checks.includes('3b1b-algebra') && saved(TRAIL_KEY).notes['explica-processos'] === LONG, 'nada disso está gravado');
+    chooseCopy({ [TRAIL_KEY]: '{"checks":["lgpd"],"notes":{}}' });
+    await until(() => $('[data-check="lgpd"]').checked, 'a cópia entrar');
+    assert(!$('[data-check="3b1b-algebra"]').checked && !$('[data-note="explica-processos"]').value, 'a tela é a do arquivo');
+    tick('nist-rmf');
+    await until(() => saved(TRAIL_KEY).checks.includes('nist-rmf'), 'gravar');
+    same(saved(TRAIL_KEY).checks.join(), 'lgpd,nist-rmf', 'o pendente não entrou no caderno que chegou');
+    $('.toast.has-action .toast-action').click();
+    same($('[data-note="explica-processos"]').value, later, 'Desfazer traz até o que não estava gravado');
+    assert($('[data-check="3b1b-algebra"]').checked && !$('[data-check="lgpd"]').checked);
+    same(saved(TRAIL_KEY).notes['explica-processos'], later, 'e agora ele está gravado');
+    same(saved(WORK_KEY).rubric['explica-processos'].length, 2, 'a autocorreção também');
   }],
   ['atalhos: o "?" abre a lista em todas as páginas, e dentro de um campo é só um caractere', async () => {
     const press = (key, target = doc().body, opts = {}) => target.dispatchEvent(new (win().KeyboardEvent)('keydown', { key, bubbles: true, cancelable: true, ...opts }));
@@ -635,6 +901,7 @@ const TESTS = [
     $('#btn-corpus').click();
     const dlg = await until(() => $('dialog.corpus[open]'), 'a janela abrir');
     assert(dlg.querySelector('[data-use]').disabled, 'sem texto colado, não dá para usar');
+    assert(!/neste navegador/.test(dlg.textContent), 'aberto pelo ícone, o caderno não está no navegador');
     dlg.querySelector('[data-corpus="proverbios"]').click();
     same(text('#model-title'), 'Provérbios', 'texto de treino');
     same($('#prompt').value, 'quem', 'começo sugerido');
@@ -1303,7 +1570,7 @@ const TESTS = [
     await until(() => $('[data-check="khan-estatistica"]').checked, 'a cópia entrar');
     assert(!$('[data-check="lgpd"]').checked, 'o progresso passou a ser o do arquivo');
     same(saved(REVIEW_KEY).cards['t-norma'].box, 3, 'o cronograma, que o arquivo não tinha, ficou');
-    assert(/O que ele não tinha continua como estava/.test(lastToast().textContent), 'e o aviso diz isso');
+    assert(/substituiu o que estava aqui/.test(lastToast().textContent) && /toque em Desfazer/.test(lastToast().textContent), 'e o aviso diz que o daqui saiu');
     $('[data-check="3b1b-algebra"]').click();
     same(saved(LOG_KEY).days.join(), `${addDays(t, -9)},${t}`, 'o estudo de depois, no mesmo dia, conta');
     const undo = $('.toast.has-action .toast-action');
@@ -3294,6 +3561,11 @@ const TESTS = [
     await open('js/nao-existe.js', '<script src="tests/hooks/stuck.js"></' + 'script>');
     await until(() => $('#boot-error'), 'a mensagem, mesmo quando o servidor não responde nunca', 4000);
     assert(/Recarregue a página/.test(text('#boot-error')), text('#boot-error'));
+    // Pelo ícone da Tela de Início não há botão de recarregar: a mensagem precisa trazer o dela.
+    const again = new Promise((resolve) => frame.addEventListener('load', resolve, { once: true }));
+    same(text('#boot-error button'), 'Recarregar');
+    $('#boot-error button').click();
+    await Promise.race([again, sleep(4000).then(() => { throw new Error('o botão não recarregou'); })]);
     forget();
   }],
   ['conta: o que não dá para fazer é explicado, sem apagar a folha nem virar HTML', async () => {

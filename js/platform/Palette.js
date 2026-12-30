@@ -45,7 +45,7 @@ export class Palette {
     });
     document.addEventListener('keydown', (e) => {
       const chord = (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k';
-      const slash = e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.closest?.('input, textarea, select, [contenteditable]');
+      const slash = e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.closest?.('input:not([type="file"]), textarea, select, [contenteditable]');
       if (!chord && !slash) return;
       if (document.querySelector('dialog[open]') && !this.dlg.open) return;
       e.preventDefault();

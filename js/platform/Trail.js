@@ -1,19 +1,20 @@
 // Página da trilha: as fases, o que fazer em cada módulo e quanto já foi feito.
 // A lista é desenhada uma vez; marcar um item atualiza só os números, para não tirar o foco de quem está escrevendo.
-import { escapeHtml, keepFocus, download } from '../util.js';
+import { escapeHtml, keepFocus } from '../util.js';
+import { saveFile, apart, inAppleBrowser } from './homeScreen.js';
 import { allItems, allPhases, KINDS } from './syllabus.js';
 import { LABS } from './labs.js';
 import { envelopesDone, envelopesStarted } from '../envelopes/progress.js';
 import {
   loadTrail, saveTrail, itemProgress, labProgress, labEssential, phaseProgress, overallProgress, nextStep,
-  exportAll, importAll, rollback, notesMarkdown, syncReview, MIN_EXPLAIN, TRAIL_UI_KEY,
+  exportAll, importAll, rollback, notesMarkdown, syncReview, trailText, MIN_EXPLAIN, TRAIL_KEY, TRAIL_UI_KEY,
 } from './progress.js';
 import { todaySteps, studyLink } from './session.js';
 import { TERMS } from './cards.js';
 import { RUBRICS } from './rubrics.js';
 import { tutorPrompt } from './tutor.js';
 import { TEMPLATES, docProgress } from './templates.js';
-import { loadWork, updateWork, isChecked } from './work.js';
+import { loadWork, updateWork, isChecked, WORK_KEY } from './work.js';
 import { dueCards, nextDueDay, reviewedOn, daysBetween, loadLog, streak, weekStart, addDays, whenText, WEEK_GOAL } from './review.js';
 import { currentDay, studiedToday, onNewDay, watchTyping } from './studyDay.js';
 import { toast } from '../components/Toast.js';
@@ -62,6 +63,8 @@ export class Trail {
     this.rubricsOpen = new Set(); // listas de autocorreção abertas agora
     this.typed = watchTyping();
     this.edits = noEdits();
+    this.workEdits = []; // mudanças na autocorreção que o navegador recusou gravar, para tentar de novo
+    this.refused = false; // a última gravação da trilha foi recusada?
     this.render();
     listEl.addEventListener('change', (e) => {
       if (e.target.matches('[data-check]')) this.setCheck(e.target.dataset.check, e.target.checked);
@@ -99,9 +102,12 @@ export class Trail {
 
   reload() {
     this.flush();
-    this.trail = loadTrail();
-    this.work = loadWork();
+    // O que o navegador recusou gravar só existe aqui: reler sem pôr isso por cima apagaria da tela o que a pessoa escreveu.
+    this.trail = this.merged();
+    this.work = this.mergedWork();
+    const { backupAt } = this.ui;
     this.ui = loadUi();
+    if (this.refused) this.ui.backupAt = Math.max(backupAt, this.ui.backupAt);
     this.choices = this.ui.open;
     this.render();
   }
@@ -206,8 +212,10 @@ export class Trail {
     }
     if (item.kind === 'explica') {
       const length = (this.trail.notes[item.id] || '').trim().length;
-      el.querySelector('[data-note-count]').textContent =
-        length >= MIN_EXPLAIN ? `Guardado neste navegador.${this.checkedText(item.id)}` : length ? `Mais ${MIN_EXPLAIN - length} caracteres para contar como explicado.` : `Pelo menos ${MIN_EXPLAIN} caracteres. Fica guardado só neste navegador.`;
+      const lost = length > 0 && this.refused && this.edits.notes.has(item.id);
+      el.querySelector('[data-note-count]').textContent = lost
+        ? 'Ainda não está guardado: o navegador recusou. Use “Guardar cópia” antes de fechar.'
+        : length >= MIN_EXPLAIN ? `Guardado aqui.${this.checkedText(item.id)}` : length ? `Mais ${MIN_EXPLAIN - length} caracteres para contar como explicado.` : `Pelo menos ${MIN_EXPLAIN} caracteres. Fica guardado só aqui.`;
       if (RUBRICS[item.id]) this.renderRubric(item.id, el.querySelector('[data-rubric]'), length >= MIN_EXPLAIN);
     }
     if (TEMPLATES[item.id]) {
@@ -302,13 +310,18 @@ export class Trail {
     this.refresh();
   }
 
-  /** Grava e fica com o que está salvo agora; sem armazenamento, vale até fechar a página. */
+  /** Grava, junto com o que foi recusado antes, e fica com o que está salvo agora; sem armazenamento, vale até fechar a página. */
   saveWork(change) {
-    if (updateWork(change)) this.work = loadWork();
-    else {
-      change(this.work);
-      this.warnStorage();
-    }
+    this.workEdits.push(change);
+    if (updateWork((work) => this.workEdits.forEach((edit) => edit(work)))) this.workEdits = [];
+    else this.warnStorage();
+    this.work = this.mergedWork();
+  }
+
+  mergedWork() {
+    const work = loadWork();
+    this.workEdits.forEach((edit) => edit(work));
+    return work;
   }
 
   /** Marca na lista o item do próximo passo, para ele ser achado sem ler tudo de novo. */
@@ -339,14 +352,19 @@ export class Trail {
         ${this.explainedHtml()}
         <ol class="idx" aria-label="Ir para uma fase">${index}</ol>
       </section>
-      <section class="card">
-        <div class="card-head"><h2>Seu progresso é seu</h2></div>
-        <p class="card-sub">Tudo fica guardado só neste navegador. Guarde uma cópia de vez em quando: limpar os dados do navegador apaga o caderno.</p>
+      <section class="card" data-backup>
+        <div class="card-head"><h2 tabindex="-1">Seu progresso é seu</h2></div>
+        <p class="card-sub">${
+          apart()
+            ? 'Tudo fica guardado só aqui, no caderno que abre pelo ícone. Guarde uma cópia de vez em quando: apagar o ícone pode apagar o caderno junto.'
+            : 'Tudo fica guardado só neste navegador. Guarde uma cópia de vez em quando: limpar os dados do navegador apaga o caderno.'
+        }</p>
         ${this.backupHtml()}
         <div class="tool-row">
           <button type="button" class="btn btn-sm" data-export>Guardar cópia</button>
-          <label class="btn btn-sm btn-quiet">Abrir cópia<input type="file" accept="application/json,.json" data-import hidden></label>
+          <label class="btn btn-sm btn-quiet file-btn">Abrir cópia<input type="file" class="sr" accept="application/json,.json" data-import></label>
         </div>
+        ${this.homeScreenHtml()}
         <p class="card-sub notes-sub">O que você escreveu em cada “Explique” também sai como um documento só, para ler ou imprimir.</p>
         <div class="tool-row"><button type="button" class="btn btn-sm" data-notes>Baixar minhas explicações</button></div>
       </section>`;
@@ -391,6 +409,7 @@ export class Trail {
         <ol class="ss-steps">${steps.map((step, i) => this.stepHtml(step, i, now)).join('')}</ol>
         ${finished ? `<div class="tool-row"><button type="button" class="btn ${now ? '' : 'btn-primary btn-flat'}" data-notes>Baixar minhas explicações</button></div>` : ''}
         ${revision ? `<p class="rv-line">${revision}</p>` : ''}
+        ${newcomer && apart() ? '<p class="rv-line">Já estudava em outro lugar? <button type="button" class="text-btn" data-bring>Traga o seu progresso</button></p>' : ''}
       </div>
       <div class="ss-side" data-today>
         ${this.weekHtml(days, today)}
@@ -471,6 +490,26 @@ export class Trail {
       warn = days >= 14 && touched;
     }
     return `<p class="backup-note ${warn ? 'warn' : ''}" role="status">${text}${warn ? ' Vale guardar agora.' : ''}</p>`;
+  }
+
+  /**
+   * Só nos aparelhos da Apple. No navegador do iPhone e do iPad, o caderno corre o risco de ser limpo e precisa dizer como
+   * mudar para o ícone; aberto pelo ícone, o progresso começa vazio e precisa dizer de onde trazê-lo.
+   */
+  homeScreenHtml() {
+    if (apart()) return '<p class="card-sub notes-sub"><b>Já estudava em outro lugar?</b> O caderno do ícone não enxerga o que está no navegador nem em outro aparelho. Guarde uma cópia lá e toque em “Abrir cópia” aqui. Ela substitui o que já estiver aqui: os dois não se somam.</p>';
+    if (!inAppleBrowser()) return '';
+    // Aberta ou fechada, a lista fica como a pessoa deixou quando a ficha é redesenhada.
+    const open = this.sideEl.querySelector('.home-how')?.open;
+    return `<p class="card-sub notes-sub"><b>No iPhone e no iPad</b>, depois de 7 dias sem você usar o caderno, o navegador pode apagar o que está guardado aqui. O caderno que abre pelo ícone da Tela de Início não passa por essa limpeza.</p>
+      <details class="ss-how home-how" ${open ? 'open' : ''}><summary>Pôr o caderno na Tela de Início</summary>
+        <ol class="method">
+          <li><b>Leve o que já fez.</b> Se já há progresso aqui, toque em “Guardar cópia” e salve o arquivo.</li>
+          <li><b>Crie o ícone.</b> No Safari, toque em Compartilhar (às vezes dentro do botão “…”) e em “Adicionar à Tela de Início”. Se aparecer “Abrir como App da Web”, deixe ligado.</li>
+          <li><b>Abra pelo ícone.</b> Ele começa vazio. Se você guardou uma cópia, volte a esta ficha e toque em “Abrir cópia”. Se não, é só começar.</li>
+          <li><b>Estude sempre por ele.</b> O que você fizer aqui no navegador não aparece lá.</li>
+        </ol>
+      </details>`;
   }
 
   phaseEl(id) {
@@ -556,19 +595,25 @@ export class Trail {
     this.persist();
   }
 
-  /**
-   * Põe as mudanças daqui sobre o que está gravado agora, em vez de gravar a memória inteira: outra aba pode ter mudado o resto.
-   * Quando o navegador não deixa guardar (janela anônima, dados desligados), a pessoa precisa saber antes de perder.
-   */
-  persist() {
+  /** O que está gravado agora com as mudanças daqui por cima, em vez da memória inteira: outra aba pode ter mudado o resto. */
+  merged() {
     const latest = loadTrail();
     for (const [id, on] of this.edits.checks) latest.checks[on ? 'add' : 'delete'](id);
     for (const id of this.edits.notes) latest.notes[id] = this.trail.notes[id];
-    if (saveTrail(latest)) {
+    return latest;
+  }
+
+  /** Quando o navegador não deixa guardar (janela anônima, dados desligados), a pessoa precisa saber antes de perder. */
+  persist() {
+    const refused = !saveTrail(this.merged());
+    if (refused) this.warnStorage();
+    else {
       this.edits = noEdits();
-      return;
+      this.warnedStorage = false; // voltou a gravar: se recusar de novo, é notícia de novo
     }
-    this.warnStorage();
+    if (refused === this.refused) return;
+    this.refused = refused;
+    this.refresh(); // embaixo do texto está escrito se ele ficou guardado
   }
 
   warnStorage() {
@@ -602,11 +647,18 @@ export class Trail {
     el.querySelector('[data-toggle]').focus({ preventScroll: true });
   }
 
+  goToBackup() {
+    const el = this.sideEl.querySelector('[data-backup]');
+    el.scrollIntoView({ block: 'start', behavior: calm() ? 'auto' : 'smooth' });
+    el.querySelector('h2').focus({ preventScroll: true });
+  }
+
   onSideClick(e) {
     const go = e.target.closest('[data-goto]');
     if (go) return this.goToItem(go.dataset.goto);
     const phase = e.target.closest('[data-phase-go]');
     if (phase) return this.goToPhase(phase.dataset.phaseGo);
+    if (e.target.closest('[data-bring]')) return this.goToBackup();
     if (e.target.closest('[data-export]')) return this.exportFile();
     if (e.target.closest('[data-notes]')) return this.exportNotes();
   }
@@ -614,11 +666,16 @@ export class Trail {
   // ── cópias
   exportFile() {
     this.flush();
-    download('caderno-de-ia.json', JSON.stringify(exportAll(), null, 2), 'application/json');
-    this.ui.backupAt = Date.now();
-    saveUi(this.ui);
-    this.refresh();
-    toast('Cópia guardada', { type: 'ok', sub: 'caderno-de-ia.json, na pasta de downloads.' });
+    const copy = exportAll();
+    // Se o navegador recusou a gravação, o que acabou de ser feito só existe na memória, e a cópia é a última chance dele.
+    if (this.edits.checks.size || this.edits.notes.size) copy.data[TRAIL_KEY] = trailText(this.merged());
+    if (this.workEdits.length) copy.data[WORK_KEY] = JSON.stringify(this.mergedWork());
+    saveFile('caderno-de-ia.json', JSON.stringify(copy, null, 2), 'application/json', (where) => {
+      this.ui.backupAt = Date.now();
+      saveUi(this.ui);
+      this.refresh();
+      toast('Cópia guardada', { type: 'ok', sub: `caderno-de-ia.json, ${where}.` });
+    });
   }
 
   exportNotes() {
@@ -627,17 +684,19 @@ export class Trail {
       toast('Ainda não há explicações escritas', { sub: 'Cada módulo termina com um “Explique”. O que você escrever lá aparece aqui.' });
       return;
     }
-    download('minhas-explicacoes.md', text, 'text/markdown');
-    toast('Explicações baixadas', { type: 'ok', sub: 'minhas-explicacoes.md, na pasta de downloads.' });
+    saveFile('minhas-explicacoes.md', text, 'text/markdown', (where) => toast('Explicações baixadas', { type: 'ok', sub: `minhas-explicacoes.md, ${where}.` }));
   }
 
-  undoImport(before) {
+  /** `held` é o que ainda não estava gravado quando a cópia foi aberta: volta para a memória e tenta gravar outra vez. */
+  undoImport(before, held) {
     clearTimeout(this.saveTimer);
     this.saveTimer = null;
-    this.edits = noEdits();
     rollback(before);
+    Object.assign(this, held);
+    if (this.edits.checks.size || this.edits.notes.size) this.persist();
+    if (this.workEdits.length) this.saveWork(() => {});
     this.reload();
-    toast('Voltei ao que era antes', { type: 'ok', sub: 'O progresso deste navegador está como antes de abrir a cópia.' });
+    toast('Voltei ao que era antes', { type: 'ok', sub: 'O progresso está como antes de abrir a cópia.' });
   }
 
   async importFile(input) {
@@ -648,14 +707,18 @@ export class Trail {
       const copy = JSON.parse(await file.text());
       this.flush(); // o que estava por salvar entra na cópia que permite voltar atrás
       const before = exportAll();
+      const held = { trail: this.trail, edits: this.edits, workEdits: this.workEdits };
       importAll(copy);
+      this.edits = noEdits(); // o que estava pendente era do caderno que saiu: não pode entrar no que chegou
+      this.workEdits = [];
+      this.refused = false;
       this.reload();
       // Abrir o arquivo errado apagaria semanas de estudo: o aviso fica mais tempo e deixa voltar.
       toast('Cópia aberta', {
         type: 'ok',
-        sub: 'O que veio no arquivo entrou no lugar do que estava aqui. O que ele não tinha continua como estava.',
+        sub: 'O que veio no arquivo substituiu o que estava aqui. Se você tinha feito aqui algo que não está nele, toque em Desfazer.',
         timeout: 20000,
-        action: { label: 'Desfazer', run: () => this.undoImport(before) },
+        action: { label: 'Desfazer', run: () => this.undoImport(before, held) },
       });
     } catch (e) {
       toast('Não foi possível abrir a cópia', { type: 'warn', sub: e instanceof SyntaxError ? 'Este arquivo não é um JSON válido.' : e.message });

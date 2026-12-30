@@ -1,6 +1,7 @@
 // A folha de uma entrega: um campo por seção, salvo sozinho, para sair como documento.
 // É aqui que o estudo vira algo que a pessoa leva para uma reunião.
-import { escapeHtml, download } from '../util.js';
+import { escapeHtml } from '../util.js';
+import { saveFile } from './homeScreen.js';
 import { toast } from '../components/Toast.js';
 import { TEMPLATES, docProgress, docMarkdown } from './templates.js';
 import { WORK_KEY, loadWork, updateWork } from './work.js';
@@ -28,7 +29,7 @@ export class WorkSheet {
     });
     el.addEventListener('click', (e) => {
       if (e.target.closest('[data-copy]')) this.copy();
-      if (e.target.closest('[data-download]')) download(`${itemId}.md`, this.markdown(), 'text/markdown');
+      if (e.target.closest('[data-download]')) saveFile(`${itemId}.md`, this.markdown(), 'text/markdown');
       if (e.target.closest('[data-done]')) this.finish();
     });
     window.addEventListener('pagehide', () => this.flush());
@@ -44,7 +45,7 @@ export class WorkSheet {
       <p class="next-label">Entrega · Fase ${phase.num} · ${escapeHtml(module.title)}</p>
       <h2 class="rv-done">${escapeHtml(item.title)}</h2>
       <p class="rv-lead">${escapeHtml(template.when)}</p>
-      <p class="ws-privacy"><b>Não escreva</b> nome de cliente, senha nem dado interno. Fica só neste navegador, mas a cópia que você baixar pode circular.</p>
+      <p class="ws-privacy"><b>Não escreva</b> nome de cliente, senha nem dado interno. Fica só neste aparelho, mas a cópia que você baixar pode circular.</p>
       ${template.fields
         .map(
           (f) => `<div class="ws-field"><label for="ws-${f.id}">${escapeHtml(f.title)}</label>
@@ -64,7 +65,7 @@ export class WorkSheet {
 
   showStatus() {
     const { done, total } = docProgress(this.id, this.fields);
-    const text = done ? `${done} de ${total} campos preenchidos. Salvo neste navegador.` : `Nenhum dos ${total} campos preenchido ainda. Comece pelo que você já sabe.`;
+    const text = done ? `${done} de ${total} campos preenchidos. Salvo aqui.` : `Nenhum dos ${total} campos preenchido ainda. Comece pelo que você já sabe.`;
     const el = this.el.querySelector('[data-status]');
     if (el.textContent !== text) el.textContent = text; // repetir o mesmo aviso faria o leitor de tela falar a cada letra
   }

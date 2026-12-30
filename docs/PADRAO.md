@@ -53,6 +53,7 @@ mesa.html           Mesa de decisão: quanto uma mudança vale no processo intei
 busca.html          Busca em documentos: de quem foi o erro, e como medir a busca
 permissao.html      Simulador de permissão: o que passa se um e-mail enganar o agente
 entrega.html        Folha para preencher uma entrega
+manifest.webmanifest, icons/  nome e ícone de quem põe o caderno na tela de início
 js/platform/        o que é comum: trilha, progresso, registro de laboratórios, store, caderno e dock
 js/llm/, js/vectors/, js/gradient/ um laboratório cada: motor, estado, desafios, caderno, componentes
 js/math, js/models, js/coach, js/components, js/levels, js/challenges, js/learn
@@ -191,6 +192,17 @@ As três são histórias em partes, com `StorySheet` e `storyState`, e nenhuma a
 ### Quando não criar um laboratório
 
 Quando o assunto é um documento (política, plano, lista de verificação) ou código que só faz sentido no ambiente de verdade (Python, banco, servidor). Nesses casos o item entra na trilha como `entrega` ou `pratica`, com uma descrição do que precisa ficar pronto. Simular no navegador o que só existe de verdade fora dele ensina a coisa errada.
+
+## Na tela de início do iPhone
+
+O caderno aberto pelo ícone é outro lugar, e não o mesmo site numa janela sem barra (`js/platform/homeScreen.js`):
+
+- **O progresso é separado** do que está no navegador, e o sistema não avisa. Por isso a ficha do progresso diz coisas diferentes no navegador do iPhone e no ícone. Em troca, o ícone fica fora da limpeza de 7 dias do Safari. A fonte das duas afirmações é a [página do WebKit](https://webkit.org/tracking-prevention/).
+- **Baixar pode prender a pessoa** numa tela sem volta ([defeito relatado no WebKit](https://bugs.webkit.org/show_bug.cgi?id=290847)). Todo arquivo sai por `saveFile`, que lá usa a folha de compartilhar. Nunca crie um link com `download` direto. A mensagem de sucesso vai dentro de `done`: quem desiste na folha não guardou nada.
+- **Não há botão de voltar nem de recarregar.** O menu do alto está em toda página, e a mensagem de erro do `boot.js` traz o seu próprio botão.
+- Página nova copia as quatro linhas do cabeçalho (ícone, manifesto, nome e cor). Há teste.
+- O desenho do ícone (`icons/app.svg`) cabe no círculo central de 80% e não tem transparência, que o iPhone pinta de preto. Mudou o desenho, gere os três PNG de novo.
+- O manifesto não tem `id`: um relativo valeria para o domínio inteiro, que é dividido com outros projetos.
 
 ## Mexendo na trilha
 

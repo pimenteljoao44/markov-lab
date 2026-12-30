@@ -70,7 +70,9 @@ Entender hoje não é lembrar daqui a um mês. Cada módulo em que você marca u
 - Tudo funciona pelo teclado: `Espaço` mostra a resposta, `1` a `4` respondem e `Z` desfaz a última resposta.
 - Pode deixar duas abas abertas, ou a página aberta de um dia para o outro: cada resposta é somada ao que já está gravado, com a data do momento.
 
-O progresso fica guardado só no navegador. **Guardar cópia**, na trilha, gera um arquivo para levar a outro computador, com o progresso, o cronograma de revisão e os dias de estudo. **Abrir cópia** põe o que veio no arquivo no lugar do que estava no navegador, mantém o que o arquivo não tem e oferece **Desfazer** por alguns segundos. **Baixar minhas explicações** junta tudo que você escreveu nos itens "Explique" em um documento só, para ler ou imprimir.
+O progresso fica guardado só no navegador. **Guardar cópia**, na trilha, gera um arquivo para levar a outro computador, com o progresso, o cronograma de revisão e os dias de estudo. **Abrir cópia** substitui o progresso daqui pelo do arquivo e oferece **Desfazer** por alguns segundos. Marcas e explicações não se somam: ficam as do arquivo. Só continua como estava a parte que ele não traz de todo, como o cronograma numa cópia antiga. **Baixar minhas explicações** junta tudo que você escreveu nos itens "Explique" em um documento só, para ler ou imprimir.
+
+**No iPhone e no iPad**, dá para pôr o caderno na Tela de Início: no Safari, Compartilhar e “Adicionar à Tela de Início”. Ele abre em tela cheia, com ícone próprio. O progresso do ícone é separado do progresso do navegador, porque o sistema guarda os dois em lugares diferentes: leve o que já fez com **Guardar cópia** e **Abrir cópia**, e daí em diante estude por um lugar só. Vale a pena porque o Safari pode apagar o que um site guardou depois de 7 dias sem uso, e [o que abre pelo ícone fica fora dessa limpeza](https://webkit.org/tracking-prevention/). A trilha mostra os passos quando percebe que está num iPhone.
 
 O código das fases 2 em diante é escrito em Python, no ambiente de verdade: a trilha diz o que precisa ficar pronto e você marca quando ficou.
 

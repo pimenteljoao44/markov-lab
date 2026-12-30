@@ -33,9 +33,12 @@ export function loadTrail(storage = localStorage) {
   return { checks: new Set(Array.isArray(saved.checks) ? saved.checks.filter((x) => typeof x === 'string') : []), notes };
 }
 
+/** A trilha como ela é gravada e como vai na cópia de segurança. */
+export const trailText = (trail) => JSON.stringify({ checks: [...trail.checks], notes: trail.notes });
+
 export function saveTrail(trail, storage = localStorage) {
   try {
-    storage.setItem(TRAIL_KEY, JSON.stringify({ checks: [...trail.checks], notes: trail.notes }));
+    storage.setItem(TRAIL_KEY, trailText(trail));
     return true;
   } catch {
     return false; // armazenamento indisponível: a página continua funcionando até ser fechada
@@ -177,8 +180,9 @@ export function rollback(copy, storage = localStorage) {
 }
 
 /**
- * Recoloca uma cópia. Só aceita as chaves que a própria plataforma usa e só JSON válido. O que o arquivo não traz
- * fica como está: uma cópia feita antes de existir a revisão não pode apagar o cronograma de hoje.
+ * Recoloca uma cópia. Só aceita as chaves que a própria plataforma usa e só JSON válido. A parte que o arquivo não
+ * traz fica como está: uma cópia feita antes de existir a revisão não pode apagar o cronograma de hoje. A parte que ele traz
+ * entra inteira no lugar da daqui: marcas e explicações não se somam.
  */
 export function importAll(file, storage = localStorage) {
   if (file?.format !== 'caderno-ia' || typeof file.data !== 'object' || !file.data) throw new Error('Este arquivo não é uma cópia do caderno.');

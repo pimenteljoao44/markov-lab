@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Ícone da tela de início. O desenho cabe no círculo central de 80%, porque há sistemas que recortam as bordas.
+       Os PNG ao lado saem deste arquivo: abra-o num navegador em 180, 192 e 512 px e salve a imagem, sem transparência. -->
+  <rect width="512" height="512" fill="#2F6BFF"/>
+  <rect x="128" y="100" width="256" height="312" rx="28" fill="#F8FAFD"/>
+  <path d="M156 100h20v312h-20a28 28 0 0 1-28-28V128a28 28 0 0 1 28-28z" fill="#1F2A44"/>
+  <rect x="198" y="218" width="164" height="76" rx="10" fill="#FFE45C"/>
+  <path d="M216 168h128M216 256h128M216 344h76" stroke="#1F2A44" stroke-width="26" stroke-linecap="round"/>
+</svg>

@@ -137,6 +137,9 @@
 .method b { color: var(--ink); }
 .trail-side .tool-row { margin-bottom: 0; }
 .trail-side .notes-sub { margin-top: 12px; }
+/* O campo de arquivo some da vista, mas não do teclado: quem recebe o foco é ele, e quem mostra é o botão em volta. */
+.file-btn { position: relative; }
+.file-btn:focus-within { outline: 2.5px solid var(--blue); outline-offset: 2px; }
 .backup-note { margin: 0 0 10px; font-size: 13px; color: var(--ink-2); }
 .backup-note.warn { padding: 6px 10px; border-radius: 8px; border-left: 4px solid var(--ink); background: var(--marker-soft); color: var(--ink); }
 

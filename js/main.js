@@ -3,6 +3,7 @@ import { initStore, getState, update, subscribe, actions, historyState, dumpHist
 import { LEVELS } from './levels/index.js';
 import { forLevel } from './challenges/definitions.js';
 import { deepClone, escapeHtml } from './util.js';
+import { saveFile } from './platform/homeScreen.js';
 import { vocab } from './vocab.js';
 import { sanitizeChain } from './models/chain.js';
 import { isShareHash, encodeShare, decodeShare } from './models/share.js';
@@ -300,12 +301,7 @@ $('btn-export').addEventListener('click', () => {
   menu.open = false;
   const data = exportable();
   const name = fileName(data.meta.title);
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  toast('Modelo exportado', { sub: name });
+  saveFile(name, JSON.stringify(data, null, 2), 'application/json', () => toast('Modelo exportado', { sub: name }));
 });
 
 const fileInput = $('file-import');
