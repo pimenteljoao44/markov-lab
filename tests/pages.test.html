@@ -28,6 +28,7 @@ import { RAG_KEY, RAG_PARTS } from '../js/retrieval/progress.js';
 import { GUARD_KEY, GUARD_PARTS } from '../js/guard/progress.js';
 import { encodeShare } from '../js/models/share.js';
 import { externalRequests } from './hooks/external.js';
+import { wander } from './hooks/wander.js';
 import { PROJECT, dropSession, vault } from '../js/platform/sync/session.js';
 import { keptWhere } from '../js/platform/sync/account.js';
 import { TRAIL_KEY, TRAIL_UI_KEY, OTHERS_KEY, MIN_EXPLAIN } from '../js/platform/progress.js';
@@ -2130,6 +2131,15 @@ const TESTS = [
     const kept = Object.values(saved(OTHERS_KEY)).map((v) => v.text);
     assert(kept.includes('veio do celular no meio'), `o que chegou não some: ${kept}`);
     assert(!kept.includes('o da cópia'), 'e o que era da cópia não vira novidade');
+  }],
+  ['conta: tocando em qualquer coisa, em qualquer ordem, nenhum texto deixa de existir nem muda de dono', async () => {
+    // Para procurar mais fundo: ?only=tocando em qualquer&de=100&historias=40
+    const asked = new URLSearchParams(location.search);
+    const [first, count] = [Number(asked.get('de')) || 1, Number(asked.get('historias')) || 3];
+    const tools = { $, $$, win, text, saved, account, setAccount, rowOf, boot, ready, idle, reload, until, assert, type, people, KEYS, ME };
+    const seen = new Set();
+    for (let seed = first; seed < first + count; seed++) for (const step of await wander(tools, seed, 28)) seen.add(step.split(' ').slice(0, 3).join(' ').replace(/w\d+x\d+\./, 'algo'));
+    assert(seen.size > 15, `só ${seen.size} tipos de passo: ${[...seen]}`);
   }],
   ['conta: pedido de código vencido não prende a pessoa nem deixa o e-mail guardado', async () => {
     for (const at of [Date.now() - 11 * 60000, Date.now() + 36e5]) {
