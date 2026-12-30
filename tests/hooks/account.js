@@ -32,11 +32,12 @@
   window.fetch = async (input, init = {}) => {
     const url = new URL(typeof input === 'string' ? input : input.url, location.href);
     if (!url.host.endsWith(HOST)) return real(input, init);
-    const server = load();
+    let server = load();
     const body = init.body ? JSON.parse(init.body) : {};
     server.log.push(url.pathname);
     save(server);
     await new Promise((resolve) => setTimeout(resolve, server.wait ?? 5));
+    server = load(); // o teste pode ter mudado a conta enquanto o pedido viajava, e gravar o que se leu antes desfaria a mudança
     if (server.fail === 'offline') throw new TypeError('Failed to fetch');
     if (server.fail === 'filter') return new Response('<html>bloqueado</html>', { status: 403, headers: { 'Content-Type': 'text/html' } });
     if (server.only && url.pathname.includes('/rpc/') && !url.pathname.endsWith(server.only)) throw new TypeError('Failed to fetch');

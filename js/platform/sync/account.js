@@ -31,7 +31,19 @@ export function accountState(storage = localStorage) {
 export const keptWhere = (storage = localStorage) =>
   ({ in: 'neste aparelho e na sua conta', out: 'só neste aparelho', again: 'só neste aparelho, até você entrar de novo', choose: 'só neste aparelho, até você terminar de entrar' })[accountState(storage)];
 
-/** O nome de uma página, sem a extensão: a Cloudflare serve conta.html no endereço /conta, e a inicial em "/". */
+/** Chama `fn` quando a situação da conta muda, nesta aba ou em outra. */
+export function watchAccount(fn) {
+  let known = accountState();
+  window.addEventListener('storage', (e) => {
+    if (e.key !== null && e.key !== SYNC_KEY && e.key !== SESSION_KEY) return;
+    const now = accountState();
+    if (now === known) return;
+    known = now;
+    fn(now);
+  });
+}
+
+/** O nome de uma página, sem a extensão: a hospedagem serve conta.html também no endereço /conta, e a inicial em "/". */
 export const pageName = (url = location.href) => new URL(url, location.href).pathname.split('/').pop().replace(/\.html$/, '') || 'index';
 
 /** Quantos textos têm outra versão esperando uma escolha (veja versions.js). */

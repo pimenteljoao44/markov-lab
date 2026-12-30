@@ -107,6 +107,14 @@ export function renderTex(root) {
 const focusables = (root) =>
   [...root.querySelectorAll('a[href], button, input, select, textarea, summary, [tabindex]')].filter((el) => !el.disabled && !el.closest('[hidden]'));
 
+const shown = new WeakMap();
+/** Troca o conteúdo só se ele mudou: refazer igual tiraria o foco de um botão sem motivo. */
+export function showIfNew(el, html) {
+  if ((shown.get(el) ?? null) === html || (!html && !el.innerHTML)) return;
+  shown.set(el, html);
+  el.innerHTML = html;
+}
+
 /** Refaz o conteúdo de `root` sem jogar o foco do teclado para o início da página. */
 export function keepFocus(root, rebuild) {
   const active = document.activeElement;

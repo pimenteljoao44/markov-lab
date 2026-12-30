@@ -54,6 +54,8 @@ busca.html          Busca em documentos: de quem foi o erro, e como medir a busc
 permissao.html      Simulador de permissão: o que passa se um e-mail enganar o agente
 entrega.html        Folha para preencher uma entrega
 conta.html          Entrar, recuperar um dia, escolher entre versões, sair e excluir
+sw.js               abre o caderno sem internet: guarda uma versão inteira e troca tudo de uma vez
+_headers, 404.html  o que só a hospedagem pode dizer, e a página de erro
 manifest.webmanifest, icons/  nome e ícone de quem põe o caderno na tela de início
 js/platform/        o que é comum: trilha, progresso, registro de laboratórios, store, caderno e dock
 js/llm/, js/vectors/, js/gradient/ um laboratório cada: motor, estado, desafios, caderno, componentes
@@ -210,6 +212,7 @@ Vale já para duas abas, e a conta torna rotina. O que está gravado é a verdad
 - **Chave nova** entra em `RULES` ou em `LOCAL_ONLY`, em `merge.js`. Há teste. O texto colado no laboratório de LLM não sobe nunca: a tela promete.
 - **Nunca adivinhe se um envio chegou.** A resposta se perde, e o próprio envio pode chegar minutos depois de se ter desistido dele. Cada envio leva uma etiqueta, e a conta diz de quem é cada revisão (`common`, em `engine.js`). Duas regras de adivinhação passaram nos testes daqui: uma perdia texto, e a outra trazia o velho de volta em todos os aparelhos.
 - **O texto que perdeu a vez sobe antes da chave que o tirou do campo, e a versão escolhida só sai da lista da conta depois que o campo subir** (`settle`). Ao contrário, um celular que parasse no meio deixaria a conta e o notebook sem ele.
+- **Cada ida para a lista de versões é um acontecimento novo, com etiqueta própria** (`again`, em `others.js`). O mesmo texto pode esperar, ser escolhido e perder a vez de novo: sem a etiqueta, quem o escolheu o tirava do único lugar em que ele ainda estava. Pelo mesmo motivo, comparar textos não basta quando o campo foi e voltou (`displaced`). O defeito passou por 200 histórias sorteadas e só apareceu em mil: ao mexer na lista, sorteie de outra semente com `tests/sync.test.html?only=^três&de=1000`.
 - **Nada sai do aparelho sem conferir na hora.** `wipe`, em `AccountPage.js`, é o único caminho, e confere com a tranca que tudo está na conta ou num arquivo. Estar igual à última conversa não basta: se a conta foi excluída em outro lugar, aquele pode ser o único caderno que restou. O navegador não conta se um download deu certo, então quem diz que tem o arquivo é a pessoa.
 - **Aparelho esvaziado invalida a memória das outras abas** (`watchCleared`, em `account.js`). Uma aba de laboratório esquecida devolvia o modelo de quem saiu, e ele ia para a conta de quem entrasse depois.
 - **Ação sem volta não aceita toque duplo nem acontece sozinha**: descartar ignora o segundo toque colado no primeiro e tem Desfazer; pergunta séria abre com o foco no título, e não na resposta, e só aceita resposta depois de 0,7 segundo; excluir a conta espera o botão, mesmo com o código completo.
@@ -229,6 +232,15 @@ Vale já para duas abas, e a conta torna rotina. O que está gravado é a verdad
 - **O passado só se lê.** `as_of` devolve o caderno como estava num dia, e quem o traz de volta é o aparelho (`recover`, em `engine.js`), juntando-o com o de agora sem tirar nada. Sincroniza antes, na mesma trava: recuperar por cima de um aparelho atrasado não acha o que falta, e a rodada seguinte o apaga. O primeiro desenho gravava por cima no banco, com um "desfazer": repetir o pedido apagava o único exemplar do texto, e desfazer apagava o que outro aparelho tinha escrito nesse meio-tempo.
 - Recuperar um dia não é backup: as versões estão no mesmo banco. Ao restaurar um backup de verdade, troque `epoch`, senão os aparelhos tomam o que falta por apagado. Depois disso não se sabe quem é o mais novo: um aparelho parado pode pôr o texto dele no campo, e o outro espera ao lado.
 - **Antes de abrir o cadastro:** limite de ritmo de gravação por conta. Os tetos seguram o tamanho (uma conta cheia ocupa uns 7 MB), mas não quantas vezes se grava, e cada gravação deixa espaço para o Postgres limpar depois.
+
+## Sem internet
+
+`sw.js` guarda no aparelho uma versão inteira do site e serve de lá. A versão nova é baixada ao lado, só o que mudou, e entra de uma vez ao abrir a página seguinte: misturar módulos de duas versões é uma página que não abre. Por isso cada aba continua na versão em que abriu, até ser aberta de novo.
+
+- Só existe onde o site foi publicado com `arquivos.json`, que `.github/entrega.py` escreve. No endereço de desenvolvimento não entra.
+- **Para desligar**, publique sem `arquivos.json`: ele apaga o que guardou e se retira. O mesmo acontece quando não há espaço para duas versões, para ninguém ficar preso na velha.
+- Pasta ou tipo de arquivo novo no site entra em `SITE`, em `.github/entrega.py`. Há teste.
+- `python tests/offline.py` liga e desliga o servidor e troca a versão no meio. Rode ao mexer em `sw.js` ou na entrega: precisa do pacote playwright, e por isso o GitHub não a roda.
 
 ## Na tela de início do iPhone
 

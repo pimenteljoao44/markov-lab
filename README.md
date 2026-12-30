@@ -144,9 +144,11 @@ Se o navegador mostrar uma versão antiga depois de você editar um arquivo, for
 
 ## Publicar
 
-Não há etapa de build: o site é a cópia dos arquivos. Cada `push` no ramo `main` roda os testes e a prova do banco no GitHub Actions e, só se tudo passar, entrega os arquivos do site ao ramo `publicado` ([`.github/workflows/tests.yml`](.github/workflows/tests.yml)). Uma hospedagem de arquivos estáticos ligada a esse ramo o põe no ar.
+Não há etapa de build: o site é a cópia dos arquivos. Cada `push` no ramo `main` roda os testes e a prova do banco no GitHub Actions e, só se tudo passar, põe os arquivos do site no GitHub Pages ([`.github/workflows/tests.yml`](.github/workflows/tests.yml)). Uma vez só, em **Settings → Pages → Build and deployment → Source**, escolha **GitHub Actions**. Com a publicação direto do ramo o site funciona, mas não abre sem internet: falta a lista de arquivos que a entrega escreve.
 
-Na Cloudflare Pages: **Workers e Pages → Criar → Pages → Conectar ao Git**, escolha o repositório, o ramo de produção `publicado`, nenhum comando de build e a pasta de saída `/`. As proteções que uma página não consegue declarar sozinha estão em [`_headers`](_headers). A conta pede uma hospedagem que aceite isso: o GitHub Pages [não é para sites em que se envia algo sensível](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits) e não deixa configurar cabeçalhos.
+O GitHub Pages [não é para sites em que se envia algo sensível](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits) e não deixa configurar cabeçalhos. Serve enquanto a conta é só de quem mantém o caderno. Antes de abrir contas a outras pessoas, mude para uma hospedagem que leia o arquivo [`_headers`](_headers), como a Cloudflare Pages, com endereço próprio: num endereço `github.io`, todos os sites da mesma pessoa dividem o mesmo armazenamento do navegador.
+
+Fora de `/markov-lab/`, troque o endereço do botão em `404.html`.
 
 Quem publicar uma cópia deste projeto precisa do próprio banco: o endereço e a chave pública ficam em `js/platform/sync/session.js`, e o endereço também na política de cada página.
 

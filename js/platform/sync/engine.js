@@ -4,7 +4,7 @@
 import { SYNCED, FORMAT, agreed, outgoing, incoming, merge, isBlank } from './merge.js';
 import { OTHERS_KEY } from '../progress.js';
 import { SYNC_KEY } from './account.js';
-import { canon, otherId, setAside } from './others.js';
+import { canon, displaced, loadOthers, otherId, readOthers, setAside } from './others.js';
 import { dayKey } from '../review.js';
 
 export { SYNC_KEY };
@@ -101,6 +101,12 @@ export function createSync({ storage, remote, clock = Date.now, patience = PATIE
       const newer = row && base !== null && st.since && st.since + skew > Date.parse(row.at) ? 'mine' : 'theirs';
       const result = merge(key, { base, mine, theirs }, { newer, today: today() });
       if (result.text === null || (!row && base === null && isBlank(key, result.text))) return;
+      if (row && key !== OTHERS_KEY) {
+        const list = (text) => readOthers(JSON.parse(text ?? null));
+        const lists = { here: loadOthers(storage), there: list(rowOf(OTHERS_KEY)?.text), before: list(read().keys[OTHERS_KEY]?.base) };
+        const known = new Set(result.others.map(otherId));
+        result.others.push(...displaced(key, { mine, theirs, next: result.text }, lists).filter((v) => !known.has(otherId(v))));
+      }
       // Compara com o que está gravado de verdade, e não com o que se leu dele: um relógio errado se conserta aqui também.
       if (result.text !== outgoing(key, local)) {
         if (held(key)) return void report.waiting.push(key);

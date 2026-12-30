@@ -58,8 +58,9 @@ export function createVectorStore(storage = localStorage) {
     const s = store.get();
     try {
       storage.setItem(VEC_KEY, JSON.stringify({ mode: s.mode, a: s.a, b: s.b, q: s.q, metric: s.metric, completed: completedEverywhere(storage, VEC_KEY, s.challenges.completed), active: s.challenges.active }));
+      return true;
     } catch {
-      /* armazenamento indisponível */
+      return false; // armazenamento indisponível: quem fecha a página precisa saber
     }
   };
   return store;

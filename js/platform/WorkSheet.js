@@ -1,9 +1,9 @@
 // A folha de uma entrega: um campo por seção, salvo sozinho, para sair como documento.
 // É aqui que o estudo vira algo que a pessoa leva para uma reunião.
-import { escapeHtml } from '../util.js';
+import { escapeHtml, showIfNew } from '../util.js';
 import { saveFile } from './homeScreen.js';
 import { setAside, overwritten } from './sync/others.js';
-import { keptWhere, whenLeaving } from './sync/account.js';
+import { keptWhere, watchAccount, whenLeaving } from './sync/account.js';
 import { onVersions, versionsHtml } from './sync/versions.js';
 import { toast } from '../components/Toast.js';
 import { TEMPLATES, docProgress, docMarkdown } from './templates.js';
@@ -42,6 +42,7 @@ export class WorkSheet {
     window.addEventListener('storage', (e) => {
       if ([WORK_KEY, OTHERS_KEY, null].includes(e.key)) this.onOtherTab();
     });
+    watchAccount(() => (el.querySelector('[data-kept]').textContent = keptWhere()));
     onVersions(el, {
       before: () => this.flush(),
       after: (what, path) => el.querySelector(`[data-field="${CSS.escape(path.split('/').pop())}"]`)?.focus(),
@@ -55,7 +56,7 @@ export class WorkSheet {
       <p class="next-label">Entrega · Fase ${phase.num} · ${escapeHtml(module.title)}</p>
       <h2 class="rv-done">${escapeHtml(item.title)}</h2>
       <p class="rv-lead">${escapeHtml(template.when)}</p>
-      <p class="ws-privacy"><b>Não escreva</b> nome de cliente, senha nem dado interno. Fica ${keptWhere()}, e a cópia que você baixar pode circular.</p>
+      <p class="ws-privacy"><b>Não escreva</b> nome de cliente, senha nem dado interno. Fica <span data-kept>${keptWhere()}</span>, e a cópia que você baixar pode circular.</p>
       ${template.fields
         .map(
           (f) => `<div class="ws-field"><label for="ws-${f.id}">${escapeHtml(f.title)}</label>
@@ -129,8 +130,7 @@ export class WorkSheet {
       if (area === document.activeElement) area.setSelectionRange(from, to);
     }
     for (const box of this.el.querySelectorAll('[data-others]')) {
-      const html = this.othersHtml(box.dataset.others);
-      if (html || box.innerHTML) box.innerHTML = html;
+      showIfNew(box, this.othersHtml(box.dataset.others));
     }
     this.showStatus();
   }

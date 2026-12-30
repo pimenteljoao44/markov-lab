@@ -107,8 +107,9 @@ export function createLlmStore(storage = localStorage) {
         corpus: s.corpus.id, custom: s.corpus.custom, settings: s.settings, prompt: s.prompt,
         completed: completedEverywhere(storage, LLM_KEY, s.challenges.completed), active: s.challenges.active, bridged: s.flags.bridged,
       }));
+      return true;
     } catch {
-      /* armazenamento indisponível */
+      return false; // armazenamento indisponível: quem fecha a página precisa saber
     }
   };
   return store;

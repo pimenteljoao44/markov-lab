@@ -192,20 +192,29 @@ export function exportAll(storage = localStorage) {
 /**
  * Volta exatamente ao que exportAll guardou. Serve só para desfazer. O que não existia fica vazio, em vez de sumir: para a
  * conta, chave ausente é aparelho novo, que precisa receber tudo de volta, e vazia é alguém que tirou de propósito.
+ *
+ * Primeiro abre espaço, depois grava: com o navegador quase cheio, o que era de antes cabia, mas não ao lado do que entrou.
  */
 export function rollback(copy, storage = localStorage) {
-  for (const key of platformKeys()) {
-    if (key in copy.data) storage.setItem(key, copy.data[key]);
-    else if (storage.getItem(key) !== null) storage.setItem(key, EMPTIED);
-  }
+  const changed = platformKeys().filter((key) => storage.getItem(key) !== null || key in copy.data).filter((key) => storage.getItem(key) !== copy.data[key]);
+  for (const key of changed) storage.removeItem(key);
+  for (const key of changed) storage.setItem(key, copy.data[key] ?? EMPTIED);
 }
 
 /**
  * Recoloca uma cópia. Só aceita as chaves que a própria plataforma usa e só JSON válido. A parte que o arquivo não
  * traz fica como está: uma cópia feita antes de existir a revisão não pode apagar o cronograma de hoje. A parte que ele traz
- * entra inteira no lugar da daqui: marcas e explicações não se somam.
+ * entra inteira no lugar da daqui: marcas e explicações não se somam. Menos as versões que esperam uma escolha: cada uma é o
+ * único exemplar de um texto, então as do arquivo entram junto das daqui.
  */
 export function importAll(file, storage = localStorage) {
+  const read = (text) => {
+    try {
+      return JSON.parse(text) || {};
+    } catch {
+      return {};
+    }
+  };
   if (file?.format !== 'caderno-ia' || typeof file.data !== 'object' || !file.data) throw new Error('Este arquivo não é uma cópia do caderno.');
   const allowed = new Set(platformKeys());
   const before = exportAll(storage);
@@ -218,7 +227,7 @@ export function importAll(file, storage = localStorage) {
       continue;
     }
     try {
-      storage.setItem(key, raw);
+      storage.setItem(key, key === OTHERS_KEY ? JSON.stringify({ ...read(raw), ...read(storage.getItem(key)) }) : raw);
     } catch {
       rollback(before, storage); // meia cópia seria pior que nenhuma
       throw new Error('O navegador não deixou guardar a cópia inteira. Nada foi mudado.');

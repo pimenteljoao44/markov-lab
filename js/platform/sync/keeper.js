@@ -107,6 +107,7 @@ async function turn() {
       late = true;
     }
     if (state === 'out' && accountState() === 'in') localStorage.removeItem(SESSION_KEY); // a conta não aceita mais esta sessão: dizer isso em toda página
+    if (state === 'out') announce([SESSION_KEY]); // as frases desta página que prometem a conta
     tell({ state, late });
     if (state === 'out' || state === 'old') stop();
   } finally {

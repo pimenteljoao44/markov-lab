@@ -1,6 +1,6 @@
 // Página da trilha: as fases, o que fazer em cada módulo e quanto já foi feito.
 // A lista é desenhada uma vez; marcar um item atualiza só os números, para não tirar o foco de quem está escrevendo.
-import { escapeHtml, keepFocus } from '../util.js';
+import { escapeHtml, keepFocus, showIfNew } from '../util.js';
 import { saveFile, apart, inAppleBrowser } from './homeScreen.js';
 import { allItems, allPhases, KINDS } from './syllabus.js';
 import { LABS } from './labs.js';
@@ -10,8 +10,8 @@ import {
   exportAll, importAll, rollback, notesMarkdown, syncReview, trailText, isProgressKey, MIN_EXPLAIN, TRAIL_KEY, TRAIL_UI_KEY,
 } from './progress.js';
 import { setAside, overwritten } from './sync/others.js';
-import { accountState, keptWhere, whenLeaving } from './sync/account.js';
-import { keepReplaced, onVersions, versionsHtml } from './sync/versions.js';
+import { accountState, keptWhere, watchAccount, whenLeaving } from './sync/account.js';
+import { keepArrived, keepReplaced, onVersions, versionsHtml } from './sync/versions.js';
 import { todaySteps, studyLink } from './session.js';
 import { TERMS } from './cards.js';
 import { RUBRICS } from './rubrics.js';
@@ -108,11 +108,15 @@ export class Trail {
       after: (what, path) => this.listEl.querySelector(`[data-note="${CSS.escape(path.split('/').pop())}"]`)?.focus(),
     });
     onNewDay(() => this.refresh());
+    watchAccount(() => this.refresh()); // as frases que dizem onde o texto fica mudam com a conta
   }
 
-  /** Há um cursor num campo da trilha? Refazer a lista o tiraria dali, e o que se digitasse em seguida se perderia. */
-  writing() {
-    return document.activeElement?.tagName === 'TEXTAREA' && this.listEl.contains(document.activeElement);
+  /**
+   * O foco está em algo da trilha? Refazer a lista o tiraria dali: o que se digitasse em seguida se perderia, e quem usa
+   * teclado ou leitor de tela voltaria ao começo da página por causa de algo que chegou de outro aparelho.
+   */
+  inUse() {
+    return this.listEl.contains(document.activeElement);
   }
 
   reload() {
@@ -124,7 +128,7 @@ export class Trail {
     this.ui = loadUi();
     if (this.refused) this.ui.backupAt = Math.max(backupAt, this.ui.backupAt);
     this.choices = this.ui.open;
-    if (this.writing()) this.fill();
+    if (this.inUse()) this.fill();
     else this.render();
   }
 
@@ -145,8 +149,7 @@ export class Trail {
       if (area === document.activeElement) area.setSelectionRange(from, to);
     }
     for (const box of this.listEl.querySelectorAll('[data-others]')) {
-      const html = this.othersHtml(box.dataset.others);
-      if (html || box.innerHTML) box.innerHTML = html;
+      showIfNew(box, this.othersHtml(box.dataset.others));
     }
     for (const box of this.listEl.querySelectorAll('[data-check]')) box.checked = this.trail.checks.has(box.dataset.check);
     this.refresh();
@@ -760,7 +763,7 @@ export class Trail {
     const now = exportAll().data;
     rollback(before);
     // Com a conta, algo de outro aparelho pode ter chegado depois de abrir a cópia. Voltar não o apaga: fica ao lado.
-    if (accountState() !== 'out') keepReplaced(now, localStorage, copy.data);
+    if (accountState() !== 'out') keepArrived(now, before.data, copy.data);
     Object.assign(this, held);
     if (this.edits.checks.size || this.edits.notes.size) this.persist();
     if (this.workEdits.length) this.saveWork(() => {});

@@ -94,19 +94,20 @@ update(null, 'init', 'challenge');
 
 // ── salvamento
 let saveTimer = null;
+let kept = true; // a última gravação coube?
 store.subscribe(() => {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     saveTimer = null;
-    store.save();
+    kept = store.save();
   }, 300);
 });
 // Fechar ou recarregar logo depois de mexer não pode perder a última mudança.
 whenLeaving(() => {
-  if (saveTimer === null) return;
+  if (saveTimer === null) return kept;
   clearTimeout(saveTimer);
   saveTimer = null;
-  store.save();
+  return (kept = store.save());
 });
 
 watchLab(); // usar o laboratório conta como dia de estudo

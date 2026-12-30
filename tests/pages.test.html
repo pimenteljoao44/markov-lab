@@ -1961,7 +1961,7 @@ const TESTS = [
     await logIn();
     await guarded('entrar');
     setAccount((s) => delete s.users[ME]);
-    await press('leave');
+    await press('leave').catch(() => {}); // a página pode notar sozinha antes do toque, e o botão já não estar lá
     await until(() => $('[data-do="detach"]'), 'a pergunta certa');
     same(saved(TRAIL_KEY).notes['explica-processos'], NOTE);
     // Tirar daqui ainda dá, com o arquivo na mão, e a tela diz que ele pode ser o único.
@@ -2141,6 +2141,71 @@ const TESTS = [
     for (let seed = first; seed < first + count; seed++) for (const step of await wander(tools, seed, 28)) seen.add(step.split(' ').slice(0, 3).join(' ').replace(/w\d+x\d+\./, 'algo'));
     assert(seen.size > 15, `só ${seen.size} tipos de passo: ${[...seen]}`);
   }],
+  ['conta: com a rede lenta os botões respondem logo depois de entrar, e a explicação de uma recusa espera ser lida', async () => {
+    await boot('conta.html', { storage: MINE, account: people({ [TRAIL_KEY]: { checks: ['entrega-ficha'], notes: {} } }) });
+    const files = catchDownloads();
+    await logIn();
+    await press('take');
+    await until(() => $('[data-do="sure"]'), 'perguntar do arquivo');
+    localStorage.setItem(TRAIL_KEY, JSON.stringify({ checks: [], notes: { 'explica-processos': NOTE, 'explica-rag': 'escrito depois da cópia' } }));
+    await press('sure');
+    await until(() => $('[data-do="take"]'), 'voltar à pergunta');
+    assert(/Algo mudou aqui/.test(text('#account')), 'com a explicação ainda na tela');
+    setAccount((s) => (s.wait = 900));
+    await press('join');
+    await until(() => $('[data-do="export"]'), 'a tela da conta');
+    await idle();
+    const had = files.length;
+    $('[data-do="export"]').click();
+    await until(() => files.length > had, 'baixar sem esperar a conversa terminar', 700);
+    setAccount((s) => (s.wait = 5));
+    await guarded('terminar');
+  }],
+  ['conta: quando a sessão acaba, as frases da página aberta deixam de prometer a conta', async () => {
+    await boot('index.html', { storage: MINE, account: people() });
+    await signIn('index.html');
+    const says = () => [text('[data-backup] .card-sub'), text('[data-item="explica-rag"] [data-note-count]')].join(' ');
+    assert(/neste aparelho e na sua conta/.test(says()), says());
+    // Quem está com o foco numa caixa continua nela quando chega algo de outro aparelho.
+    const box = $('[data-check]');
+    box.focus();
+    elsewhere(TRAIL_KEY, (s) => s.checks.push('entrega-ficha'));
+    win().dispatchEvent(new (win().Event)('online'));
+    await until(() => saved(TRAIL_KEY).checks.includes('entrega-ficha'), 'chegar', 6000);
+    same(doc().activeElement, box, 'o lugar do teclado');
+    setAccount((s) => (s.fail = 'signedout'));
+    win().dispatchEvent(new (win().Event)('online'));
+    await until(() => text('.nav-account') === 'Entrar de novo', 'a sessão acabar');
+    assert(!/na sua conta/.test(says()) && /até você entrar de novo/.test(says()), says());
+  }],
+  ['conta: Mesa e Markov que não conseguiram gravar também seguram a saída', async () => {
+    for (const [page, change] of [
+      ['mesa.html', (tab) => { const el = tab.contentDocument.querySelector('[data-step-id="1"] [data-name="name"]'); el.value = 'só nesta tela'; el.dispatchEvent(new (tab.contentWindow.Event)('input', { bubbles: true })); }],
+      ['markov.html', (tab) => tab.contentDocument.querySelector('.seg button:not(.active)').click()],
+    ]) {
+      await boot('conta.html', { storage: MINE, account: people() });
+      await logIn();
+      await guarded('entrar');
+      const tab = document.createElement('iframe');
+      localStorage.setItem(DESK_KEY, JSON.stringify({ at: 2, steps: [2, 2, 1], bets: {}, done: DESK_PARTS, round: 0 })); // a mesa aparece depois da história
+      localStorage.setItem('markovlab:v3', JSON.stringify({ level: 2, completed: [], chains: {}, undo: {} })); // no nível 1 não há o que trocar na matriz
+      Object.assign(tab.style, { width: '1280px', height: '800px' });
+      tab.src = `${BASE}__with/account/${page}`;
+      const opened = new Promise((resolve) => tab.addEventListener('load', resolve, { once: true }));
+      document.getElementById('stage').appendChild(tab);
+      await opened;
+      await until(() => tab.contentDocument.documentElement.dataset.ready === '1', page, 15000);
+      await sleep(1200); // ela pode abrir de novo, já em dia com a conta
+      await until(() => tab.contentDocument?.querySelector('.seg button:not(.active), [data-step-id="1"] [data-name="name"]'), `${page}: a ferramenta`, 9000);
+      tab.contentWindow.Storage.prototype.setItem = () => { throw new DOMException('cheio', 'QuotaExceededError'); };
+      change(tab);
+      await sleep(400);
+      $('[data-do="leave"]').click();
+      await until(() => /Em outra aba há um texto/.test(text('#account')), `${page}: segurar a saída`, 9000);
+      assert(saved(TRAIL_KEY), 'nada foi tirado');
+      tab.remove();
+    }
+  }],
   ['conta: pedido de código vencido não prende a pessoa nem deixa o e-mail guardado', async () => {
     for (const at of [Date.now() - 11 * 60000, Date.now() + 36e5]) {
       await boot('conta.html', { storage: { 'conta:pedido': { email: ME, at } }, account: people() });
@@ -2173,6 +2238,7 @@ const TESTS = [
     same(saved(TRAIL_KEY).notes['explica-processos'], other, 'as duas trocam de lugar');
     same(Object.values(saved(OTHERS_KEY))[0].text, now, 'e nenhuma se perde');
     const drop = $('[data-version-drop]');
+    const redraw = () => win().dispatchEvent(new (win().StorageEvent)('storage', { key: OTHERS_KEY })); // uma rodada terminou no meio
     // Enter segurado repete o clique, e passaria pela espera.
     const held = new (win().KeyboardEvent)('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true });
     drop.dispatchEvent(held);
@@ -2183,15 +2249,18 @@ const TESTS = [
     same($$('.other').length, 1, 'um toque duplo não é uma resposta');
     assert(/^Confirmar: /.test(drop.getAttribute('aria-label')) && drop.getAttribute('aria-label') !== name, 'quem ouve a página também sabe que é a confirmação');
     assert(/Toque de novo/.test(text('[data-version-said]')));
+    redraw();
     await sleep(750);
-    drop.click();
-    same(Object.keys(saved(OTHERS_KEY)).length, 0);
+    same($('[data-version-drop]').textContent, 'Descartar mesmo', 'a lista refeita ainda lembra o primeiro toque');
+    $('[data-version-drop]').click();
+    same(Object.keys(saved(OTHERS_KEY)).length, 0, 'descartada');
     $('.toast-action').click();
     same(Object.values(saved(OTHERS_KEY))[0].text, now, 'e dá para desfazer');
     $('[data-version-drop]').click();
+    redraw();
     await sleep(750);
     $('[data-version-drop]').click();
-    same(Object.keys(saved(OTHERS_KEY)).length, 0);
+    same(Object.keys(saved(OTHERS_KEY)).length, 0, `descartada de novo: ${text('.other')}`);
     await until(() => text('.nav-account') === 'Conta', 'o menu se acalmar');
   }],
   ['conta: usar só o da conta baixa o daqui antes, e outra pessoa nunca mistura os cadernos', async () => {
@@ -2374,7 +2443,7 @@ const TESTS = [
     doc().body.click();
     assert(!labs.open, 'clicar fora fecha');
   }],
-  ['endereço sem .html, como a Cloudflare serve: o menu sabe onde está, e a conta também', async () => {
+  ['endereço sem .html, que a hospedagem também serve: o menu sabe onde está, e a conta também', async () => {
     for (const [page, name] of [['', 'Hoje'], ['conta', 'Entrar'], ['revisar', 'Revisão'], ['vectors', 'Vetores e similaridade']]) {
       await boot(page, { account: null });
       await ready();
@@ -2408,11 +2477,12 @@ const TESTS = [
     assert(lines.every((l) => l.length < 2000));
     const lost = new DOMParser().parseFromString(await raw('404.html'), 'text/html');
     same([...lost.querySelectorAll('[src], link[href], script')].length, 0, 'aparece em qualquer endereço: não pode pedir arquivo nenhum');
-    same(lost.querySelector('a').getAttribute('href'), '/');
+    same(lost.querySelector('a').getAttribute('href'), '/markov-lab/', 'a pasta em que o site está');
     // A lista do que se publica é escrita à mão: uma pasta nova esquecida só quebraria no ar.
     const flow = await raw('.github/workflows/tests.yml');
-    const sent = flow.match(/cp -r (.*) _site\//)[1].split(' ');
-    const asked = new Set(['_headers', '404.html']);
+    const sent = [...(await raw('.github/entrega.py')).match(/^SITE = \[(.*)\]/m)[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+    assert(/entrega\.py _site/.test(flow) && /path: _site/.test(flow));
+    const asked = new Set(['_headers', '404.html', 'sw.js']);
     for (const page of PAGES) {
       asked.add(page);
       const doc_ = new DOMParser().parseFromString(await raw(page), 'text/html');
@@ -2420,7 +2490,7 @@ const TESTS = [
     }
     for (const path of asked) assert(sent.includes(path) || (path.endsWith('.html') && sent.includes('*.html')), `${path} não vai para o ar`);
     for (const path of ['tests', 'supabase', 'docs', '.claude', 'CLAUDE.md']) assert(!sent.some((s) => s.startsWith(path)), `${path} não é do site`);
-    assert(/needs: \[testes, banco\]/.test(flow) && /refs\/heads\/main/.test(flow), 'só com as duas provas verdes, e só do ramo principal');
+    assert(/needs: \[testes, banco\]/.test(flow) && /ls-remote origin refs\/heads\/main/.test(flow) && /refs\/heads\/main/.test(flow), 'só com as duas provas verdes, e só do ramo principal');
   }],
   ['sessão: um só botão cheio, na ordem aquecer, revisar, próximo passo, explicar', async () => {
     await boot('index.html', { storage: STARTED });

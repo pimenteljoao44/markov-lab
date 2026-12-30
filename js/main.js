@@ -286,10 +286,13 @@ function saveNow() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({ level: s.meta.level, chains: perLevel(chains, now.chains), completed: completedEverywhere(localStorage, STORAGE_KEY, s.challenges.completed), matrixMode: s.ui.matrixMode, undo: perLevel(past, now.undo ?? past) }));
     // Desfazer volta ao que se abriu: sem anotar o que acabou de ser gravado, isso pareceria não ter mexido em nada.
     for (const n of mine) untouched[n] = contentOf(chains[n]);
+    kept = true;
   } catch {
-    /* armazenamento indisponível */
+    if (kept) toast('Este navegador não guardou o seu modelo', { type: 'warn', sub: 'Ele só existe nesta tela. Use Arquivo → Exportar antes de fechar a página.', timeout: 10000 });
+    kept = false;
   }
 }
+let kept = true; // a última gravação coube?
 let saveTimer = null;
 subscribe((s, t) => {
   if (t.has('other-tab') || !(t.has('chain') || t.has('layout') || t.has('level') || t.has('challenge') || t.has('ui'))) return;
@@ -301,10 +304,11 @@ subscribe((s, t) => {
 });
 // Fechar ou recarregar logo depois de editar não pode perder a última mudança.
 whenLeaving(() => {
-  if (saveTimer === null) return;
+  if (saveTimer === null) return kept;
   clearTimeout(saveTimer);
   saveTimer = null;
   saveNow();
+  return kept;
 });
 
 // ── arquivo: exportar, importar, compartilhar

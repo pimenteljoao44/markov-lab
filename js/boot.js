@@ -2,6 +2,29 @@
 // Encaminha links antigos de modelo e avisa quando a página não consegue iniciar.
 (function () {
   var root = document.documentElement;
+  var bootSrc = document.currentScript.src;
+
+  // Ninguém põe o caderno dentro de outro site, para enganar quem digita o código da conta. O certo é dizer isso no cabeçalho
+  // (_headers), que o GitHub Pages não deixa configurar: aqui a página para antes de carregar e só oferece a porta de verdade.
+  if (window.top !== window) {
+    var mine = false;
+    try {
+      mine = Boolean(window.top.document);
+    } catch (_) {
+      // de outro endereço: o navegador nem deixa olhar
+    }
+    if (!mine) {
+      window.stop();
+      var door = document.createElement('a');
+      door.href = location.href;
+      door.target = '_blank';
+      door.rel = 'noopener';
+      door.textContent = 'Abrir o Caderno de IA na página dele';
+      root.replaceChildren(document.createElement('body'));
+      document.body.appendChild(door);
+      return;
+    }
+  }
 
   // Links de modelo compartilhados antes de a trilha existir apontam para a página inicial:
   // eles seguem para o laboratório indicado em data-model-links, que é quem sabe abri-los.
@@ -82,6 +105,14 @@
       box.appendChild(again);
     }
     (document.body || root).appendChild(box);
+  }
+
+  // O guarda que abre o caderno sem internet (sw.js). Só onde o site foi publicado com a lista de arquivos: sem ela, ele se retira.
+  // No endereço de quem desenvolve não entra, para ninguém editar um arquivo e continuar vendo o antigo.
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register(new URL('../sw.js', bootSrc).href).catch(function () {});
+    });
   }
 
   function ours(url) {

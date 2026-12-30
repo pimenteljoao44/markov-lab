@@ -146,8 +146,9 @@ export function createGradientStore(storage = localStorage) {
       const before = loadSaved(storage).pits;
       const pits = { deep: s.pits.deep || before?.deep === true, shallow: s.pits.shallow || before?.shallow === true };
       storage.setItem(GRAD_KEY, JSON.stringify({ mode: s.mode, rate: s.rate, bad: s.bad, at, pits, completed: completedEverywhere(storage, GRAD_KEY, s.challenges.completed), active: s.challenges.active }));
+      return true;
     } catch {
-      /* armazenamento indisponível */
+      return false; // armazenamento indisponível: quem fecha a página precisa saber
     }
   };
   return store;

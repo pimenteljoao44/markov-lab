@@ -1,6 +1,6 @@
 // A tela da conta: entrar com o código, saber se está tudo guardado, recuperar um dia, sair e excluir.
 // Uma coisa por vez: cada situação é uma vista inteira, que diz onde a pessoa está e o que fazer agora.
-import { escapeHtml } from '../../util.js';
+import { escapeHtml, showIfNew } from '../../util.js';
 import { dismissActionToasts } from '../../components/Toast.js';
 import { saveFile, apart } from '../homeScreen.js';
 import { clearDevice, exportAll, OTHERS_KEY } from '../progress.js';
@@ -136,8 +136,10 @@ export class AccountPage {
     this.data = data;
     this.el.innerHTML = this[`${view}Html`](data);
     this.shownAt = performance.now();
-    if (this.notice) this.el.querySelector('h2').insertAdjacentHTML('afterend', `<p class="ac-error" role="alert">${this.notice}</p>`);
-    this.notice = '';
+    if (this.notice && view !== 'wait') {
+      this.el.querySelector('h2').insertAdjacentHTML('afterend', `<p class="ac-error" role="alert">${this.notice}</p>`);
+      this.notice = ''; // na tela de espera ninguém teria tempo de ler: fica para a próxima
+    }
     if (view === 'code' || view === 'erase') this.countdown();
     this.showStatus();
     this.renderVersions();
@@ -338,7 +340,7 @@ export class AccountPage {
     const text = {
       busy: ['Guardando…', ''],
       ok: [`Tudo guardado ${at ? ago(at) : ''}.`, ''],
-      offline: ['Sem conexão com a conta agora.', 'O que você fizer fica neste aparelho e sobe sozinho depois. Sem internet, as outras páginas podem não abrir.'],
+      offline: ['Sem conexão com a conta agora.', `O que você fizer fica neste aparelho e sobe sozinho depois.${navigator.serviceWorker?.controller ? '' : ' Sem internet, as outras páginas podem não abrir.'}`],
       refused: [`Uma parte não coube na conta: ${partsOf(refused)}.`, 'Ela está só neste aparelho. Baixe uma cópia, e descarte versões guardadas que já não servem.'],
       full: ['O navegador está sem espaço.', 'Pode haver algo escrito aqui que ainda não foi para a conta. Libere espaço neste aparelho e tente de novo.'],
       old: ['Este aparelho está com uma versão antiga do caderno.', 'Recarregue a página para voltar a guardar.'],
@@ -352,7 +354,7 @@ export class AccountPage {
     const title = state === 'ok' || this.left()?.length === 0 ? 'Seu caderno está na conta' : state === 'busy' ? 'Guardando o seu caderno' : 'Falta guardar na conta';
     const heading = this.el.querySelector('[data-title]');
     if (heading.textContent !== title) heading.textContent = title;
-    this.el.querySelector('[data-back]').classList.toggle('btn-primary', navigator.onLine !== false);
+    this.el.querySelector('[data-back]').classList.toggle('btn-primary', navigator.onLine !== false || Boolean(navigator.serviceWorker?.controller));
     this.el.querySelector('[data-do="check"]').hidden = !['offline', 'full'].includes(state);
     this.el.querySelector('[data-do="reload"]').hidden = state !== 'old';
   }
@@ -365,9 +367,9 @@ export class AccountPage {
     if (!box) return;
     const all = waiting();
     box.hidden = !all.length && !news;
-    box.innerHTML = `<h3 tabindex="-1">Outras versões (${all.length})</h3>
+    showIfNew(box, `<h3 tabindex="-1">Outras versões (${all.length})</h3>
       <p role="status">${news && all.length ? news : all.length ? 'O mesmo texto mudou em dois lugares. Um ficou no campo, e o outro espera aqui até você escolher.' : 'Nenhuma versão esperando. Tudo resolvido.'}</p>
-      ${all.map((v) => versionHtml(v, { named: true })).join('')}`;
+      ${all.map((v) => versionHtml(v, { named: true })).join('')}`);
     if (news) box.querySelector('h3').focus({ preventScroll: true });
   }
 
@@ -534,10 +536,13 @@ export class AccountPage {
     this.show(answer, { there: describe((key) => rows.find((row) => row.key === key)?.text ?? null), unsent: answer === 'other' && sync.pending().length > 0 });
   }
 
-  /** A pergunta foi respondida: sincroniza já, e a tela conta o que aconteceu. */
-  async settle(news) {
+  /** A pergunta foi respondida: a tela da conta já serve, e conta o que aconteceu quando a primeira conversa terminar. */
+  settle(news) {
     this.show('in');
     start();
+    this.tellNews(news);
+  }
+  async tellNews(news) {
     const { state } = await round();
     if (this.view !== 'in') return;
     const text = here();
@@ -640,6 +645,8 @@ export class AccountPage {
   }
 
   async leave() {
+    const again = this.view === 'leaving';
+    this.show('wait', { text: 'Guardando antes de sair' });
     if (!(await askEveryTab())) {
       this.notice = '<b>Em outra aba há um texto que o navegador não conseguiu guardar.</b> Copie-o antes de sair.';
       return this.show('in');
@@ -648,7 +655,7 @@ export class AccountPage {
     if (accountState() !== 'in') return this.open(); // a sessão acabou, ou a conta foi excluída em outro lugar: a pergunta é outra
     const left = this.left();
     // Sem internet, mas com tudo daqui já na conta, não há o que esperar.
-    if (left?.length !== 0) return this.show('leaving', { parts: partsOf(left ?? []), again: this.view === 'leaving' });
+    if (left?.length !== 0) return this.show('leaving', { parts: partsOf(left ?? []), again });
     if (pasted()) return this.show('pasted');
     await this.finishLeave();
   }

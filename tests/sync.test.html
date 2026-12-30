@@ -23,7 +23,7 @@ import { createSync, hasProgress, tag, SYNC_KEY, OldVersion } from '../js/platfo
 import { createRemote, SignedOut } from '../js/platform/sync/client.js';
 import { accountState, keptWhere, versionsWaiting, SESSION_KEY } from '../js/platform/sync/account.js';
 import { describe, partsOf } from '../js/platform/sync/describe.js';
-import { discard, keepReplaced, placeOf, swap, versionHtml, waiting } from '../js/platform/sync/versions.js';
+import { discard, keepArrived, keepReplaced, placeOf, swap, versionHtml, waiting } from '../js/platform/sync/versions.js';
 import { TRAIL_KEY, OTHERS_KEY, loadTrail, saveTrail, exportAll, importAll, rollback } from '../js/platform/progress.js';
 import { REVIEW_KEY, LOG_KEY, GRADES, addDays, answer, undoAnswer, dayKey, loadReview, saveReview, touchToday } from '../js/platform/review.js';
 import { WORK_KEY, updateWork } from '../js/platform/work.js';
@@ -349,6 +349,9 @@ const allKept = (before, after, label) => {
 };
 const tryRun = async (sync, go = () => sync.run()) => { try { await go(); return true; } catch (e) { if (!/sem rede/.test(e.message)) throw e; return false; } };
 
+/** A etiqueta de cada ida para a lista é única por natureza, e a pessoa não a vê: não entra na comparação de dois aparelhos. */
+const unstamped = (text) => text?.replace(/"again":\d+,/g, '');
+const seen = (storage, key) => unstamped(view(storage, key) ?? undefined) ?? null;
 t('um aparelho só, com a rede perdendo respostas, termina exatamente com o que a pessoa vê na tela', async () => {
   let lost = 0, recovered = 0;
   for (let seed = 1; seed <= seeds(150, 7); seed++) {
@@ -383,15 +386,15 @@ t('um aparelho só, com a rede perdendo respostas, termina exatamente com o que 
         }
       }
       if (rand() < 0.5 && !(await tryRun(sync))) lost++;
-      for (const key of SYNCED) same(view(mine, key), view(twin, key), `semente ${seed}, ação ${i}, ${key}`);
+      for (const key of SYNCED) same(seen(mine, key), seen(twin, key), `semente ${seed}, ação ${i}, ${key}`);
     }
     for (let i = 0; i < 60 && !(await tryRun(sync)); i++);
     while (server.queue.length) await server.deliver(); // o que faltava chegar chega agora, depois de tudo
     const calm = createSync({ storage: mine, remote: server.net(chance, 0), clock: () => now });
     await calm.run();
-    for (const key of SYNCED) same(view(mine, key), view(twin, key), `semente ${seed}, no fim, ${key}`);
+    for (const key of SYNCED) same(seen(mine, key), seen(twin, key), `semente ${seed}, no fim, ${key}`);
     await server.look?.();
-    for (const key of SYNCED) if (!isBlank(key, view(twin, key))) same(server.rows.get(key)?.text, view(twin, key), `semente ${seed}: a conta, ${key}`);
+    for (const key of SYNCED) if (!isBlank(key, view(twin, key))) same(unstamped(server.rows.get(key)?.text), seen(twin, key), `semente ${seed}: a conta, ${key}`);
     same(calm.pending().join(), '', 'nada por subir');
   }
   assert(recovered > seeds(150, 4), `só ${recovered} dias recuperados`);
@@ -941,6 +944,56 @@ async function closes(x) {
   await fails(sync.run());
 }
 
+t('o texto que volta para a lista não sai de lá pela mão de quem o tinha escolhido antes', async () => {
+  const path = `${TRAIL_KEY}/notes/explica-rag`;
+  const choose = (x, text) => assert(swap(waiting(path, x.storage).find((v) => v.text === text).id, x.storage), `escolher ${text}`);
+  const late = (x) => createSync({ storage: x.storage, remote: x.server.net(() => 1, 0), clock: () => Date.parse(`${T}T18:00:00`) }); // mexeu por último
+  const cases = {
+    'perde a vez num aparelho que nem sabia da lista': { field: 'campo', then: (desk) => note(desk, 'explica-rag', 'escrito longe da rede') },
+    'o outro aparelho escolhe a que estava antes': { field: 'campo', then: async (desk) => { await desk.sync.run(); choose(desk, 'campo'); } },
+    'o campo foi e voltou, e para quem estava longe nada mudou': { field: 'P', then: (desk) => note(desk, 'explica-rag', 'escrito longe da rede') },
+    'foi quem escolheu que ficou longe': { field: 'P', away: true, then: async (desk) => { note(desk, 'explica-rag', 'reescrito aqui'); } },
+  };
+  for (const [name, { field, then, away }] of Object.entries(cases)) {
+    const [phone, desk] = await pair({ [TRAIL_KEY]: { checks: [], notes: { 'explica-rag': field } } });
+    note(phone, 'explica-rag', 'campo');
+    setAside([{ path, text: 'P' }], phone.storage);
+    await phone.sync.run();
+    // No celular, a pessoa escolhe P na lista. O campo sobe, e a rede cai antes de a retirada da lista subir.
+    if (away) {
+      // O último texto em comum volta ao campo pela lista, e o outro aparelho já o trocou na conta.
+      await desk.sync.run();
+      note(phone, 'explica-rag', 'P');
+      await phone.sync.run();
+      await desk.sync.run();
+      setAside([{ path, text: 'P' }], desk.storage);
+      await then(desk);
+      await desk.sync.run();
+      const known = JSON.parse(phone.storage.getItem(SYNC_KEY));
+      known.keys[OTHERS_KEY].base = phone.server.rows.get(OTHERS_KEY).text; // a lista chegou, o campo ainda não
+      known.keys[OTHERS_KEY].rev = phone.server.rows.get(OTHERS_KEY).rev;
+      phone.storage.setItem(SYNC_KEY, JSON.stringify(known));
+      phone.storage.setItem(OTHERS_KEY, '{}');
+      for (const x of [phone, desk, phone]) await x.sync.run();
+      for (const x of [phone, desk]) assert(Object.values(loadOthers(x.storage)).some((v) => v.text === 'P'), `${name}: P sumiu`);
+      continue;
+    }
+    choose(phone, 'P');
+    const net = phone.server.net(() => 1, 0);
+    let left = 2;
+    await tryRun(createSync({ storage: phone.storage, remote: { ...net, push: async (row) => { if (left-- <= 0) throw new TypeError('sem rede: sumiu'); return net.push(row); } }, clock: () => Date.parse(`${T}T12:00:00`) }));
+    const account = (key) => phone.server.rows.get(key).text;
+    assert(JSON.parse(account(TRAIL_KEY)).notes['explica-rag'] === 'P' && account(OTHERS_KEY).includes('"P"'), `${name}: a conta tem P nos dois lugares`);
+    await then(desk);
+    await late(desk).run();
+    for (const x of [phone, desk, phone]) await x.sync.run();
+    for (const x of [phone, desk]) {
+      const there = `${read(x)['explica-rag']} | ${Object.values(loadOthers(x.storage)).map((v) => v.text)}`;
+      assert(/\bP\b/.test(there), `${name}: P sumiu, e há ${there}`);
+    }
+  }
+});
+
 t('recuperar um dia traz o que sumiu e não tira nada do que há agora', async () => {
   const { storage, sync, server } = setup({ [TRAIL_KEY]: { checks: ['nova'], notes: { a: 'o de agora', c: 'só de hoje', d: 'Boa parte.' } }, [SHEET_KEY]: sheet('de hoje') });
   server.past.set('antes', DAY({ [TRAIL_KEY]: { checks: ['velha'], notes: { a: 'o daquele dia', b: 'apagado depois', d: 'Boa parte. E um nome que tirei.' } }, [SHEET_KEY]: sheet('daquele dia'), [OTHERS_KEY]: { v: { path: 'x/y', text: 'versão que esperava' } } }));
@@ -1446,6 +1499,41 @@ t('abrir uma cópia: o texto e o modelo que saíram ficam ao lado, e o que conti
   // A versão igual à que está valendo não espera nada.
   const twin = memory({ [TRAIL_KEY]: { checks: [], notes: { 'explica-rag': 'mesmo' } }, [OTHERS_KEY]: { v: { path: `${TRAIL_KEY}/notes/explica-rag`, text: 'mesmo' } } });
   same(waiting(null, twin).length, 0);
+});
+t('abrir uma cópia e desfazer: a versão que espera é o único exemplar de um texto, e nenhum dos dois a tira', () => {
+  const at = (id) => `${TRAIL_KEY}/notes/${id}`;
+  const list = (...all) => Object.fromEntries(all.map(([id, text]) => [`v${id}`, { path: at(id), text }]));
+  const storage = memory({ [TRAIL_KEY]: { checks: [], notes: { 'explica-rag': 'daqui' } }, [OTHERS_KEY]: list(['explica-rag', 'só nas versões']) });
+  const before = exportAll(storage);
+  const copy = { format: 'caderno-ia', version: 1, data: { [TRAIL_KEY]: '{"checks":[],"notes":{}}', [OTHERS_KEY]: JSON.stringify(list(['explica-processos', 'a do arquivo'])) } };
+  importAll(copy, storage);
+  const texts = () => Object.values(loadOthers(storage)).map((v) => v.text).sort().join();
+  same(texts(), 'a do arquivo,só nas versões');
+  // Chega do celular uma versão nova. Desfazer volta ao de antes, e ela fica.
+  storage.setItem(OTHERS_KEY, JSON.stringify({ ...loadOthers(storage), novo: { path: at('explica-processos'), text: 'veio do celular' } }));
+  const now = exportAll(storage).data;
+  rollback(before, storage);
+  keepArrived(now, before.data, copy.data, storage);
+  same(texts(), 'só nas versões,veio do celular', 'a do arquivo sai com ele');
+  same(loadTrail(storage).notes['explica-rag'], 'daqui');
+});
+t('com o navegador quase cheio, uma cópia que não cabe deixa tudo como estava', () => {
+  /** Um navegador com cota: recusa o que passa dela, como o de verdade. */
+  const tight = (limit) => {
+    const inner = memory();
+    const used = () => inner.keys().reduce((n, k) => n + k.length + inner.getItem(k).length, 0);
+    return { ...inner, setItem(k, v) { if (used() - (inner.getItem(k)?.length ?? -k.length) + v.length > limit) throw new DOMException('cheio', 'QuotaExceededError'); inner.setItem(k, v); } };
+  };
+  const storage = tight(5200);
+  const mine = { [TRAIL_KEY]: JSON.stringify({ checks: [], notes: { 'explica-rag': 'x'.repeat(4000) } }), [WORK_KEY]: '{"rubric":{},"docs":{}}' };
+  for (const [k, v] of Object.entries(mine)) storage.setItem(k, v);
+  const before = exportAll(storage);
+  importAll({ format: 'caderno-ia', data: { [TRAIL_KEY]: '{"checks":[],"notes":{}}', [WORK_KEY]: JSON.stringify({ rubric: {}, docs: { f: { u: 'y'.repeat(4200) } } }) } }, storage);
+  let error;
+  try { keepReplaced(before.data, storage); } catch (e) { error = e; }
+  same(error?.name, 'QuotaExceededError', 'o que saiu não cabe ao lado');
+  rollback(before, storage);
+  for (const [k, v] of Object.entries(mine)) same(storage.getItem(k), v, k);
 });
 t('o resumo de um caderno conta o que a pessoa reconhece', () => {
   const say = (data) => describe((key) => (key in data ? JSON.stringify(data[key]) : null));

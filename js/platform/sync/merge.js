@@ -48,6 +48,12 @@ const both = (tie) => (m, t, b, id) => (m === undefined ? t : t === undefined ? 
 const edited = (ctx, tie) => both((m, t, b, id) => (ctx.past ? m : tie(m, t, b, id)));
 const theirs = (ctx) => edited(ctx, (m, t) => t);
 
+/**
+ * A mesma versão foi para a lista aqui e lá, em momentos diferentes. O de cá é novidade para a conta, e a etiqueta que fica não
+ * pode ser a que ela já tem: quem a viu lá pode estar para tirá-la.
+ */
+const newest = (m, t) => ((m.again ?? 0) > (t.again ?? 0) ? m : { ...m, again: (t.again ?? 0) + 1 });
+
 /** Conjunto em que tirar também conta, como as marcas da trilha. */
 function toggled(base, mine, them) {
   const has = (list, id) => list.includes(id);
@@ -203,7 +209,7 @@ const RULES = {
   // Um processo com os dias de um aparelho e as voltas do outro nunca existiu: a folha vale inteira.
   [SHEET_KEY]: { read: (raw) => raw, join: (ctx, base, mine, them) => pick(ctx.first ? undefined : base, mine, them, whole(ctx, 'folha')), blank: (v) => v.touched === false || !Array.isArray(v.steps) },
   // Textos que perderam a vez no campo e esperam a pessoa decidir: { id: { path, text } }.
-  [OTHERS_KEY]: { read: readOthers, join: (ctx, base, mine, them) => eachItem(base, mine, them, theirs(ctx)) },
+  [OTHERS_KEY]: { read: readOthers, join: (ctx, base, mine, them) => eachItem(base, mine, them, edited(ctx, newest)) },
 };
 
 /** As chaves que vão para a conta. A das versões guardadas vem por último: juntar as outras pode acrescentar a ela. */

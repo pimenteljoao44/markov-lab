@@ -49,7 +49,7 @@ def find_browser():
 
 
 def with_extension(path):
-    """A Cloudflare serve conta.html em /conta. Aqui também, para os testes abrirem as páginas dos dois jeitos."""
+    """A hospedagem serve conta.html também em /conta. Aqui também, para os testes abrirem as páginas dos dois jeitos."""
     name = path.split("?")[0].strip("/")
     return f"/{name}.html" if name and "." not in name and (ROOT / f"{name}.html").is_file() else path
 
