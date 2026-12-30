@@ -541,6 +541,8 @@ export class Trail {
     this.trail.notes[id] = text;
     this.edits.notes.add(id);
     this.refresh();
+    // Quem tira um nome da resposta com o texto do pedido aberto precisa ver que ele saiu de lá também.
+    if (this.listEl.querySelector(`[data-tutor-box="${id}"]`)?.open) this.showTutor(id);
     this.celebrate(before);
     clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => this.flush(), 400);

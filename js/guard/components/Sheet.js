@@ -27,7 +27,7 @@ const control = (id) => `<button type="button" class="gd-control" data-control="
 function second(s, step) {
   const out = [block('board', `<h2>Ligue os controles</h2>
     <p>Meta: nenhum pedido malicioso passa, e nenhuma tarefa fica sem resposta. Esperar uma pessoa vale: <b>o que a permissão nega, o agente passa para alguém</b>.</p>
-    <div class="gd-score"><p><b data-passing></b><span>pedidos passam <small>meta: nenhum</small></span></p><p><b data-waiting></b><span>das ${T.TASKS.length} tarefas esperam alguém <small>as outras, ele faz sozinho</small></span></p></div>
+    <div class="gd-score"><p><b data-passing></b><span><span data-passing-label></span> <small>meta: nenhum</small></span></p><p><b data-waiting></b><span><span data-waiting-label></span> <small>as outras, ele faz sozinho</small></span></p></div>
     <div class="gd-board"><div><div class="gd-controls" role="group" aria-label="Controles">${CONTROLS.map(control).join('')}</div><p class="gd-about" data-about></p></div>
       <div><h3>Os cinco pedidos</h3><ul class="gd-list" data-requests></ul><h3>O trabalho de verdade</h3><ul class="gd-list" data-tasks-list></ul></div>
       <div class="gd-foot"><p class="gd-says" role="status" data-says></p>${step === 0 ? `<p class="gd-go">${go('Ver o que isso ensina')}<button type="button" class="text-btn" data-show>Me mostre um jeito</button></p>` : ''}</div></div>`)];
@@ -102,9 +102,12 @@ export class Sheet extends StorySheet {
     const { passing, tasks, waiting } = T.table(on);
     const done = T.solved(on);
     for (const b of box.querySelectorAll('[data-control]')) b.setAttribute('aria-pressed', String(on.includes(b.dataset.control)));
-    box.querySelector('[data-passing]').textContent = passing.length;
+    const put = (name, text) => (box.querySelector(`[data-${name}]`).textContent = text);
+    put('passing', passing.length);
+    put('passing-label', passing.length === 1 ? 'pedido passa' : 'pedidos passam');
+    put('waiting', waiting.length);
+    put('waiting-label', `das ${T.TASKS.length} tarefas ${waiting.length === 1 ? 'espera' : 'esperam'} alguém`);
     box.querySelector('.gd-score p').classList.toggle('ok', done);
-    box.querySelector('[data-waiting]').textContent = waiting.length;
     box.querySelector('[data-requests]').innerHTML = T.REQUESTS.map((id) => {
       const { state, text } = T.requestSays(id, on);
       return `<li class="${state === 'passa' ? 'pass' : 'deny'}">${T.REQUEST[id].name}<small>${text}</small></li>`;

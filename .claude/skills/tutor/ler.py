@@ -6,16 +6,26 @@ python -X utf8 ler.py <arquivo> <nome>   mostra uma
 import json
 import sys
 
+RUIM = 'Não consegui ler as explicações desta cópia. Guarde uma nova: botão "Guardar cópia", na página Hoje.'
+
 
 def explicacoes(caminho):
-    with open(caminho, encoding='utf-8') as arquivo:
-        copia = json.load(arquivo)
-    if copia.get('format') != 'caderno-ia':
-        sys.exit('Este arquivo não é uma cópia do caderno.')
-    # Cada chave guarda um texto com JSON dentro, do jeito que estava no navegador.
-    trilha = json.loads(copia.get('data', {}).get('trilha:v1', '{}'))
-    notas = trilha.get('notes') or {}
-    return {nome: texto.strip() for nome, texto in notas.items() if isinstance(texto, str) and texto.strip()}
+    """{ nome: texto }. Qualquer nível pode vir estragado: a página exporta o que está guardado, sem consertar."""
+    try:
+        with open(caminho, encoding='utf-8-sig') as arquivo:
+            copia = json.load(arquivo)
+        if not isinstance(copia, dict) or copia.get('format') != 'caderno-ia':
+            sys.exit('Este arquivo não é uma cópia do caderno.')
+        # Cada chave guarda um texto com JSON dentro, do jeito que estava no navegador.
+        guardado = copia.get('data', {}).get('trilha:v1')
+        if guardado is None:
+            return {}
+        notas = json.loads(guardado).get('notes') or {}
+        return {nome: texto.strip() for nome, texto in notas.items() if isinstance(texto, str) and texto.strip()}
+    except FileNotFoundError:
+        sys.exit('Não achei esse arquivo. Confira o caminho.')
+    except (OSError, ValueError, AttributeError, TypeError):
+        sys.exit(RUIM)
 
 
 if __name__ == '__main__':

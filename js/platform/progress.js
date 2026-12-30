@@ -135,9 +135,12 @@ export function nextStep(trail, storage = localStorage) {
   return rest && { ...rest, deepen: true };
 }
 
+/** As experiências que a pessoa já fez. São elas que liberam os cartões que falam delas (`after`). */
+export const openedExperiences = (storage = localStorage) => new Set(envelopesDone(storage) ? ['envelopes'] : []);
+
 /** O baralho de hoje: termos dos módulos já começados e as explicações escritas. */
 export function todayDeck(trail, storage = localStorage) {
-  return buildDeck({ terms: TERMS, phases: allPhases(), notes: trail.notes, started: startedModules(trail, storage), minLength: MIN_EXPLAIN, opened: new Set(envelopesDone(storage) ? ['envelopes'] : []) });
+  return buildDeck({ terms: TERMS, phases: allPhases(), notes: trail.notes, started: startedModules(trail, storage), minLength: MIN_EXPLAIN, opened: openedExperiences(storage) });
 }
 
 /**

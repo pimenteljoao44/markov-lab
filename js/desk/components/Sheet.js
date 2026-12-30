@@ -62,7 +62,7 @@ export class Sheet extends StorySheet {
   constructor(el, store, { exits, onDone }) {
     super(el, store, { story, noun: 'Parte', done: 'feita', onDone });
     this.exits = exits;
-    this.desk = new Desk();
+    this.desk = new Desk({ tooSoon: (e) => this.tooSoon(e), settle: () => this.settle() });
   }
 
   draw(i, s, step) {
@@ -72,13 +72,21 @@ export class Sheet extends StorySheet {
   end(i) {
     if (i < 2) return `<p class="ev-next"><button type="button" class="btn btn-primary" data-part="${i + 1}">${NEXT[i]}</button> <a class="text-btn" href="index.html">Parar aqui</a><small>A próxima parte fica guardada.</small></p>`;
     const [main, other] = this.exits();
-    return `<p class="ev-next"><a class="btn btn-primary" href="${main.href}" data-exit>${main.label}</a>${other ? ` <a class="text-btn" href="${other.href}">${other.label}</a>` : ''} <button type="button" class="text-btn" data-restart>Rever a história</button><small>Rever não apaga a sua mesa.</small></p>`;
+    return `<p class="ev-next"><a class="btn btn-primary" href="${main.href}" data-exit>${main.label}</a>${other ? ` <a class="text-btn" href="${other.href}">${other.label}</a>` : ''} <button type="button" class="text-btn" data-restart>Rever a história</button><small>Rever não apaga a sua mesa: ela continua na aba 3.</small></p>`;
   }
 
-  /** Outra aba andou na história enquanto a pessoa escreve na mesa: redesenhar tiraria o cursor dela. */
+  /**
+   * Outra aba andou na história. Se aqui nada muda de lugar, não se redesenha. Se muda, a tela tem de acompanhar: um botão
+   * antigo agiria sobre outra parte. A mesa sai e volta no redesenho, então o cursor é devolvido.
+   */
   render(s, tags) {
-    if (tags.has('other-tab') && this.desk?.el.contains(document.activeElement)) return;
+    const place = `${s.at}:${s.steps[s.at]}`;
+    const other = tags.has('other-tab');
+    if (other && s.at === 2 && place === this.place) return;
+    this.place = place;
+    const back = other && this.desk.cursor();
     super.render(s, tags);
+    if (back) back();
   }
 
   /** A mesa é sempre o mesmo pedaço de tela, posto de volta no lugar: assim nada do que se digitou se perde. */

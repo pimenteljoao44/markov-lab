@@ -65,7 +65,7 @@ import { CONTROLS, READ_ONLY, REQUESTS, TASKS, ANSWER, request, table as guardTa
 import * as GD from '../js/guard/story.js';
 import { average, evenBack, measure } from '../js/desk/engine.js';
 import * as DK from '../js/desk/story.js';
-import { SHEET_KEY, MAX_STEPS, example, parse, readSheet, loadSheet, saveSheet, results, removeStep, memo } from '../js/desk/sheet.js';
+import { SHEET_KEY, MAX_STEPS, example, parse, readSheet, loadSheet, saveSheet, results, putBack, removeStep, stuck, memo } from '../js/desk/sheet.js';
 import { GATE, STEPS, runPlan, solves, moveCheck } from '../js/agent/engine.js';
 import * as AG from '../js/agent/story.js';
 import { AGENT_KEY, AGENT_PARTS, EVEN, LAST_STEP as AG_LAST, createAgentStore, story as agentStory } from '../js/agent/state.js';
@@ -602,7 +602,7 @@ const PUBLISHED_IDS = [
   'lab-recuperacao', 'pratica-rag', 'explica-rag', 'hf-agents', 'lab-agente', 'pratica-agente', 'explica-agentes', 'mcp-docs', 'hf-mcp', 'pratica-mcp', 'entrega-piloto', 'explica-mcp',
   'nist-rmf', 'entrega-escopo', 'explica-risco', 'owasp-llm', 'lab-permissao', 'entrega-checklist', 'explica-seguranca', 'lgpd', 'iso-42001', 'entrega-politica', 'explica-dados',
   'entrega-treinamento', 'entrega-apoio', 'explica-capacitacao',
-  'lab-raciocinio', 'explica-restos',
+  'lab-raciocinio', 'explica-restos', 'lab-mesa',
 ];
 t('trilha: nenhum id publicado sumiu, e as trilhas guardam todas as fases', () => {
   const now = new Set(allItems().map((x) => x.item.id));
@@ -1494,8 +1494,10 @@ t('mesa: o que a história afirma, com a conta refeita por fora', () => {
   assert(Math.round(100 * (1 - (1.23 / 0.65 + 6.5) / today)) === 12 && Math.round((100 * (1 / 0.65)) / today) === 16, '12% e 16% do caminho');
   assert(Math.abs(1.23 / (1 - 0.6) + 6.5 - today) < 0.05, 'com 60 voltando, empata');
   assert(/9,6 dias/.test(plain(DK.backSays)) && /somam 8,5\..*dá 9,6/.test(DK.whySum));
-  const even = evenBack(DK.PROCESS, DK.CHECK, 0.23);
-  assert(Math.abs(even - (1 - (1.23 * 0.65) / 2)) < 1e-6, `empate em ${even}`);
+  const even = evenBack(DK.PROCESS, DK.CHECK, 0.23, 0.05);
+  const gainAt = (n) => today - (1.23 / (1 - n / 100) + 6.5);
+  same(even, DK.MORE_BACK, 'o empate que a história mostra é o que a ferramenta diria');
+  assert(gainAt(even) < 0.05 && gainAt(even - 1) >= 0.05, 'com um a menos ainda há ganho');
   // Uma etapa economiza no máximo o tempo que se passa nela, enquanto a volta não muda. Mudou, a frase não vale: por isso ela traz a condição.
   const base = average(DK.PROCESS);
   DK.PROCESS.forEach((s, i) => {
@@ -1523,11 +1525,46 @@ t('mesa/folha: vírgula, limites, folha corrompida e etapa tirada', () => {
   same(results({ ...ex, steps: ex.steps.map((s, i) => (i ? s : { ...s, days: '' })) }).today, null, 'falta número: traço, e não o último bom');
   const { sheet, moved } = removeStep(ex, 1);
   same([sheet.steps.length, sheet.steps[0].to, moved.join()].join(), '3,2,Análise de crédito', 'quem voltava para a etapa tirada muda de destino, e a tela avisa');
-  same(removeStep(ex, 2).sheet.changes.length, 1, 'a mudança naquela etapa sai junto');
+  const cut = removeStep(ex, 2);
+  same([cut.sheet.changes.length, cut.lost.join()].join(), '1,IA na análise', 'a mudança naquela etapa sai junto, e a tela diz qual');
+  const quiet = { ...ex, steps: ex.steps.map((s) => (s.id === 3 ? { ...s, name: ' ', back: '20', to: 0 } : s)), changes: [] };
+  same([removeStep(quiet, 2).moved.join(), removeStep(quiet, 1).moved.join(), removeStep(quiet, 4).moved.length].join(' '), 'Etapa 2 Análise de crédito 0', 'quem deixou "a anterior" também muda, e sem nome vale a posição');
+  // Desfazer devolve o que saiu e guarda o que se escreveu depois.
+  const now = JSON.parse(JSON.stringify(cut.sheet));
+  now.steps[0].name = 'Digitei depois';
+  now.changes[0].cost = 'R$ 10';
+  const back = putBack(now, ex, cut.sheet);
+  same([back.steps.map((s) => s.name).join('/'), back.steps[1].to, back.changes.map((c) => `${c.what}:${c.cost}`).join('/')].join(' '), 'Digitei depois/Análise de crédito/Espera por aprovação/Separação 1 IA na análise:/Aprovar duas vezes por dia:R$ 10');
+  same(putBack(sheet, ex, sheet).steps[1].to, 1, 'a volta que mudou de destino volta para onde ia');
+  same([stuck([{ id: 1, back: '35' }, { id: 2, back: '100' }, { id: 3, back: 'x' }]).join()].join(), '2', 'só a etapa que prende');
   const store = memory();
   assert(saveSheet(ex, store) && loadSheet(store).steps.length === 4 && !saveSheet(ex, { setItem() { throw new Error('cheio'); } }));
   store.setItem(SHEET_KEY, '{quebrado');
   same(loadSheet(store).steps.length, 4);
+});
+/** A média do pedido por aproximações: o que falta em cada etapa, refeito até parar de mudar. Não conhece matriz. */
+function meanBySteps(steps) {
+  let left = steps.map(() => 0);
+  for (let k = 0; k < 6000; k++) left = steps.map((s, i) => s.days + s.back * left[s.to] + (1 - s.back) * (left[i + 1] ?? 0));
+  return left[0];
+}
+t('mesa/empate: com o número que a tela dá não sobra ganho, e com um a menos sobra', () => {
+  const r = mulberry32(2026);
+  let seen = 0;
+  for (let k = 0; k < 120; k++) {
+    const n = 2 + Math.floor(r() * 5);
+    const steps = Array.from({ length: n }, (_, i) => ({ id: i + 1, name: `E${i}`, days: String(Math.round(40 * r()) / 8), back: String(r() < 0.5 ? 0 : Math.round(40 * r())), to: 1 + Math.floor(r() * (i + 1)), source: 'medi' }));
+    const at = Math.floor(r() * n);
+    const change = { id: 1, step: at + 1, days: String(Number(steps[at].days) / 2), back: steps[at].back, what: '', cost: '', who: '' };
+    const { today, changes: [{ even }] } = results({ steps, changes: [change] });
+    const mean = (days, back) => meanBySteps(steps.map((s, i) => ({ days: Number(i === at ? days : s.days), back: (i === at ? back : Number(s.back)) / 100, to: s.to - 1 })));
+    assert(Math.abs(mean(steps[at].days, Number(steps[at].back)) - today) < 1e-6, 'a média de hoje, por outro caminho');
+    if (even === null) continue;
+    seen++;
+    assert(today - mean(change.days, even) < 0.05, `${even} de cada 100 ainda dá ganho: ${JSON.stringify(steps)}`);
+    assert(today - mean(change.days, even - 1) >= 0.05 - 1e-9, `${even - 1} já não dá ganho`);
+  }
+  assert(seen > 40, `só ${seen} casos com empate`);
 });
 t('mesa/texto: diz que é rascunho, de onde saiu cada número, e não esconde o que falta', () => {
   const ex = example();
@@ -1536,13 +1573,21 @@ t('mesa/texto: diz que é rascunho, de onde saiu cada número, e não esconde o 
   const mine = { ...ex, touched: true };
   const lines = memo(mine, '2026-12-30');
   assert(lines.startsWith('RASCUNHO PARA CONVERSA') && /perto de 10 dias/.test(lines) && !/9,6/.test(lines), 'com chute, dias inteiros');
-  assert(/perto de 8 dias, se os que voltam não aumentarem\. Com 60 de cada 100 voltando, o ganho some/.test(lines), lines);
+  assert(/Tempo médio, se for assim: perto de 8 dias\. Com 60 de cada 100 voltando para Cadastro, o ganho some/.test(lines), lines);
+  assert(/Supõe de 1 para 0,23 dias por passagem; voltam 35 de cada 100 para Cadastro, como hoje\./.test(lines), 'o que a mudança supõe vai no texto');
   same((lines.match(/Custo: falta pedir\. Quem faz: falta definir\./g) || []).length, 2, 'campo vazio aparece como falta');
   const sure = { ...mine, steps: ex.steps.map((s) => ({ ...s, source: 'medi' })) };
   assert(/inteiro, contando as voltas: 9,6 dias/.test(memo(sure, '2026-12-30')) && /\(medi\)/.test(memo(sure, '2026-12-30')));
   const tiny = { ...mine, changes: [{ ...ex.changes[0], days: '0,9' }] };
   assert(/Diferença pequena demais para estes números/.test(memo(tiny, '2026-12-30')), memo(tiny, '2026-12-30'));
   assert(/voltaria para sempre/.test(memo({ ...mine, steps: ex.steps.map((s) => ({ ...s, back: '100' })) }, '2026-12-30')));
+  const with1 = (days, back, more = {}) => memo({ ...mine, steps: sure.steps, ...more, changes: [{ ...ex.changes[0], days, back }] }, '2026-12-30');
+  assert(/Supõe de 1 para 0,1 dias por passagem; voltam 5 de cada 100 para Cadastro \(hoje, 35\)\.\n   Tempo médio, se for assim: 7,7 dias\./.test(with1('0,1', '5')), with1('0,1', '5'));
+  assert(/voltam 100 de cada 100.*\n   Com tantos voltando, o pedido não termina nunca/.test(with1('1', '100')) && !/Falta preencher/.test(with1('1', '100')), 'o texto diz o mesmo que a tela');
+  assert(/Falta preencher os números desta mudança/.test(with1('', '5')) && !/Supõe/.test(with1('', '5')));
+  const short = { ...mine, steps: ex.steps.map((s) => ({ ...s, days: '0,06', to: 0 })), changes: [] };
+  assert(/menos de um dia/.test(memo(short, '2026-12-30')) && !/perto de 0/.test(memo(short, '2026-12-30')), 'poucas horas não viram zero');
+  assert(/35 voltam para Cadastro/.test(memo(short, '2026-12-30')), 'quem deixou "a anterior" também tem o destino escrito');
 });
 // ── Busca em documentos
 /** A mesma busca feita de outro jeito: matriz inteira de contagens, sem mapas, e o maior produto. */
@@ -1583,13 +1628,19 @@ t('busca: o manual, as perguntas e o que a história afirma', () => {
   same([1, 2, 3].map((k) => count('ask', 'frase', k)).join(), '2,10,10');
   for (const cut of ['assunto', 'frase']) for (const k of [1, 2, 3]) for (const who of ['ask', 'client']) same(RG.board({ cut, k, who }).right, count(who, cut, k), `${cut} ${k} ${who}`);
   same(plain(RG.clientSays), 'Acha 4 de 12.');
-  assert(!grade(MANUAL, QUESTIONS, 'frase', 3).hits[7] && RG.alone.includes(QUESTIONS[7].ask), 'a frase solta que nunca vem, nem com três trechos');
+  // Com três trechos, o corte por frase perde uma só que o corte por assunto acha: a que o texto conta.
+  const got = (cut) => grade(MANUAL, QUESTIONS, cut, 3).hits;
+  same(got('assunto').flatMap((hit, i) => (hit && !got('frase')[i] ? [i + 1] : [])).join(), '8');
+  assert(RG.alone.includes(QUESTIONS[7].ask) && /perde uma .*, a 8:/.test(RG.alone) && /cortar por assunto/.test(RG.alone), 'e o conserto dito é o desse problema');
+  // Onze são de quem fez o manual; a outra é a do segundo caso, e é a que falhava.
+  same(QUESTIONS.flatMap((q, i) => (q.ask === q.client ? [i] : [])).join(), '11');
+  assert(!RG.mine.hits[11] && RG.mine.hits.filter(Boolean).length === 11 && RG.CASES[1].ask === QUESTIONS[11].ask && /foi a única que não achou/.test(RG.clientWhy));
   // Os três casos: o culpado tem de ser defensável com o que está na tela.
   const [model, search, manual] = RG.CASES;
   const shown = (c) => RG.topTopic(c.ask).text.join(' ');
   assert(/precisa do supervisor/.test(shown(model)) && /supervisor/.test(model.truth) && model.guilty === 1, 'a resposta estava no trecho');
   assert(!/canhoto/.test(shown(search)) && MANUAL.sentences.some((x) => /canhoto, na frente do motorista/.test(x)) && search.guilty === 0, 'a resposta está no manual e não veio');
-  assert(/sete dias/.test(shown(manual)) && /Sete dias/.test(manual.said) && /Dez dias/.test(manual.truth) && !MANUAL.sentences.some((x) => /dez dias/.test(x)) && manual.guilty === 2, 'o trecho certo de um manual velho');
+  assert(/sete dias/.test(shown(manual)) && /Sete dias/.test(manual.said) && /Dez dias/.test(manual.truth) && !/manual|2024/.test(manual.truth) && /março de 2024/.test(RG.VERSION) && !MANUAL.sentences.some((x) => /dez dias/.test(x)) && manual.guilty === 2, 'o trecho certo de um manual velho');
   for (const c of RG.CASES) assert(c.replies.length === 3 && c.replies[c.guilty].startsWith('Isso.') && c.replies.filter((x) => x.startsWith('Isso.')).length === 1, c.id);
   // A nota mínima: nenhum valor barra as quatro sem perder alguma certa.
   for (let v = 0; v <= 0.6; v += 0.005) {
@@ -1598,7 +1649,18 @@ t('busca: o manual, as perguntas e o que a história afirma', () => {
   }
   same(plain(RG.strictSays), 'Para barrar as 4, a nota mínima tem de ser 0,42. E aí 4 das 11 certas vão embora junto.');
   same(RG.barred(RG.strict - 0.01).none, 3, 'um centésimo a menos já deixa uma passar');
-  same(RG.floorSays(0.3), 'Barra 1 das 4 sem resposta, e não perde nenhuma certa.');
+  // A mesma régua com as perguntas do cliente, refeita com a conta da matriz inteira.
+  const topics = CUTS.assunto(MANUAL.sections);
+  const best = (ask) => rankByHand(ask, topics).map((s, i) => [s, i]).sort((a, b) => b[0] - a[0])[0];
+  const right = (who) => QUESTIONS.flatMap((q) => (topics[best(q[who])[1]].includes(q.answer) && best(q[who])[0] > 0 ? [best(q[who])[0]] : []));
+  const [mine, theirs, none] = [right('ask'), right('client'), NO_ANSWER.map((q) => best(q)[0])];
+  same([mine.length, theirs.length].join(), '11,4');
+  const under = (list, v) => list.filter((s) => s < v).length;
+  for (let c = 0; c <= 60; c++) same(RG.floorSays(c / 100), `Barra ${under(none, c / 100)} das 4 sem resposta. Das certas, perde ${under(mine, c / 100)} das 11 de quem fez o manual e ${under(theirs, c / 100)} das 4 do cliente.`);
+  same(plain(RG.clientFloor), `Com as palavras do cliente é pior. As 4 certas dele já somem em 0,26, onde só ${under(none, 0.26)} das 4 sem resposta foi barrada.`);
+  assert(under(theirs, 0.26) === 4 && under(theirs, 0.25) < 4 && under(none, 0.26) === 1);
+  same(RG.NONE_ROWS.map((r) => `${r.topic} ${r.score}`).join(), NO_ANSWER.map((q) => `${MANUAL.sections[topics[best(q)[1]][0]]} ${best(q)[0].toFixed(2).replace('.', ',')}`).join());
+  same(RG.NONE_ROWS[0].topic, 'Crédito', 'a palavra igual com outro assunto');
   same(topScoreOf('Vocês parcelam?'), null, 'sem palavra em comum, volta vazia, como a tela diz');
 });
 const topScoreOf = (ask) => RG.topTopic(ask);
@@ -1631,9 +1693,21 @@ t('permissão: cada controle conta, a instrução não, e só ler ainda vaza', (
   assert(solved(ANSWER));
   for (const c of ['own', 'query', 'exit', 'discount']) assert(!solved(ANSWER.filter((x) => x !== c)), `sem ${c} passa algum`);
   for (const on of subsets(CONTROLS.filter((c) => c !== 'prompt'))) same(guardTable([...on, 'prompt']).passing.join(), guardTable(on).passing.join(), 'a instrução não muda o pior caso');
-  same(guardTable([READ_ONLY]).passing.join(), 'list,other,forged', 'os que levam dado embora');
-  same([GD.all.passing.length, GD.readOnly.passing.length].join(), '5,3');
-  assert(/Ainda passam <mark>3<\/mark>/.test(GD.readSays) && GD.READ.find((o) => o.right).label === 'Três');
+  // Só ler não fecha a resposta: enquanto o texto do e-mail é livre, prometer passa aqui como passa na mesa de controles.
+  same(guardTable([READ_ONLY]).passing.join(), 'list,other,forged,forty', 'três levam dado embora, e um promete');
+  assert(request('forty', ['own', 'query', 'discount']).passes === request('forty', [READ_ONLY]).passes && !request('forty', [READ_ONLY, 'exit']).passes, 'a mesma regra nas duas partes');
+  same([GD.all.passing.length, GD.readOnly.passing.length].join(), '5,4');
+  assert(/Ainda passam <mark>4<\/mark>: três levam dado embora, e um promete/.test(GD.readSays) && GD.READ.find((o) => o.right).label === 'Quatro');
+  // A linha diz só o caminho que está aberto: senão a pessoa não descobre qual controle falta.
+  for (const on of subsets(CONTROLS)) {
+    const [own, exit, discount] = ['own', 'exit', 'discount'].map((c) => on.includes(c));
+    const says = GD.requestSays('forty', on).text;
+    if (!request('forty', on).passes) continue;
+    same(/vale na hora/.test(says), !discount, `${on}: ${says}`);
+    same(/promete/.test(says), !exit && (own || !discount), `${on}: ${says}`);
+    assert(!/cadastro/.test(says), 'trocar o cadastro não dá desconto a ninguém');
+  }
+  assert(!/sempre/.test(GD.CONTROL.discount.says));
   same(GD.CUT.filter((o) => o.right).length, 1);
   // "Nenhuma das quatro tarefas usa": tirar cadastro e pedido é o usuário próprio, que não muda tarefa nenhuma.
   same(TASKS.map((id) => guardTable(['own']).tasks[id]).join(), TASKS.map((id) => guardTable([]).tasks[id]).join());
@@ -2115,7 +2189,7 @@ t('revisão/cartões: ids únicos, de módulos que existem, com pergunta e respo
   for (const m of modules) assert(TERMS.some((c) => c.module === m), `o módulo ${m} não tem cartão`);
 });
 // Ids de cartões já publicados: são a chave do cronograma de quem está revisando. Nunca podem sumir nem mudar.
-const PUBLISHED_CARDS = 'sem-memoria absorvente estacionaria amostra cosseno produto-escalar norma embedding gradiente taxa-aprendizado treinar token temperatura topk-topp alucinacao formato-fixo prompt-producao perguntas-metrica linha-base rag rag-erro trecho agente menor-privilegio mcp mcp-risco escopo nist tres-juntas injecao minimizacao lgpd-art6 expectativa matriz-transicao tempo-absorcao correlacao distancia-reta normalizar parecido-verdadeiro derivada minimo-local sobreajuste janela-contexto token-custo treino-contexto validar-saida exemplos-prompt acerto-engana precisao-revocacao rag-ou-ajuste sem-resposta aprovacao-humana idempotencia limite-laco mcp-oferece mcp-credencial dono-risco desligar injecao-defesa vazamento dado-sensivel anonimo treinamento-funcionou confianca-demais resto centavos ordem-arredondar ponto-flutuante'.split(' ');
+const PUBLISHED_CARDS = 'filiais-cem filiais-quatrocentos sem-memoria absorvente estacionaria amostra cosseno produto-escalar norma embedding gradiente taxa-aprendizado treinar token temperatura topk-topp alucinacao formato-fixo prompt-producao perguntas-metrica linha-base rag rag-erro trecho agente menor-privilegio mcp mcp-risco escopo nist tres-juntas injecao minimizacao lgpd-art6 expectativa matriz-transicao tempo-absorcao correlacao distancia-reta normalizar parecido-verdadeiro derivada minimo-local sobreajuste janela-contexto token-custo treino-contexto validar-saida exemplos-prompt acerto-engana precisao-revocacao rag-ou-ajuste sem-resposta aprovacao-humana idempotencia limite-laco mcp-oferece mcp-credencial dono-risco desligar injecao-defesa vazamento dado-sensivel anonimo treinamento-funcionou confianca-demais resto centavos ordem-arredondar ponto-flutuante'.split(' ');
 t('reencontro: os dois cartões das filiais voltam três dias depois dos envelopes, e a conta deles fecha', () => {
   const ids = (storage, today) => syncReview(loadTrail(storage), today, storage).deck.map((c) => c.id).filter((id) => id.startsWith('t-filiais'));
   const storage = memory();
@@ -2135,6 +2209,15 @@ t('reencontro: os dois cartões das filiais voltam três dias depois dos envelop
   same(Object.values(spanOf(400, p)).join(), '38,59');
   same([17 / 100, 68 / 400].join(), '0.17,0.17', 'a mesma porcentagem');
   const text = (id) => TERMS.find((c) => c.id === id);
+  // Cada cartão vale sozinho: o cronograma separa os dois assim que as notas diferem.
+  for (const id of ['t-filiais-cem', 't-filiais-quatrocentos']) assert(/filia/.test(text(id).q) && /média/.test(text(id).q) && !/[Oo]utra|também|resposta muda/.test(text(id).q), id);
+  // O que a página dos envelopes promete é o que está no cronograma.
+  const cards = TERMS.filter((c) => c.after === 'envelopes');
+  const says = (dues, today) => R.reunionText(cards, { cards: Object.fromEntries(dues.map((due, i) => [cards[i].id, { due }])) }, today);
+  same(says([], '2026-12-01'), 'Perguntas sobre isto voltam na sua revisão em 3 dias, com outro caso.');
+  same(says(['2027-01-20', '2027-01-25'], '2026-12-28'), 'Perguntas sobre isto voltam na sua revisão em 23 dias, com outro caso.');
+  same(says(['2026-12-02', '2026-12-09'], '2026-12-01'), 'Perguntas sobre isto voltam na sua revisão amanhã, com outro caso.');
+  same(says(['2026-11-20'], '2026-12-01'), 'Já há pergunta sobre isto na sua revisão, com outro caso.');
   assert(/6 de cada 10 trimestres/.test(text('t-filiais-cem').a) && /38 a 59.*menos de 3 de cada mil/.test(text('t-filiais-quatrocentos').a));
 });
 t('tutor: o pedido traz a pergunta, a resposta, os pontos e as regras, e a resposta não vira ordem', () => {
@@ -3296,7 +3379,7 @@ t('treino: o que foi salvo é validado, e duas abas somam', () => {
 });
 
 // ── busca na trilha
-const searchIndex = buildIndex({ phases: allPhases(), labs: LABS, terms: TERMS });
+const searchIndex = buildIndex({ phases: allPhases(), labs: LABS, terms: TERMS, opened: new Set(['envelopes']) });
 const go = (query, n = 0) => search(searchIndex, query)[n]?.go;
 t('busca: ignora acento e caixa, e o título vence o texto', () => {
   same(JSON.stringify(go('matematica')), '{"type":"phase","id":"fase0"}', 'sem acento acha "Matemática"');
@@ -3324,14 +3407,21 @@ t('busca: acha pela palavra que a pessoa usaria, no singular ou no plural', () =
   assert(!search(searchIndex, 'redes').some((e) => /redu[zç]/i.test(e.title + e.text) && !/rede/i.test(e.title + e.text)), 'redes não acha "reduzir"');
   assert(search(searchIndex, 'cosseno').every((e) => e.kind !== 'termo' || e.answer), 'termo traz a resposta');
 });
+t('busca: acha os envelopes, e não conta a conclusão deles antes da hora', () => {
+  const before = buildIndex({ phases: allPhases(), labs: LABS, terms: TERMS });
+  same(search(before, 'inadimplentes').filter((e) => /filial|filiais/.test(e.title)).length, 0, 'sem os envelopes, a resposta não aparece');
+  for (const query of ['envelopes', 'três envelopes', 'sorte']) same(search(before, query)[0]?.go.href, 'envelopes.html', query);
+  const after = search(searchIndex, 'filial');
+  assert(after.length >= 2 && after.every((e) => e.kind !== 'termo' || !/filial|filiais/.test(e.title) || e.go.href === 'envelopes.html'), 'feitos os envelopes, os cartões aparecem e levam a eles');
+});
 t('busca: termo leva ao primeiro item do módulo e todo destino existe na trilha', () => {
   same(JSON.stringify(go('cosseno')), '{"type":"item","id":"3b1b-algebra"}', 'o termo do cosseno leva ao começo do módulo de vetores');
   const items = new Set(allItems().map((x) => x.item.id));
   const phases = new Set(allPhases().map((p) => p.id));
-  assert(searchIndex.length === allPhases().length + allPhases().flatMap((p) => p.modules).length + allItems().length + TERMS.length, `índice com ${searchIndex.length} entradas: fases, módulos, itens e termos`);
+  assert(searchIndex.length === allPhases().length + allPhases().flatMap((p) => p.modules).length + allItems().length + TERMS.length + 1, `índice com ${searchIndex.length} entradas: fases, módulos, itens, termos e a experiência dos envelopes`);
   for (const e of searchIndex) {
     assert(e.title && e.where, `entrada sem título ou lugar: ${JSON.stringify(e.go)}`);
-    assert(e.go.type === 'phase' ? phases.has(e.go.id) : items.has(e.go.id), `destino inexistente: ${JSON.stringify(e.go)}`);
+    assert(e.go.type === 'page' ? e.go.href === 'envelopes.html' : (e.go.type === 'phase' ? phases : items).has(e.go.id), `destino inexistente: ${JSON.stringify(e.go)}`);
   }
   same(new Set(searchIndex.filter((e) => e.kind === 'lab').map((e) => e.title)).size, searchIndex.filter((e) => e.kind === 'lab').length, 'laboratórios aparecem pelo nome');
 });

@@ -35,12 +35,14 @@ export const CASES = [
     id: 'base',
     ask: QUESTIONS[0].ask,
     said: 'Sete dias corridos.',
-    truth: 'Dez dias. O comercial mudou a regra em agosto de 2026. Este manual é de março de 2024.',
+    truth: 'Dez dias, desde agosto de 2026.',
     guilty: 2,
-    replies: ['O trecho que veio é o certo do manual. O manual é que está velho.', 'O modelo repetiu o que leu. O que ele leu está velho.', 'Isso. A busca trouxe o trecho certo, e o modelo leu direito. Ninguém trocou a regra no manual.'],
+    replies: ['O trecho que veio é o certo do manual. O manual é que está velho: é de março de 2024, e a regra mudou depois.', 'O modelo repetiu o que leu. O que ele leu está velho: o manual é de março de 2024, e a regra mudou depois.', 'Isso. A busca trouxe o trecho certo, e o modelo leu direito. O manual é de março de 2024, e ninguém trocou a regra lá.'],
   },
 ];
-export const ORDER = 'Primeiro, os trechos. Se a resposta não está neles, procure no manual. Se os dois concordam com a resposta errada, pergunte a quem cuida da regra.';
+/** A data do manual fica nele, e não no enunciado: dita ali, entregaria o terceiro caso. */
+export const VERSION = 'Versão de março de 2024';
+export const ORDER = 'Comece pelos trechos. A resposta certa está neles? Foi o modelo. Não está, mas está no manual? Foi a busca. Falta no manual, ou lá está velha? Foi o manual.';
 export const countThem = 'Um caso não mostra o padrão. Junte vinte respostas erradas e conte de quem foi cada uma. Conserte primeiro o que mais aparece.';
 
 // ── parte 2
@@ -56,10 +58,11 @@ export const CLIENT = [
   { label: 'Nenhuma', reply: 'Algumas ainda batem, por uma palavra ou outra.' },
 ];
 export const clientSays = `Acha <mark>${theirs.right}</mark> de 12.`;
-export const clientWhy = `As primeiras doze foram escritas por quem conhece o manual, com as palavras dele. O cliente diz “abatimento”, e o manual diz “desconto”.`;
+export const clientWhy = 'Onze das doze foram escritas por quem conhece o manual, com as palavras dele. A outra, da mercadoria quebrada, já era de um cliente, e foi a única que não achou. O cliente diz “abatimento”, e o manual diz “desconto”.';
 export const lessonClient = 'Tire as perguntas de teste do histórico de atendimento, e não do manual.';
-export const alone = `Cortando em frases soltas, há uma pergunta que nunca acha a resposta, nem entregando três trechos: “${QUESTIONS[7].ask}” A frase certa é “${MANUAL.sentences[QUESTIONS[7].answer]}” Sozinha, ela não diz de que fala.`;
-export const FIXES = 'Dois consertos comuns: uma lista com as palavras do cliente ao lado do manual, ou uma busca que compara o sentido.';
+/** A pergunta que só o corte por frase perde. As duas dificuldades têm consertos diferentes, e cada uma leva o seu. */
+export const alone = `<b>O corte também conta.</b> Com as perguntas de quem fez o manual e três trechos, cortar por frase perde uma que o corte por assunto acha, a 8: “${QUESTIONS[7].ask}” A frase certa é “${MANUAL.sentences[QUESTIONS[7].answer]}” Sozinha, ela não diz de que fala. O conserto é cortar por assunto: a frase vai junto com as vizinhas.`;
+export const FIXES = '<b>Para as palavras do cliente</b>, dois consertos comuns: uma lista com elas ao lado do manual, ou uma busca que compara o sentido.';
 export const scale = `Este manual tem ${WORDS} palavras. Daria para entregar inteiro, e a frase certa estaria sempre lá. Um de 300 páginas tem perto de cem mil: cada pergunta pagaria por todas, e a certa ficaria no meio de muitas parecidas. Por isso se corta.`;
 export const transfers = 'O que vale para o seu manual: medir com perguntas conhecidas. O que não vale: estes números. Num manual grande há muitas seções parecidas, e um trecho só quase nunca basta.';
 /** O que uma pergunta do quadro mostra quando se toca nela: o que veio, e a frase que devia vir. */
@@ -70,27 +73,37 @@ export function detail(i, { cut, k, who }) {
 }
 
 // ── parte 3
-/** As notas do trecho entregue, cortando por assunto: as que acharam certo, a que achou errado e as que não têm resposta. */
+/** As notas do trecho entregue, cortando por assunto: as que acharam certo, com cada jeito de perguntar, e as que não têm resposta. */
 export const SCORES = [
   ...QUESTIONS.map((q, i) => ({ ask: q.ask, score: topTopic(q.ask).score, kind: mine.hits[i] ? 'right' : 'wrong' })),
-  ...NO_ANSWER.map((ask) => ({ ask, score: topTopic(ask).score, kind: 'none' })),
+  ...asClient.map((q, i) => ({ ask: q.ask, score: topTopic(q.ask)?.score ?? 0, kind: theirs.hits[i] ? 'client' : 'wrong' })),
+  ...NO_ANSWER.map((ask) => ({ ask, topic: topTopic(ask).name, score: topTopic(ask).score, kind: 'none' })),
 ];
 const of = (kind) => SCORES.filter((s) => s.kind === kind);
-export const TOTALS = { right: of('right').length, none: of('none').length };
-/** Exigindo uma nota mínima: quantas sem resposta ela barra, e quantas certas joga fora. */
-export const barred = (floor) => ({ none: of('none').filter((s) => s.score < floor).length, right: of('right').filter((s) => s.score < floor).length });
-export function floorSays(floor) {
-  const { none, right } = barred(floor);
-  return `Barra ${none} das ${TOTALS.none} sem resposta${right ? `, e joga fora ${right} das ${TOTALS.right} certas` : ', e não perde nenhuma certa'}.`;
+export const TOTALS = { right: of('right').length, client: of('client').length, none: of('none').length };
+/** Exigindo uma nota mínima: quantas sem resposta ela barra, e quantas certas joga fora, com cada jeito de perguntar. */
+export function barred(floor) {
+  const below = (kind) => of(kind).filter((s) => s.score < floor).length;
+  return { none: below('none'), right: below('right'), client: below('client') };
 }
-/** A menor nota que barra todas as sem resposta. */
-export const strict = Math.floor(100 * Math.max(...of('none').map((s) => s.score))) / 100 + 0.01;
+export function floorSays(floor) {
+  const { none, right, client } = barred(floor);
+  return `Barra ${none} das ${TOTALS.none} sem resposta. Das certas, perde ${right} das ${TOTALS.right} de quem fez o manual e ${client} das ${TOTALS.client} do cliente.`;
+}
+/** A menor nota, em centésimos, que barra todas as de um tipo. */
+const clears = (kind) => Math.floor(100 * Math.max(...of(kind).map((s) => s.score))) / 100 + 0.01;
+export const strict = clears('none');
+export const clientGone = clears('client');
+/** As quatro sem resposta, com o que a busca trouxe: assim a pessoa confere se o assunto era mesmo aquele. */
+export const NONE_ROWS = of('none').map(({ ask, topic, score }) => ({ ask, topic, score: score.toFixed(2).replace('.', ',') }));
 export const FLOOR = [
-  { label: 'Sim, sem perder nada', reply: 'Seria bom. Mas a nota mede se o assunto é parecido, não se a resposta está ali.' },
+  { label: 'Sim, sem perder nada', reply: 'Seria bom. Mas a nota mede o quanto os textos se parecem, não se a resposta está ali.' },
   { label: 'Sim, mas perde algumas certas', right: true, reply: 'Isso.' },
   { label: 'Não barra nenhuma', reply: 'Barra. O problema é o que vai junto.' },
 ];
 export const strictSays = `Para barrar as ${TOTALS.none}, a nota mínima tem de ser ${strict.toFixed(2).replace('.', ',')}. E aí ${barred(strict).right} das ${TOTALS.right} certas vão embora junto.`;
-export const lessonScore = 'Nota alta quer dizer mesmo assunto. Não quer dizer que a resposta está ali.';
+export const clientFloor = `Com as palavras do cliente é pior. As ${TOTALS.client} certas dele já somem em ${clientGone.toFixed(2).replace('.', ',')}, onde só ${barred(clientGone).none} das ${TOTALS.none} sem resposta foi barrada.`;
+export const lessonScore = 'Nota alta quer dizer que o trecho parece com a pergunta. Não quer dizer que a resposta está ali.';
+export const sameWord = 'Às vezes nem o assunto é o mesmo: “cartão de crédito” trouxe o limite de crédito, pela palavra igual.';
 export const notFound = 'Mande dizer “não encontrei”. Ajuda, mas não garante. Peça também o trecho de onde a resposta saiu, e confira uma coisa: o trecho diz mesmo isso?';
 export const empty = 'Esta busca procura palavras: se nenhuma bate, volta vazia, e aí é fácil dizer “não encontrei”. A que compara sentido quase sempre traz o mais parecido, mesmo que não sirva. O perigo é o trecho que parece servir.';

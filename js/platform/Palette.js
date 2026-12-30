@@ -4,11 +4,11 @@
 import { escapeHtml } from '../util.js';
 import { search, KIND_LABEL } from './search.js';
 
-/** Fase, módulo e termo não são um tipo de item da trilha: usam a etiqueta neutra. */
-const tagKind = (kind) => (['fase', 'modulo', 'termo'].includes(kind) ? 'aula' : kind);
+/** Fase, módulo, termo e experiência não são um tipo de item da trilha: usam a etiqueta neutra. */
+const tagKind = (kind) => (['fase', 'modulo', 'termo', 'experiencia'].includes(kind) ? 'aula' : kind);
 
 export class Palette {
-  /** index: de buildIndex; onPick(go) é chamado com { type: 'item' | 'phase', id } depois de a janela fechar. */
+  /** index: de buildIndex; onPick(go) é chamado com { type: 'item' | 'phase', id } ou { type: 'page', href } depois de a janela fechar. */
   constructor({ index, onPick, button }) {
     Object.assign(this, { index, onPick });
     this.results = [];

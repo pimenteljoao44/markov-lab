@@ -13,4 +13,5 @@ export const story = storyState({
   last: LAST_STEP,
   bets: BETS,
   needs: [{ 1: 'total', 2: 'back' }, { 1: 'fast', 2: 'slow' }, {}],
+  tools: ['mesa'],
 });

@@ -14,8 +14,10 @@ export const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
  * needs: por parte, de que passo em diante cada aposta já tem de existir.
  * fields: o que mais se guarda, { nome: { read(valor) → valor aceito ou undefined, shared } }. `shared` é o que tem de ser
  *   igual nas duas abas da mesma rodada, como a semente dos sorteios.
+ * tools: as partes que são ferramenta, e não história. Feitas uma vez, ficam abertas mesmo num recomeço: a pessoa volta ao
+ *   que escreveu ali sem responder tudo de novo.
  */
-export function storyState({ key, parts, last, bets: options, needs, fields = {} }) {
+export function storyState({ key, parts, last, bets: options, needs, fields = {}, tools = [] }) {
   const names = Object.keys(fields);
 
   function load(storage) {
@@ -45,11 +47,13 @@ export function storyState({ key, parts, last, bets: options, needs, fields = {}
     return s;
   }
 
-  /** Só se está numa parte se as anteriores já foram até o fim. */
+  const isTool = (s, i) => tools.includes(parts[i]) && s.done.includes(parts[i]);
+
+  /** Só se está numa parte se as anteriores já foram até o fim, ou se ela é uma ferramenta já usada. */
   function settle(s) {
     const open = s.steps.findIndex((x, i) => x < last[i]);
     const furthest = open < 0 ? parts.length - 1 : open;
-    if (!int(s.at, 0, furthest)) s.at = furthest;
+    if (!int(s.at, 0, furthest) && !isTool(s, s.at)) s.at = furthest;
   }
 
   /**
@@ -105,8 +109,8 @@ export function storyState({ key, parts, last, bets: options, needs, fields = {}
     advance(s);
   }
 
-  /** A parte em que se pode entrar: as que já foram até o fim e a primeira que falta. */
-  const canOpen = (s, i) => i === 0 || s.steps[i - 1] === last[i - 1];
+  /** A parte em que se pode entrar: as que já foram até o fim, a primeira que falta e as ferramentas já usadas. */
+  const canOpen = (s, i) => i === 0 || s.steps[i - 1] === last[i - 1] || isTool(s, i);
 
   /** Tudo de novo. O que já foi terminado continua terminado. */
   const restart = (s, fresh = {}) => Object.assign(s, { at: 0, steps: last.map(() => 0), bets: {}, round: s.round + 1, ...fresh });

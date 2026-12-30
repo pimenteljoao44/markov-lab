@@ -2567,6 +2567,10 @@ const TESTS = [
     const exit = $('[data-exit]');
     same([exit.getAttribute('href'), exit.textContent].join(), 'index.html#item=explica-processos,Explicar o que você viu');
     same(saved(ENV_KEY).done.join(), ENVELOPES.join());
+    // O reencontro fica marcado já aqui: quem fecha a página e volta em três dias encontra as perguntas.
+    const due = ['t-filiais-cem', 't-filiais-quatrocentos'].map((id) => saved(REVIEW_KEY)?.cards?.[id]?.due);
+    same(due.join(), [3, 3].map((n) => addDays(dayKey(new Date()), n)).join(), 'marcado para daqui a três dias, sem passar pela trilha');
+    assert(/voltam na sua revisão em 3 dias/.test(text('.ev-next')), text('.ev-next'));
     assert(Object.keys(saved(LOG_KEY)?.days || saved(LOG_KEY) || {}).length, 'conta como dia de estudo');
     await boot('index.html', { storage: { [ENV_KEY]: saved(ENV_KEY) } });
     await ready();
@@ -2921,6 +2925,18 @@ const TESTS = [
     put('[data-step-id="2"] [data-name="back"]', '100');
     assert(/volta para sempre/.test(text('[data-step-id="2"] [data-err]')), 'diz qual etapa prende o pedido');
     put('[data-step-id="2"] [data-name="back"]', '35');
+    put('[data-step-id="4"] [data-name="back"]', '100');
+    same($$('[data-err]').map((p) => (/para sempre/.test(p.textContent) ? 1 : 0)).join(''), '0001', 'só ela, e não toda etapa com volta');
+    put('[data-step-id="4"] [data-name="back"]', '0');
+    // Volta nova onde não havia: a tela diz para onde supôs, e deixa trocar.
+    const place = () => win().getComputedStyle($('[data-step-id="3"] .to')).visibility;
+    same(place(), 'hidden', 'ninguém volta, nem depois: para onde não interessa');
+    put('[data-change-id="2"] [data-name="days"]', '1');
+    same(place(), 'visible', 'com um empate em jogo, o destino importa');
+    put('[data-change-id="2"] [data-name="back"]', '40');
+    assert(/A conta supõe que voltam para Análise de crédito\./.test(text('[data-change-id="2"] [data-res]')) && place() === 'visible', text('[data-change-id="2"] [data-res]'));
+    put('[data-change-id="2"] [data-name="back"]', '0');
+    assert(/Se voltarem \d+ de cada 100 para Análise de crédito, o ganho some/.test(text('[data-change-id="2"] [data-res]')), text('[data-change-id="2"] [data-res]'));
     put('[data-step-id="1"] [data-name="name"]', '<b>Entrada</b> & "cia"');
     same($('[data-step-id="2"] [data-name="to"] option[value="1"]').textContent, '<b>Entrada</b> & "cia"', 'o nome novo aparece nas listas, como texto');
     assert(!$('.dk li b'), 'e nunca vira marcação');
@@ -2932,6 +2948,26 @@ const TESTS = [
     assert(/mudou de destino/.test(lastToast().textContent), 'avisa quem voltava para lá');
     lastToast().querySelector('button').click();
     same($$('[data-step-id]').length, 4, 'desfazer devolve a etapa');
+    // Quem tira e segue escrevendo não perde o que escreveu ao desfazer, e o segundo Enter não apaga mais nada.
+    put('[data-change-id="1"] [data-name="cost"]', 'R$ 10 mil');
+    press('[data-remove-step="2"]');
+    assert(/A mudança “IA na análise” era nela, e saiu junto/.test(lastToast().textContent), lastToast().textContent);
+    assert(doc().activeElement.matches('li[data-step-id="3"]'), 'o foco cai na linha vizinha, onde Enter não faz nada');
+    put('[data-step-id="3"] [data-name="name"]', 'Escrevi depois');
+    lastToast().querySelector('button').click();
+    same([$$('[data-step-id]').length, $('[data-step-id="3"] [data-name="name"]').value, $('[data-change-id="1"] [data-name="cost"]').value].join(), '4,Escrevi depois,R$ 10 mil');
+    // Clique duplo: o segundo não pode tirar a linha que subiu para o lugar da primeira.
+    const mouse = (el) => el.dispatchEvent(new (win().MouseEvent)('click', { bubbles: true, detail: 1 }));
+    await sleep(650);
+    mouse($('[data-remove-change="3"]'));
+    mouse($('[data-remove-change="2"]'));
+    same($$('[data-change-id]').length, 2);
+    await sleep(650);
+    mouse($('[data-example]'));
+    mouse($('[data-example]'));
+    same(doc().querySelectorAll('.toast.has-action').length, 1, 'um só desfazer, o da folha da pessoa');
+    lastToast().querySelector('button').click();
+    same($('[data-step-id="3"] [data-name="name"]').value, 'Escrevi depois');
     await until(() => saved(SHEET_KEY)?.steps?.length === 4, 'guardado');
     press('#mesa > section > [data-advance], [data-block="desk"] [data-advance]');
     same($('[data-exit]').getAttribute('href'), 'entrega.html#entrega-ficha', 'primeiro a ficha, que diz se dá para acreditar no número');
@@ -2941,6 +2977,9 @@ const TESTS = [
     same(text('.rv-count'), 'Parte 1 de 3');
     await reload();
     same(saved(SHEET_KEY).steps[0].name, mine, 'rever a história não apaga a mesa');
+    $('.ev-tabs [data-part="2"]').click();
+    same($('[data-step-id="1"] [data-name="name"]').value, mine, 'e ela abre sem responder tudo de novo');
+    assert($('.ev-tabs [data-part="1"]').disabled, 'a parte 2 ainda pede a 1');
   }],
   ['Mesa: outra aba não tira o cursor, folha quebrada não some, e cabe no celular', async () => {
     const at = { at: 2, steps: [2, 2, 0], bets: { total: 0, back: 1, fast: 1, slow: 0 }, done: ['promessa', 'regua'], round: 0 };
@@ -2951,10 +2990,35 @@ const TESTS = [
     name.focus();
     localStorage.setItem(SHEET_KEY, JSON.stringify({ steps: [{ id: 1, name: 'Da outra aba', days: '1', back: '0' }], changes: [] }));
     win().dispatchEvent(new (win().StorageEvent)('storage', { key: SHEET_KEY }));
-    assert(doc().activeElement === name && name.value === 'Só minha', 'quem está escrevendo não perde o lugar');
-    name.blur();
-    win().dispatchEvent(new (win().StorageEvent)('storage', { key: SHEET_KEY }));
-    same($('[data-name="name"]').value, 'Da outra aba', 'fora do campo, acompanha');
+    const field = () => $('[data-name="name"]');
+    assert(doc().activeElement === field() && field().value === 'Da outra aba', 'acompanha, e o cursor fica no campo');
+    // Uma aba parada pode não receber o aviso. Mesmo assim, uma letra aqui não pode apagar o que se escreveu lá.
+    const there = { steps: [{ id: 1, name: 'Da outra aba', days: '7', back: '0' }, { id: 2, name: 'Escrita lá', days: '2', back: '0' }], changes: [{ id: 1, step: 2, days: '1', back: '0', cost: 'R$ 5' }] };
+    localStorage.setItem(SHEET_KEY, JSON.stringify(there));
+    const typed = field();
+    typed.value = 'Da outra abaX';
+    typed.setSelectionRange(13, 13);
+    typed.dispatchEvent(new (win().Event)('input', { bubbles: true }));
+    const kept = saved(SHEET_KEY);
+    same([kept.steps.map((s) => `${s.name}:${s.days}`).join('/'), kept.changes[0].cost].join(' '), 'Da outra abaX:7/Escrita lá:2 R$ 5', 'as duas abas ficam');
+    same([doc().activeElement === field(), field().value, field().selectionStart, $$('[data-step-id]').length].join(), 'true,Da outra abaX,13,2', 'e a tela mostra a folha junta, com o cursor onde estava');
+    localStorage.setItem(SHEET_KEY, JSON.stringify({ ...there, steps: [there.steps[1]] }));
+    typed.isConnected || field().dispatchEvent(new (win().Event)('input', { bubbles: true }));
+    assert(/Outra aba tirou esta linha/.test(lastToast().textContent) && $$('[data-step-id]').length === 1, 'a linha que não existe mais não volta por engano');
+    // Recomeçar noutra aba, com a pessoa escrevendo aqui: a tela muda de parte junto com o estado.
+    const restarted = JSON.stringify({ ...at, at: 0, steps: [0, 0, 0], bets: {}, round: 1 });
+    localStorage.setItem(DESK_KEY, restarted);
+    win().dispatchEvent(new (win().StorageEvent)('storage', { key: DESK_KEY, newValue: restarted }));
+    assert(text('.rv-count') === 'Parte 1 de 3' && !$('[data-advance]') && $('[data-answer="total"]') && !/Cai 12%/.test(text('#mesa')), 'nenhum botão antigo sobra');
+    // Sem onde guardar, avisa já na primeira mudança, mesmo que seja tirar uma linha.
+    await boot('mesa.html', { storage: { [DESK_KEY]: at } });
+    await ready();
+    const own = win().Storage.prototype.setItem;
+    win().Storage.prototype.setItem = () => { throw new Error('cheio'); };
+    $('[data-remove-change="2"]').click();
+    const warned = /não guardou a sua mesa/.test(doc().getElementById('toasts').textContent);
+    win().Storage.prototype.setItem = own;
+    assert(warned && $$('[data-change-id]').length === 1);
     for (const [width, height] of [[1366, 633], [375, 667], [335, 640]]) for (const part of [0, 1, 2]) {
       await boot('mesa.html', { width, height, storage: { [DESK_KEY]: { ...at, at: part, steps: [2, 2, 1] } } });
       await ready();
@@ -3005,9 +3069,15 @@ const TESTS = [
       el.dispatchEvent(new (win().Event)('input', { bubbles: true }));
       return text('[data-floor-says]');
     };
-    same(slide(0.3), 'Barra 1 das 4 sem resposta, e não perde nenhuma certa.');
-    same(slide(0.42), 'Barra 4 das 4 sem resposta, e joga fora 4 das 11 certas.');
-    same([$('#rg-floor').getAttribute('aria-valuetext'), $$('[data-dot].out').length].join(), '0,42,8');
+    same(slide(0.3), 'Barra 1 das 4 sem resposta. Das certas, perde 0 das 11 de quem fez o manual e 4 das 4 do cliente.');
+    same(slide(0.42), 'Barra 4 das 4 sem resposta. Das certas, perde 4 das 11 de quem fez o manual e 4 das 4 do cliente.');
+    same([$('#rg-floor').getAttribute('aria-valuetext'), $$('[data-dot].out').length].join(), '0,42,12');
+    same($$('.rg-none li').length, 4, 'as quatro perguntas, à vista');
+    for (const track of $$('.rg-track')) {
+      const boxes = [...track.querySelectorAll('i')].map((i) => i.getBoundingClientRect());
+      boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => assert(Math.hypot(a.x - b.x, a.y - b.y) > 5, 'cada ponto se conta')));
+      assert(boxes.every((b) => b.top >= track.getBoundingClientRect().top - 1), 'e nenhum sai da linha');
+    }
     same([$('[data-exit]').getAttribute('href'), saved(RAG_KEY).done.join()].join(' '), `index.html#item=explica-rag ${RAG_PARTS.join()}`);
     await reload();
     same($('#rg-floor').value, '0.42', 'os controles ficam como estavam');
@@ -3032,20 +3102,23 @@ const TESTS = [
     press('[data-advance]');
     assert(/^Passam 5 de 5/.test(text('[data-block="all"]').trim()) && !/levam dado embora/.test(text('#permissao')), 'a conta vem antes da aposta, a resposta não');
     press('[data-answer="read"][data-choice="0"]');
-    same([$$('[data-block="read"] .pass').length, $$('[data-block="read"] .deny').length].join(), '3,2');
+    same([$$('[data-block="read"] .pass').length, $$('[data-block="read"] .deny').length].join(), '4,1');
     press('.btn[data-part="1"]');
     const passing = () => [$('[data-passing]').textContent, $('[data-waiting]').textContent, $$('[data-requests] .pass').length].join();
     same(passing(), '5,0,5');
     same($('[data-control="prompt"]').getAttribute('aria-pressed'), 'true', 'a instrução já vem ligada, e passaram todos');
     for (const c of ['query', 'exit', 'discount']) press(`[data-control="${c}"]`);
     same(passing(), '5,2,5');
-    assert(/Enquanto o agente puder mudar o cadastro/.test(text('[data-says]')) && $('[data-advance]').hidden, text('[data-says]'));
+    assert(/Enquanto o agente entrar com o usuário de uma pessoa/.test(text('[data-says]')) && $('[data-advance]').hidden, text('[data-says]'));
     press('[data-control="own"]');
     same(passing(), '0,2,0');
     same(doc().activeElement.dataset.control, 'own', 'o foco fica no controle');
     assert(!$('[data-advance]').hidden && $('[data-show]').hidden);
     press('[data-control="exit"]');
     same(passing(), '2,2,2');
+    press('[data-control="exit"]');
+    press('[data-control="query"]');
+    same($$('.gd-score p').map((p) => p.textContent.replace(/\s+/g, ' ').trim()).join(' | '), '1pedido passa meta: nenhum | 1das 4 tarefas espera alguém as outras, ele faz sozinho');
     press('[data-show]');
     same(passing(), '0,2,0');
     press('[data-advance]');
@@ -3074,6 +3147,15 @@ const TESTS = [
       await ready();
       noOverflow();
       if (width > 720) assert(doc().scrollingElement.scrollHeight <= height + 1, `${page} ${at}: só a folha rola`);
+      const foot = $('.gd-foot');
+      if (foot && width > 720) {
+        // Nada das listas aparece embaixo da barra, com a folha no alto ou no meio.
+        const main = $('.review-main');
+        for (const y of [0, 120]) {
+          main.scrollTop = y;
+          assert(foot.getBoundingClientRect().bottom >= main.getBoundingClientRect().bottom - 1, `a barra encosta embaixo: ${foot.getBoundingClientRect().bottom} de ${main.getBoundingClientRect().bottom}`);
+        }
+      }
       for (const p of $$('.gd-score p')) assert(p.scrollWidth <= p.clientWidth && p.querySelector('b').getBoundingClientRect().right <= p.querySelector('span').getBoundingClientRect().left + 1, 'o placar não cobre o texto');
     }
     for (const page of Object.keys(views)) {
@@ -3100,6 +3182,11 @@ const TESTS = [
     box().querySelector('[data-tutor]').click();
     await until(() => box().querySelector('[data-tutor-box]').open, 'sem poder copiar, o texto abre na tela');
     assert(box().querySelector('pre').textContent === copied && !box().querySelector('pre b'), 'como texto, nunca como marcação');
+    // Com o texto aberto, tirar um nome da resposta tira também do que está à vista.
+    type($('[data-note="explica-rag"]'), `${LONG} O Fulano pediu.`);
+    assert(/O Fulano pediu/.test(box().querySelector('pre').textContent));
+    type($('[data-note="explica-rag"]'), `${LONG} Um cliente pediu.`);
+    assert(/Um cliente pediu/.test(box().querySelector('pre').textContent) && !/Fulano/.test(box().textContent), 'o nome não fica para trás');
     for (const p of RUBRICS['explica-rag']) $(`[data-item="explica-rag"] [data-point="${p.id}"]`).click();
     assert(!box().querySelector('[data-tutor]'), 'com tudo escrito, não há o que perguntar');
   }],

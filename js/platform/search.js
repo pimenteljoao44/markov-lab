@@ -18,21 +18,23 @@ function singulars(w) {
   return out;
 }
 
-export const KIND_LABEL = { fase: 'Fase', modulo: 'Módulo', termo: 'Termo', lab: 'Laboratório', aula: 'Aula', leitura: 'Leitura', pratica: 'Prática', entrega: 'Entrega', explica: 'Explique' };
+export const KIND_LABEL = { fase: 'Fase', modulo: 'Módulo', termo: 'Termo', experiencia: 'Experiência', lab: 'Laboratório', aula: 'Aula', leitura: 'Leitura', pratica: 'Prática', entrega: 'Entrega', explica: 'Explique' };
 
 /**
  * Cada entrada diz o que é, onde fica e para onde levar a pessoa (`go`): um item da trilha ou uma fase.
- * Termos de revisão levam ao primeiro item do módulo a que pertencem.
+ * Termos de revisão levam ao primeiro item do módulo a que pertencem. O que se tenta antes de estudar (`start`) tem página
+ * própria. Os cartões que falam de uma experiência só entram depois dela (`opened`): a resposta deles é a conclusão dela.
  */
-export function buildIndex({ phases, labs, terms }) {
+export function buildIndex({ phases, labs, terms, opened = new Set() }) {
   const entries = [];
   const moduleInfo = new Map();
   for (const phase of phases) {
     entries.push({ kind: 'fase', title: `Fase ${phase.num}: ${phase.title}`, text: `${phase.goal} ${phase.deliverable}`, where: 'Trilha', go: { type: 'phase', id: phase.id } });
     for (const module of phase.modules) {
       const where = `Fase ${phase.num}`;
-      moduleInfo.set(module.id, { where: `${where} · ${module.title}`, first: module.items[0].id });
+      moduleInfo.set(module.id, { where: `${where} · ${module.title}`, first: module.items[0].id, start: module.start });
       entries.push({ kind: 'modulo', title: module.title, text: module.problem, where, go: { type: 'item', id: module.items[0].id } });
+      if (module.start) entries.push({ kind: 'experiencia', title: module.start.title, text: module.start.about, tags: module.start.tags, where: `${where} · ${module.title}`, go: { type: 'page', href: module.start.href } });
       for (const item of module.items) {
         const lab = item.kind === 'lab' ? labs[item.lab] : null;
         entries.push({ kind: item.kind, title: lab ? lab.title : item.title, text: lab ? lab.blurb : item.note || '', tags: lab?.tags, where: `${where} · ${module.title}`, go: { type: 'item', id: item.id } });
@@ -41,7 +43,9 @@ export function buildIndex({ phases, labs, terms }) {
   }
   for (const card of terms) {
     const info = moduleInfo.get(card.module);
-    if (info) entries.push({ kind: 'termo', title: card.q, text: card.a, tags: card.tags, answer: card.a, where: info.where, go: { type: 'item', id: info.first } });
+    if (!info || (card.after && !opened.has(card.after))) continue;
+    const go = card.after ? { type: 'page', href: info.start.href } : { type: 'item', id: info.first };
+    entries.push({ kind: 'termo', title: card.q, text: card.a, tags: card.tags, answer: card.a, where: info.where, go });
   }
   return entries.map((entry) => ({ ...entry, _t: fold(entry.title), _x: fold(entry.text), _tw: words(entry.title), _xw: words(entry.text), _tags: words(entry.tags) }));
 }

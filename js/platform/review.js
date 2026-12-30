@@ -154,6 +154,13 @@ export function whenText(days) {
   return days === 1 ? 'amanhã' : `em ${days} dias`;
 }
 
+/** Na página de uma experiência, quando as perguntas dela voltam. Diz o que está no cronograma, e não um prazo de cabeça. */
+export function reunionText(cards, review, today) {
+  const dues = cards.flatMap((card) => (review.cards[card.id] ? [daysBetween(today, review.cards[card.id].due)] : []));
+  const days = dues.length ? Math.min(...dues) : REUNION;
+  return days <= 0 ? 'Já há pergunta sobre isto na sua revisão, com outro caso.' : `Perguntas sobre isto voltam na sua revisão ${whenText(days)}, com outro caso.`;
+}
+
 /**
  * O primeiro dia futuro em que haverá o que revisar, ou null quando não há nada pela frente.
  * Cartão novo que sobrou da cota de hoje entra amanhã: sem contar com ele, a tela mandaria a pessoa

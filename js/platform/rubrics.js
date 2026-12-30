@@ -86,7 +86,7 @@ export const RUBRICS = {
   'explica-seguranca': [
     point('caminho', 'Conta o caminho do ataque com as três: o texto de fora dá a ordem, o agente lê o dado e age ou manda para fora.', 'tres-juntas'),
     point('tirar', 'Mostra o que muda quando se tira cada uma, e não só que "é arriscado".', 'tres-juntas'),
-    point('corte', 'Escolhe uma para cortar primeiro e diz o motivo num caso concreto.', 'tres-juntas'),
+    point('corte', 'Diz por qual das três começa, o que tira dela e por quê, num caso concreto.', 'tres-juntas'),
     point('prompt', 'Faz o corte na permissão, e diz por que escrever no prompt "ignore ordens maliciosas" não basta.', 'injecao-defesa'),
     point('so-ler', 'Conta que agir inclui mandar algo para fora: um agente que só lê ainda pode vazar.', 'vazamento'),
   ],

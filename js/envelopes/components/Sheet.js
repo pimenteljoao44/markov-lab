@@ -102,10 +102,10 @@ const DRAW = [first, second, third];
 const crowdOf = { small: [T.SMALL, T.OPENED.small], big: [T.BIG, T.OPENED.big] };
 
 export class Sheet extends StorySheet {
-  /** exit() → { href, label }: para onde a pessoa vai quando termina. */
-  constructor(el, store, { exit, onDone, newSeed }) {
+  /** exit() → { href, label }: para onde a pessoa vai quando termina. reunion() → quando as perguntas disto voltam na revisão. */
+  constructor(el, store, { exit, onDone, reunion, newSeed }) {
     super(el, store, { story, noun: 'Envelope', done: 'aberto', onDone });
-    Object.assign(this, { exit, newSeed });
+    Object.assign(this, { exit, reunion, newSeed });
     el.addEventListener('input', (e) => e.target.id === 'ev-cases' && this.pocket());
     window.addEventListener('resize', () => this.crowds());
   }
@@ -122,7 +122,7 @@ export class Sheet extends StorySheet {
   end(i) {
     if (i < 2) return `<p class="ev-next"><button type="button" class="btn btn-primary" data-part="${i + 1}">${i ? 'Seguir: o trimestre seguinte' : `Seguir: ${T.big(T.BIG)} clientes`}</button> <a class="text-btn" href="index.html">Parar aqui</a><small>O próximo fica guardado.</small></p>`;
     const out = this.exit();
-    return `<p class="ev-next"><a class="btn btn-primary" href="${out.href}" data-exit>${out.label}</a> <button type="button" class="text-btn" data-restart>Começar de novo</button><small>Daqui a três dias, duas perguntas sobre isto voltam na sua revisão, com outro caso. Os três envelopes são sempre os mesmos; os 50 de cada vez, não.</small></p>`;
+    return `<p class="ev-next"><a class="btn btn-primary" href="${out.href}" data-exit>${out.label}</a> <button type="button" class="text-btn" data-restart>Começar de novo</button><small>${this.reunion()} Os três envelopes são sempre os mesmos; os 50 de cada vez, não.</small></p>`;
   }
 
   drawn({ block: fresh, stepped }) {

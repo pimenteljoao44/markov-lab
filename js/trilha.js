@@ -5,6 +5,7 @@ import { buildIndex } from './platform/search.js';
 import { allPhases, allItems } from './platform/syllabus.js';
 import { LABS } from './platform/labs.js';
 import { TERMS } from './platform/cards.js';
+import { openedExperiences } from './platform/progress.js';
 import { initShortcuts } from './platform/Shortcuts.js';
 import { initSiteNav } from './platform/SiteNav.js';
 
@@ -12,11 +13,15 @@ const $ = (id) => document.getElementById(id);
 const trail = new Trail($('phases'), $('trail-side'), $('trail-tools'), $('session'));
 initSiteNav();
 
-// Procurar: leva até o item na trilha (abrindo a fase) ou até a fase.
+// Procurar: leva até o item na trilha (abrindo a fase), até a fase ou à página de uma experiência.
 const palette = new Palette({
-  index: buildIndex({ phases: allPhases(), labs: LABS, terms: TERMS }),
+  index: buildIndex({ phases: allPhases(), labs: LABS, terms: TERMS, opened: openedExperiences() }),
   button: $('btn-search'),
-  onPick: (go) => (go.type === 'phase' ? trail.goToPhase(go.id) : trail.goToItem(go.id)),
+  onPick: (go) => {
+    if (go.type === 'page') location.href = go.href;
+    else if (go.type === 'phase') trail.goToPhase(go.id);
+    else trail.goToItem(go.id);
+  },
 });
 
 /**

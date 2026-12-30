@@ -30,8 +30,9 @@
 [aria-pressed="true"] .gd-switch { background: var(--ink); }
 [aria-pressed="true"] .gd-switch::after { left: 17px; }
 .ev-sheet .gd-about { min-height: 84px; font-size: 14px; }
-/* Quem liga um controle precisa ver o que mudou, e o que fazer, sem descer até o fim das listas. */
-.gd-foot { position: sticky; bottom: 0; display: flex; grid-column: 1 / -1; align-items: center; justify-content: space-between; gap: 4px 18px; margin-top: 8px; padding: 6px 0; border-top: 1.5px solid var(--line); background: var(--card); }
+/* Quem liga um controle precisa ver o que mudou, e o que fazer, sem descer até o fim das listas. O valor negativo é o
+   respiro de baixo da folha (.review-main): sem ele, uma tira das listas apareceria embaixo da barra. */
+.gd-foot { position: sticky; bottom: -24px; display: flex; grid-column: 1 / -1; align-items: center; justify-content: space-between; gap: 4px 18px; margin-top: 8px; padding: 6px 0; border-top: 1.5px solid var(--line); background: var(--card); }
 .ev-sheet .gd-says { min-height: 24px; margin: 0; font-weight: 700; }
 .gd-go { display: flex; flex: none; align-items: center; min-height: 44px; }
 .ev-sheet .gd-go, .ev-sheet .gd-go .btn { margin-top: 0; }
@@ -42,7 +43,7 @@
   .ev-sheet .gd-score p { gap: 7px; padding: 5px 8px; font-size: 12.5px; }
   .gd-score small { display: block; }
   .ev-sheet .gd-about { min-height: 0; }
-  .gd-foot { display: block; padding: 2px 0 6px; }
+  .gd-foot { bottom: 0; display: block; padding: 2px 0 6px; }
   .ev-sheet .gd-says { min-height: 42px; margin-top: 6px; font-size: 14px; }
   .gd-control { scroll-margin-bottom: 120px; }
 }

@@ -7,7 +7,7 @@ import { StorySheet, ask, block, reply } from '../../platform/StorySheet.js';
 const names = T.CULPRITS.map((label) => ({ label }));
 const quote = (who, text) => `<p class="rg-line"><b>${who}</b> ${text}</p>`;
 const chunk = (t) => `<div class="rg-chunk"><p class="ev-label">O trecho entregue ao modelo: ${t.name}</p><p>${t.text.join(' ')}</p></div>`;
-const manual = () => `<details class="rg-manual"><summary>Procurar no manual</summary>${T.TOPICS.map((t) => `<p><b>${t.name}.</b> ${t.text.join(' ')}</p>`).join('')}</details>`;
+const manual = () => `<details class="rg-manual"><summary>Procurar no manual</summary><p class="ev-note">${T.VERSION}</p>${T.TOPICS.map((t) => `<p><b>${t.name}.</b> ${t.text.join(' ')}</p>`).join('')}</details>`;
 
 function caseHtml(s, k) {
   const c = T.CASES[k];
@@ -55,9 +55,22 @@ function second(s, step) {
 
 const RULER = 0.6;
 const at = (v) => `${(100 * v) / RULER}%`;
-/** A régua das notas em duas linhas: as que acharam certo, em cima; as que não têm resposta, embaixo. */
-const ruler = () => `<div class="rg-ruler">${[['right', `Achou o trecho certo (${T.TOTALS.right})`], ['none', `O manual não responde (${T.TOTALS.none})`]]
-  .map(([kind, label]) => `<p class="ev-label">${label}</p><div class="rg-track ${kind}" aria-hidden="true">${T.SCORES.filter((x) => x.kind === kind).map((x) => `<i data-dot="${x.score}" style="left:${at(x.score)}"></i>`).join('')}<b data-floor-line></b></div>`)
+/** Notas mais próximas que isto se cobririam na tela do celular. */
+const APART = 0.025;
+/** Uma linha da régua. Os pontos que se cobririam sobem para o primeiro degrau livre: onze têm de parecer onze. */
+function track(kind) {
+  const last = []; // a última nota posta em cada degrau
+  const dots = T.SCORES.filter((x) => x.kind === kind).sort((a, b) => a.score - b.score).map(({ score }) => {
+    const free = last.findIndex((v) => score - v >= APART);
+    const step = free < 0 ? last.length : free;
+    last[step] = score;
+    return `<i data-dot="${score}" style="left:${at(score)};--step:${step}"></i>`;
+  });
+  return `<div class="rg-track ${kind}" style="--rows:${last.length}" aria-hidden="true">${dots.join('')}<b data-floor-line></b></div>`;
+}
+/** A régua das notas em três linhas: as que acharam certo, com cada jeito de perguntar, e as que não têm resposta. */
+const ruler = () => `<div class="rg-ruler">${[['right', `Achou o trecho certo, com as perguntas de quem fez o manual (${T.TOTALS.right})`], ['client', `Achou o trecho certo, com as palavras do cliente (${T.TOTALS.client})`], ['none', `O manual não responde (${T.TOTALS.none})`]]
+  .map(([kind, label]) => `<p class="ev-label">${label}</p>${track(kind)}`)
   .join('')}</div>`;
 
 function third(s, step) {
@@ -65,12 +78,13 @@ function third(s, step) {
   const out = [block('bet', `<h2>Veio um trecho. A resposta está nele?</h2>
     ${quote('O cliente perguntou:', 'Posso estender a garantia por mais um ano?')}${quote('O assistente respondeu:', 'Sim, por mais um ano.')}${chunk(topic)}
     <p>O manual fala de garantia, mas não de estender a garantia. Aqui não há um culpado só. No manual, alguém precisa decidir a regra e escrever. No assistente, ele precisa dizer que não encontrou.</p>
-    <p>Cada trecho vem com uma nota: o quanto ele se parece com a pergunta. Juntamos quatro perguntas assim, do assunto certo e sem resposta.</p>
+    <p>Cada trecho vem com uma nota: o quanto ele se parece com a pergunta. Juntamos quatro perguntas assim, que o manual não responde.</p>
     ${ask(s, 'floor', 'Exigindo uma nota mínima, dá para barrar as quatro?', T.FLOOR, { skip: true })}`)];
-  if (step >= 1) out.push(block('floor', `<p class="ev-big">${T.strictSays}</p>${reply(T.FLOOR, s.bets.floor)}${ruler()}
+  if (step >= 1) out.push(block('floor', `<p class="ev-big">${T.strictSays}</p>${reply(T.FLOOR, s.bets.floor)}<p>${T.clientFloor}</p>${ruler()}
     <p class="rg-slide"><label for="rg-floor">Nota mínima: <b data-floor-value></b></label><input id="rg-floor" type="range" min="0" max="0.6" step="0.01"></p>
     <p class="rg-score" role="status" data-floor-says></p>
-    <p class="ev-lesson"><mark>${T.lessonScore}</mark></p><p>${T.notFound}</p><p class="ev-note">${T.empty}</p>`),
+    <p class="rg-line"><b>As quatro que o manual não responde</b>, e o que a busca trouxe:</p><ul class="rg-none">${T.NONE_ROWS.map((r) => `<li>${r.ask} <small>Trouxe “${r.topic}”, com nota ${r.score}.</small></li>`).join('')}</ul>
+    <p class="ev-lesson"><mark>${T.lessonScore}</mark></p><p>${T.sameWord}</p><p>${T.notFound}</p><p class="ev-note">${T.empty}</p>`),
     block('closing', `<div class="ev-work"><h3>No trabalho</h3><p>Antes de confiar num assistente que lê o seu manual, pergunte:</p>
       <ol class="ev-points"><li><b>Quais são as doze perguntas de resposta conhecida?</b> Com as palavras de quem pergunta.</li><li><b>E as quatro que o manual não responde?</b> O que ele faz com elas?</li><li><b>Alguém abre o trecho citado</b> e confere se ele diz o que a resposta diz? Em quantas respostas por semana?</li><li><b>Quando a regra muda, quem troca o manual?</b> E em quantos dias?</li></ol></div>`));
   return out;
@@ -145,7 +159,7 @@ export class Sheet extends StorySheet {
     if (this.open === null) box.innerHTML = '<p class="ev-note">Toque numa pergunta para ver o que veio.</p>';
     else {
       const d = T.detail(this.open, set);
-      box.innerHTML = `${quote(`Pergunta ${this.open + 1}:`, d.ask)}${quote('Veio:', d.found.length ? d.found.map((x) => `“${x}”`).join(' ') : 'nada. Nenhuma palavra em comum.')}${quote('Devia vir:', `“${d.answer}”`)}`;
+      box.innerHTML = `${quote(`Pergunta ${this.open + 1}:`, d.ask)}${quote('Veio:', d.found.length ? d.found.map((x) => `“${x}”`).join(' ') : 'nada. Nenhuma palavra importante em comum (já, de, para e outras assim não contam).')}${quote('Devia vir:', `“${d.answer}”`)}`;
     }
   }
 

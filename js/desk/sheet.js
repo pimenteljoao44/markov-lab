@@ -72,19 +72,33 @@ export function saveSheet(sheet, storage = localStorage) {
   }
 }
 
-/** As etapas na forma que o motor pede, ou null se algum número não serve. Quem não diz para onde volta, volta à anterior. */
+/** Como a etapa aparece nos textos: pelo nome, ou pela posição quando ainda não tem um. */
+export const named = (step, k) => step.name.trim() || `Etapa ${k + 1}`;
+
+/** Para que posição a etapa `i` volta. Quem não diz para onde volta, volta à anterior. */
+function backTo(steps, i) {
+  const to = steps.findIndex((x) => x.id === steps[i].to);
+  return to < 0 ? Math.max(0, i - 1) : to;
+}
+/** O destino da volta por escrito: a conta depende dele, então a tela e o texto copiado têm de dizer qual é. */
+export function placeOf(steps, i) {
+  const to = backTo(steps, i);
+  return to === i ? 'a própria etapa' : named(steps[to], to);
+}
+
+/** As etapas na forma que o motor pede, ou null se algum número não serve. */
 function toEngine(steps) {
-  const out = steps.map((s, i) => {
-    const to = steps.findIndex((x) => x.id === s.to);
-    return { days: daysOf(s.days), back: backOf(s.back) / 100, to: to < 0 ? Math.max(0, i - 1) : to };
-  });
+  const out = steps.map((s, i) => ({ days: daysOf(s.days), back: backOf(s.back) / 100, to: backTo(steps, i) }));
   return out.some((s) => Number.isNaN(s.days) || Number.isNaN(s.back)) ? null : out;
 }
+
+/** Diferença, em dias, que a tela já chama de igual. */
+export const SAME = 0.05;
 
 /**
  * O que a folha dá: { today, loop, changes: [{ mean, even }] }. `today` é null quando falta número ou quando o pedido
  * ficaria voltando para sempre (`loop`). `even`: quantos, de cada 100, teriam de voltar para o ganho sumir; só existe
- * quando a pessoa mudou os dias e deixou a volta como estava.
+ * quando a pessoa cortou os dias, deixou a volta como estava e há ganho.
  */
 export function results(sheet) {
   const steps = toEngine(sheet.steps);
@@ -100,49 +114,93 @@ export function results(sheet) {
       if (Number.isNaN(days) || Number.isNaN(back)) return { mean: null, even: null };
       const after = average(steps.map((s, k) => (k === i ? { ...s, days, back } : s)));
       const same = Math.abs(back - steps[i].back) < 1e-9 && days < steps[i].days;
-      const even = same && (i > 0 || back > 0) ? evenBack(steps, i, days) : null;
-      return { mean: after ? after.mean : null, loop: !after, even: even === null ? null : Math.max(Math.round(100 * even), Math.floor(100 * back) + 1) };
+      return { mean: after ? after.mean : null, loop: !after, even: same ? evenBack(steps, i, days, SAME) : null };
     }),
   };
 }
 
-const one = (v) => v.toFixed(1).replace('.', ',');
-/** Tira uma etapa. Quem voltava para ela passa a voltar para a anterior a ela, e a tela avisa quais. */
-export function removeStep(sheet, id) {
-  const at = sheet.steps.findIndex((s) => s.id === id);
-  const steps = sheet.steps.filter((s) => s.id !== id);
-  const heir = steps[Math.max(0, at - 1)]?.id ?? 0;
-  const moved = steps.filter((s) => s.to === id).map((s) => s.name);
-  return { sheet: { ...sheet, steps: steps.map((s) => (s.to === id ? { ...s, to: heir } : s)), changes: sheet.changes.filter((c) => c.step !== id) }, moved };
+/** Etapas que prendem o pedido para sempre: as que mais devolvem. Só interessa quando a folha está em `loop`. */
+export function stuck(steps) {
+  const most = Math.max(...steps.map((s) => backOf(s.back) || 0));
+  return steps.filter((s) => backOf(s.back) === most).map((s) => s.id);
 }
 
 /**
- * O texto que se leva. Diz logo que é rascunho, de onde saiu cada número e o que falta: campo vazio aparece como falta.
- * Com algum tempo chutado, a média sai em dias inteiros: uma casa decimal pareceria medida.
+ * Tira uma etapa. Quem voltava para ela passa a voltar para a anterior a ela, e as mudanças que eram nela saem junto.
+ * `moved` e `lost` dizem quem, para a tela avisar.
+ */
+export function removeStep(sheet, id) {
+  const at = sheet.steps.findIndex((s) => s.id === id);
+  if (at < 0) return { sheet, moved: [], lost: [] };
+  const left = sheet.steps.filter((s) => s.id !== id);
+  const heir = left[Math.max(0, at - 1)]?.id ?? 0;
+  const steps = left.map((s) => (s.to === id ? { ...s, to: heir } : s));
+  // Volta para ela quem a escolheu e quem deixou "a anterior", se ela era a anterior.
+  const moved = sheet.steps.flatMap((s, k) => (k !== at && backOf(s.back) > 0 && backTo(sheet.steps, k) === at ? [named(s, left.indexOf(s))] : []));
+  const lost = sheet.changes.flatMap((c, k) => (c.step === id ? [c.what.trim() || `Mudança ${k + 1}`] : []));
+  return { sheet: { ...sheet, steps, changes: sheet.changes.filter((c) => c.step !== id) }, moved, lost };
+}
+
+/**
+ * Desfaz uma retirada sem perder o que se escreveu depois dela: volta o que saiu, e o resto fica como está agora.
+ * before e after: a folha logo antes e logo depois da retirada.
+ */
+export function putBack(now, before, after) {
+  const rows = (list) => before[list].map((old) => {
+    const mine = now[list].find((x) => x.id === old.id);
+    if (!mine) return old;
+    const then = after[list].find((x) => x.id === old.id);
+    return list === 'steps' && mine.to === then?.to ? { ...mine, to: old.to } : mine;
+  });
+  return { ...now, steps: rows('steps'), changes: rows('changes') };
+}
+
+const one = (v) => v.toFixed(1).replace('.', ',');
+
+/** O que a mudança supõe, de quanto para quanto. Sem isto, quem recebe o texto não tem como refazer nem contestar a conta. */
+function supposes(steps, c) {
+  const i = steps.findIndex((s) => s.id === c.step);
+  const now = steps[i];
+  const [days, was] = [c.days.trim(), now.days.trim()];
+  const [back, before] = [backOf(c.back), backOf(now.back)];
+  const speed = daysOf(days) === daysOf(was) ? `${days} dias por passagem, como hoje` : `de ${was} para ${days} dias por passagem`;
+  const again = back > 0 ? `voltam ${c.back.trim()} de cada 100 para ${placeOf(steps, i)}` : 'ninguém volta';
+  return `${speed}; ${again}${back === before ? ', como hoje' : ` (hoje, ${before > 0 ? now.back.trim() : 'ninguém'})`}`;
+}
+
+/**
+ * O texto que se leva. Diz logo que é rascunho, de onde saiu cada número, o que cada mudança supõe e o que falta: campo
+ * vazio aparece como falta. Com algum tempo chutado, a média sai em dias inteiros: uma casa decimal pareceria medida.
  */
 export function memo(sheet, day) {
   const r = results(sheet);
-  const name = (id) => sheet.steps.find((s) => s.id === id)?.name.trim() || 'etapa sem nome';
-  const guessed = sheet.steps.some((s) => s.source === 'chutei');
-  const near = (v) => (guessed ? `perto de ${Math.round(v)} ${Math.round(v) === 1 ? 'dia' : 'dias'}` : `${one(v)} dias`);
+  const { steps } = sheet;
+  const guessed = steps.some((s) => s.source === 'chutei');
   const shown = (v) => (guessed ? Math.round(v) : Number(v.toFixed(1)));
+  const near = (v) => (shown(v) === 0 ? 'menos de um dia' : guessed ? `perto de ${shown(v)} ${shown(v) === 1 ? 'dia' : 'dias'}` : `${one(v)} dias`);
   const missing = (v, what) => v.trim() || what;
   const head = sheet.touched ? 'RASCUNHO PARA CONVERSA' : 'EXEMPLO INVENTADO, não é o nosso processo';
   const lines = [`${head}, ${day.split('-').reverse().join('/')}`, '', 'Nada aqui foi medido depois de uma mudança. É conta feita com os tempos abaixo.', ''];
   lines.push('O processo hoje, em dias úteis cada vez que passa por uma etapa:');
-  for (const s of sheet.steps) {
+  steps.forEach((s, k) => {
     const back = backOf(s.back);
-    lines.push(`- ${s.name.trim() || 'etapa sem nome'}: ${Number.isNaN(daysOf(s.days)) ? 'falta preencher' : s.days.trim()}${back > 0 ? `; de cada 100, ${s.back.trim()} voltam${s.to ? ` para ${name(s.to)}` : ''}` : ''} (${SOURCES[s.source]})`);
-  }
+    const again = Number.isNaN(back) ? '; falta dizer quantos voltam' : back > 0 ? `; de cada 100, ${s.back.trim()} voltam para ${placeOf(steps, k)}` : '';
+    lines.push(`- ${named(s, k)}: ${Number.isNaN(daysOf(s.days)) ? 'falta preencher' : s.days.trim()}${again} (${SOURCES[s.source]})`);
+  });
   if (r.today === null) return [...lines, '', r.loop ? 'Do jeito que está, o pedido voltaria para sempre. Falta conferir quantos voltam.' : 'Falta preencher algum número para a conta sair.', ''].join('\n');
   lines.push('', `Tempo médio do pedido inteiro, contando as voltas: ${near(r.today)}.`);
   sheet.changes.forEach((c, k) => {
-    const { mean, even } = r.changes[k];
-    lines.push('', `${k + 1}. ${missing(c.what, 'Mudança sem nome')}, em ${name(c.step)}`);
-    if (mean === null) lines.push('   Falta preencher os números desta mudança.');
-    // Meio dia, com tempo chutado: abaixo disso o arredondamento inventaria um dia de diferença, ou esconderia um que há.
-    else if (shown(mean) === shown(r.today) || Math.abs(mean - r.today) < (guessed ? 0.5 : 0.05)) lines.push(`   Tempo médio: ${near(mean)}. Diferença pequena demais para estes números.`);
-    else lines.push(`   Tempo médio: ${near(mean)}${even === null ? '.' : `, se os que voltam não aumentarem. Com ${even} de cada 100 voltando, o ganho some.`}`);
+    const { mean, even, loop } = r.changes[k];
+    const i = steps.findIndex((s) => s.id === c.step);
+    lines.push('', `${k + 1}. ${missing(c.what, 'Mudança sem nome')}, em ${named(steps[i], i)}`);
+    if (mean === null && !loop) lines.push('   Falta preencher os números desta mudança.');
+    else {
+      lines.push(`   Supõe ${supposes(steps, c)}.`);
+      if (loop) lines.push('   Com tantos voltando, o pedido não termina nunca.');
+      // Meio dia, com tempo chutado: abaixo disso o arredondamento inventaria um dia de diferença, ou esconderia um que há.
+      else if (shown(mean) === shown(r.today) || Math.abs(mean - r.today) < (guessed ? 0.5 : SAME)) lines.push(`   Tempo médio, se for assim: ${near(mean)}. Diferença pequena demais para estes números.`);
+      else lines.push(`   Tempo médio, se for assim: ${near(mean)}.${even === null ? '' : ` Com ${even} de cada 100 voltando para ${placeOf(steps, i)}, o ganho some.`}`);
+    }
     lines.push(`   Custo: ${missing(c.cost, 'falta pedir')}. Quem faz: ${missing(c.who, 'falta definir')}.`);
   });
   lines.push('', 'O que a conta não vê: fila na etapa seguinte, erro novo que a mudança crie, pedidos muito diferentes entre si.', 'Antes de decidir: medir pedidos nossos, antes e depois, do mesmo jeito.', '');

@@ -32,5 +32,5 @@ export const QUESTIONS = [
   ['Produto danificado', 'A mercadoria chegou quebrada. O que eu faço?', 'A mercadoria chegou quebrada. O que eu faço?'],
 ].map(([start, ask, client]) => ({ answer: at(start), ask, client }));
 
-/** Perguntas do assunto certo com um detalhe que o manual não traz. São as que enganam. */
+/** Perguntas que o manual não responde e que mesmo assim trazem um trecho parecido. São as que enganam. */
 export const NO_ANSWER = ['Aceitam cartão de crédito?', 'Quanto custa a entrega na capital?', 'Qual é o limite de crédito de um cliente novo?', 'Posso estender a garantia por mais um ano?'];

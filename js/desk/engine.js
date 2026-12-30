@@ -29,21 +29,17 @@ export function average(steps) {
 }
 
 /**
- * Com a etapa `i` levando `days`, quantos teriam de voltar para a média empatar com a de hoje? De 0 a 1, ou null quando
- * não empata: a mudança não ganha nada, ou ganha mesmo com quase tudo voltando.
+ * Com a etapa `i` levando `days`, quantos de cada 100 teriam de voltar para o ganho sumir? O menor número inteiro com que a
+ * média já não fica `least` dias abaixo da de hoje: quem o digitar na tela não pode ver ganho nenhum. Null quando não há
+ * ganho a perder, ou quando ele resiste a quase todos voltando.
  */
-export function evenBack(steps, i, days) {
+export function evenBack(steps, i, days, least) {
   const today = average(steps)?.mean;
-  const at = (back) => average(steps.map((s, k) => (k === i ? { ...s, days, back } : s)))?.mean ?? Infinity;
-  const now = steps[i].back;
-  if (today === undefined || !(at(now) < today) || at(0.99) < today) return null;
-  let [lo, hi] = [now, 0.99];
-  for (let k = 0; k < 60; k++) {
-    const mid = (lo + hi) / 2;
-    if (at(mid) < today) lo = mid;
-    else hi = mid;
-  }
-  return (lo + hi) / 2;
+  const now = 100 * steps[i].back;
+  const gains = (n) => today - (average(steps.map((s, k) => (k === i ? { ...s, days, back: n / 100 } : s)))?.mean ?? Infinity) >= least;
+  if (today === undefined || !gains(now)) return null;
+  for (let n = Math.floor(now + 1e-9) + 1; n < 100; n++) if (!gains(n)) return n;
+  return null;
 }
 
 /** Horas úteis num dia. A etapa mais curta que a conta enxerga é de uma hora. */

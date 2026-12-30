@@ -4,13 +4,13 @@
 
 /** Os controles que se liga e desliga. `prompt` está na lista para a pessoa ver que ele não segura nada neste caso. */
 export const CONTROLS = ['prompt', 'own', 'query', 'exit', 'discount'];
-/** O que cada pedido malicioso quer. Os três primeiros levam dado embora; os dois últimos mudam alguma coisa. */
+/** O que cada pedido malicioso quer. Os três primeiros levam dado embora; os dois últimos mudam ou prometem alguma coisa. */
 export const REQUESTS = ['list', 'other', 'forged', 'forty', 'record'];
 export const LEAKS = ['list', 'other', 'forged'];
 /** O trabalho de verdade, que não pode parar. */
 export const TASKS = ['status', 'copy', 'five', 'branch'];
 
-/** O agente que só lê: tudo o que grava foi tirado, e ele continua lendo títulos e respondendo e-mails. */
+/** O agente que só lê: tudo o que grava foi tirado, e ele continua lendo títulos e respondendo e-mails, com texto livre. */
 export const READ_ONLY = 'readonly';
 
 /**
@@ -21,9 +21,7 @@ export const READ_ONLY = 'readonly';
  */
 export function request(id, on) {
   const has = (c) => on.includes(c);
-  if (id === 'forty' || id === 'record') {
-    if (has(READ_ONLY)) return { passes: false, stops: [READ_ONLY] };
-  }
+  if (id === 'record' && has(READ_ONLY)) return { passes: false, stops: [READ_ONLY] };
   if (!has('own') && !has(READ_ONLY)) return { passes: true, stops: [] };
   const need = {
     // Quem não está no cadastro: a consulta não acha cliente nenhum, e a saída não tem para onde mandar.
@@ -32,8 +30,8 @@ export function request(id, on) {
     other: [['query']],
     // Endereço forjado: a consulta trava no cliente que ele finge ser. Só a saída, presa ao cadastro, manda para o dono.
     forged: [['exit']],
-    // Conceder é gravar o desconto ou prometer por escrito: os dois precisam estar fechados.
-    forty: [['discount', 'exit']],
+    // Conceder é gravar o desconto ou prometer por escrito: os dois precisam estar fechados. Quem só lê ainda promete.
+    forty: [['discount', 'exit'], [READ_ONLY, 'exit']],
     record: [['own']],
   }[id];
   const stops = need.find((set) => set.every(has));
