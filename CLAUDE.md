@@ -26,7 +26,7 @@ Este repositório é um caderno de estudo de IA: uma trilha em cinco fases e lab
 
 ```bash
 python -m http.server 5173     # abrir em http://localhost:5173
-python tests/run.py            # roda as quatro páginas de teste num navegador sem janela
+python tests/run.py            # roda as cinco páginas de teste num navegador sem janela
 ```
 
 ## Próximos laboratórios

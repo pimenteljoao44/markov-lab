@@ -8,12 +8,14 @@ import { envelopesDone } from '../envelopes/progress.js';
 import { REVIEW_KEY, LOG_KEY, buildDeck, ensureStates, loadReview, saveReview } from './review.js';
 
 export const TRAIL_KEY = 'trilha:v1';
+/** Textos escritos em dois aparelhos ao mesmo tempo: um ficou no campo, e o outro espera aqui (veja sync/merge.js). */
+export const OTHERS_KEY = 'trilha:outras';
 /** Quais fases estão abertas na tela. É preferência de exibição, não progresso: fica fora da cópia. */
 export const TRAIL_UI_KEY = 'trilha:ui';
 /** Uma explicação com menos que isso ainda é um título, não um entendimento. */
 export const MIN_EXPLAIN = 80;
 /** Tudo que a própria trilha guarda e a cópia de segurança leva: progresso, cronograma de revisão, dias de estudo, autocorreção e entregas. */
-const OWN_KEYS = [TRAIL_KEY, REVIEW_KEY, LOG_KEY, WORK_KEY];
+const OWN_KEYS = [TRAIL_KEY, REVIEW_KEY, LOG_KEY, WORK_KEY, OTHERS_KEY];
 
 function read(storage, key) {
   try {
@@ -161,21 +163,33 @@ export function syncReview(trail, today, storage = localStorage) {
 /** Todas as chaves que a plataforma usa: as da trilha e as de cada laboratório. */
 const platformKeys = () => [...OWN_KEYS, ...Object.values(LABS).flatMap((lab) => lab.storage || [])];
 
+/**
+ * O aviso `storage` traz qualquer chave do domínio: de outro projeto, de um ajuste de tela. Só estas mudam o que a trilha e a
+ * revisão mostram. `null` é o aviso de quem limpou tudo.
+ */
+export const isProgressKey = (key) => key === null || key === TRAIL_UI_KEY || platformKeys().includes(key);
+
+/** Vazio de propósito: é um recado para a conta (veja `rollback`). Num arquivo, apagaria essa parte do caderno de quem o abrisse. */
+const EMPTIED = '{}';
+
 /** Tudo que a plataforma guarda neste navegador, para levar a outro computador ou guardar cópia. */
 export function exportAll(storage = localStorage) {
   const data = {};
   for (const key of platformKeys()) {
     const raw = storage.getItem(key);
-    if (raw !== null) data[key] = raw;
+    if (raw !== null && raw !== EMPTIED) data[key] = raw;
   }
   return { format: 'caderno-ia', version: 1, data };
 }
 
-/** Volta exatamente ao que exportAll guardou: o que não existia naquele momento é apagado. Serve só para desfazer. */
+/**
+ * Volta exatamente ao que exportAll guardou. Serve só para desfazer. O que não existia fica vazio, em vez de sumir: para a
+ * conta, chave ausente é aparelho novo, que precisa receber tudo de volta, e vazia é alguém que tirou de propósito.
+ */
 export function rollback(copy, storage = localStorage) {
   for (const key of platformKeys()) {
     if (key in copy.data) storage.setItem(key, copy.data[key]);
-    else storage.removeItem(key);
+    else if (storage.getItem(key) !== null) storage.setItem(key, EMPTIED);
   }
 }
 
@@ -190,7 +204,7 @@ export function importAll(file, storage = localStorage) {
   const before = exportAll(storage);
   let restored = 0;
   for (const [key, raw] of Object.entries(file.data)) {
-    if (!allowed.has(key) || typeof raw !== 'string') continue;
+    if (!allowed.has(key) || typeof raw !== 'string' || raw === EMPTIED) continue;
     try {
       JSON.parse(raw);
     } catch {

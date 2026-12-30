@@ -7,8 +7,9 @@ import { LABS } from './labs.js';
 import { envelopesDone, envelopesStarted } from '../envelopes/progress.js';
 import {
   loadTrail, saveTrail, itemProgress, labProgress, labEssential, phaseProgress, overallProgress, nextStep,
-  exportAll, importAll, rollback, notesMarkdown, syncReview, trailText, MIN_EXPLAIN, TRAIL_KEY, TRAIL_UI_KEY,
+  exportAll, importAll, rollback, notesMarkdown, syncReview, trailText, isProgressKey, MIN_EXPLAIN, TRAIL_KEY, TRAIL_UI_KEY,
 } from './progress.js';
+import { setAside, overwritten } from './sync/others.js';
 import { todaySteps, studyLink } from './session.js';
 import { TERMS } from './cards.js';
 import { RUBRICS } from './rubrics.js';
@@ -49,8 +50,8 @@ function saveUi(ui) {
   }
 }
 
-/** O que mudou nesta aba e ainda não foi gravado: marcações { item: ligado? } e quais explicações. */
-const noEdits = () => ({ checks: new Map(), notes: new Set() });
+/** O que mudou nesta aba e ainda não foi gravado: marcações { item: ligado? } e explicações { item: como estava antes }. */
+const noEdits = () => ({ checks: new Map(), notes: new Map() });
 
 export class Trail {
   constructor(listEl, sideEl, toolsEl, sessionEl) {
@@ -95,9 +96,14 @@ export class Trail {
     window.addEventListener('pageshow', (e) => {
       if (e.persisted) this.reload();
     });
-    window.addEventListener('storage', () => this.reload());
+    window.addEventListener('storage', (e) => isProgressKey(e.key) && this.reload());
     window.addEventListener('pagehide', () => this.flush());
     onNewDay(() => this.refresh());
+  }
+
+  /** Há um cursor num campo da trilha? Refazer a lista o tiraria dali, e o que se digitasse em seguida se perderia. */
+  writing() {
+    return document.activeElement?.tagName === 'TEXTAREA' && this.listEl.contains(document.activeElement);
   }
 
   reload() {
@@ -109,7 +115,31 @@ export class Trail {
     this.ui = loadUi();
     if (this.refused) this.ui.backupAt = Math.max(backupAt, this.ui.backupAt);
     this.choices = this.ui.open;
-    this.render();
+    if (this.writing()) this.fill();
+    else this.render();
+  }
+
+  /**
+   * Atualiza a lista sem refazê-la. O campo com o cursor também mostra o que chegou: escondê-lo faria a próxima tecla apagar
+   * o que a pessoa nem viu. O que ela já estava digitando foi gravado antes, em `reload`.
+   */
+  fill() {
+    for (const area of this.listEl.querySelectorAll('[data-note]')) {
+      const text = this.trail.notes[area.dataset.note] || '';
+      if (area.value === text) continue;
+      const [from, to] = [area.selectionStart, area.selectionEnd];
+      area.value = text;
+      if (area === document.activeElement) area.setSelectionRange(from, to);
+    }
+    for (const box of this.listEl.querySelectorAll('[data-check]')) box.checked = this.trail.checks.has(box.dataset.check);
+    this.refresh();
+    // O quadro aberto existe para a pessoa conferir o que vai copiar: não pode mostrar um texto e o botão levar outro.
+    for (const box of this.listEl.querySelectorAll('[data-tutor-box][open]')) this.showTutor(box.dataset.tutorBox);
+    for (const module of allPhases().flatMap((phase) => phase.modules)) {
+      const old = module.start && this.listEl.querySelector(`[data-module="${module.id}"] .mod-start`);
+      const next = old && document.createRange().createContextualFragment(this.startHtml(module.start)).firstChild;
+      if (old && old.textContent !== next.textContent) old.replaceWith(next);
+    }
   }
 
   // ── desenho
@@ -577,8 +607,8 @@ export class Trail {
   setNote(id, text) {
     const before = this.completedPhases();
     this.typed(this.trail.notes[id] || '', text);
+    if (!this.edits.notes.has(id)) this.edits.notes.set(id, this.trail.notes[id] || '');
     this.trail.notes[id] = text;
-    this.edits.notes.add(id);
     this.refresh();
     // Quem tira um nome da resposta com o texto do pedido aberto precisa ver que ele saiu de lá também.
     if (this.listEl.querySelector(`[data-tutor-box="${id}"]`)?.open) this.showTutor(id);
@@ -599,13 +629,23 @@ export class Trail {
   merged() {
     const latest = loadTrail();
     for (const [id, on] of this.edits.checks) latest.checks[on ? 'add' : 'delete'](id);
-    for (const id of this.edits.notes) latest.notes[id] = this.trail.notes[id];
+    for (const id of this.edits.notes.keys()) latest.notes[id] = this.trail.notes[id];
     return latest;
+  }
+
+  /** Outra aba escreveu no mesmo campo? O texto dela é guardado ao lado antes de o daqui entrar no lugar. */
+  keepOthers() {
+    try {
+      setAside(overwritten(this.edits.notes, loadTrail().notes, this.trail.notes, `${TRAIL_KEY}/notes`));
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /** Quando o navegador não deixa guardar (janela anônima, dados desligados), a pessoa precisa saber antes de perder. */
   persist() {
-    const refused = !saveTrail(this.merged());
+    const refused = !this.keepOthers() || !saveTrail(this.merged());
     if (refused) this.warnStorage();
     else {
       this.edits = noEdits();

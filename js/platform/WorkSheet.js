@@ -2,6 +2,7 @@
 // É aqui que o estudo vira algo que a pessoa leva para uma reunião.
 import { escapeHtml } from '../util.js';
 import { saveFile } from './homeScreen.js';
+import { setAside, overwritten } from './sync/others.js';
 import { toast } from '../components/Toast.js';
 import { TEMPLATES, docProgress, docMarkdown } from './templates.js';
 import { WORK_KEY, loadWork, updateWork } from './work.js';
@@ -20,7 +21,7 @@ export class WorkSheet {
       return;
     }
     this.fields = loadWork().docs[itemId] || {};
-    this.edits = new Set(); // campos escritos aqui e ainda não gravados
+    this.edits = new Map(); // campos escritos aqui e ainda não gravados, com o que tinham antes
     this.timer = null;
     this.typed = watchTyping();
     this.render();
@@ -72,8 +73,8 @@ export class WorkSheet {
 
   set(field, text) {
     this.typed(this.fields[field] || '', text);
+    if (!this.edits.has(field)) this.edits.set(field, this.fields[field] || '');
     this.fields[field] = text;
-    this.edits.add(field);
     this.showStatus();
     clearTimeout(this.timer);
     this.timer = setTimeout(() => this.flush(), 400);
@@ -83,9 +84,9 @@ export class WorkSheet {
   flush() {
     clearTimeout(this.timer);
     if (!this.edits.size) return;
-    const ok = updateWork((work) => {
+    const ok = this.keepOthers() && updateWork((work) => {
       const doc = (work.docs[this.id] ||= {});
-      for (const field of this.edits) doc[field] = this.fields[field];
+      for (const field of this.edits.keys()) doc[field] = this.fields[field];
     });
     if (ok) this.edits.clear();
     else if (!this.warned) {
@@ -94,12 +95,24 @@ export class WorkSheet {
     }
   }
 
+  /** Outra aba escreveu no mesmo campo? O texto dela é guardado ao lado antes de o daqui entrar no lugar. */
+  keepOthers() {
+    try {
+      setAside(overwritten(this.edits, loadWork().docs[this.id] || {}, this.fields, `${WORK_KEY}/docs/${this.id}`));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   onOtherTab() {
     const saved = loadWork().docs[this.id] || {};
     for (const area of this.el.querySelectorAll('[data-field]')) {
       const id = area.dataset.field;
       if (this.edits.has(id) || (saved[id] || '') === area.value) continue;
+      const [from, to] = [area.selectionStart, area.selectionEnd];
       this.fields[id] = area.value = saved[id] || '';
+      if (area === document.activeElement) area.setSelectionRange(from, to);
     }
     this.showStatus();
   }

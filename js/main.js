@@ -4,6 +4,7 @@ import { LEVELS } from './levels/index.js';
 import { forLevel } from './challenges/definitions.js';
 import { deepClone, escapeHtml } from './util.js';
 import { saveFile } from './platform/homeScreen.js';
+import { canon, setAside } from './platform/sync/others.js';
 import { vocab } from './vocab.js';
 import { sanitizeChain } from './models/chain.js';
 import { isShareHash, encodeShare, decodeShare } from './models/share.js';
@@ -56,6 +57,20 @@ for (const k of [1, 2, 3]) {
 
 const level = [1, 2, 3].includes(saved.level) ? saved.level : 1;
 const chainFor = (n) => deepClone(chains[n] || LEVELS[n].chain());
+/**
+ * O que a pessoa pode mudar num modelo, lido como ao abrir a página, para o da memória e o gravado se compararem de igual para
+ * igual. A origem e o id dos estados ficam fora: mudam só de abrir o modelo. null: estragado, não é trabalho de ninguém.
+ */
+function contentOf(raw) {
+  try {
+    const { meta, states, matrix } = sanitizeChain(raw);
+    return canon({ meta, matrix, states: states.map((s) => ({ ...s, id: undefined })) });
+  } catch {
+    return null;
+  }
+}
+/** O modelo de cada nível como esta página o abriu ou gravou pela última vez. Igual a isto, ninguém mexeu nele aqui. */
+const untouched = Object.fromEntries([1, 2, 3].map((n) => [n, contentOf(chainFor(n))]));
 
 function firstOpen(lvl, completed) {
   const list = forLevel(lvl);
@@ -93,9 +108,9 @@ restoreHistories(savedUndo);
 const coach = new Coach({ onSeenChange: () => updateNotebookCount() });
 connectCoach(coach);
 const course = new CoursePanel({
-  onProgress() {
+  onProgress(...tags) {
     updateCourseCount();
-    update(null, 'challenge'); // a primeira aula muda a saída do nível 1
+    update(null, 'challenge', ...tags); // a primeira aula muda a saída do nível 1
   },
   onPractice({ level: target, challenge, model, wizard }) {
     if (getState().meta.level !== target) switchLevel(target);
@@ -252,18 +267,31 @@ subscribe((s, t) => {
 update(null, 'chain', 'structure', 'layout', 'level', 'sim', 'challenge');
 
 // ── persistência
+/**
+ * Só o nível em que se mexeu aqui entra por cima do que está gravado, com a pilha de desfazer dele: outra aba pode ter
+ * montado um modelo em outro nível, e o anterior da pessoa talvez só exista na pilha de lá. Se foi no mesmo nível, o modelo
+ * dela é guardado ao lado antes.
+ */
 function saveNow() {
   const s = getState();
   chains[s.meta.level] = deepClone(s.chain);
+  const now = loadSaved();
+  const past = dumpHistories();
+  const mine = [1, 2, 3].filter((n) => chains[n] && contentOf(chains[n]) !== untouched[n]);
+  const perLevel = (here, there) => Object.fromEntries([1, 2, 3].map((n) => [n, (mine.includes(n) ? here[n] : there?.[n]) ?? null]));
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ level: s.meta.level, chains, completed: completedEverywhere(localStorage, STORAGE_KEY, s.challenges.completed), matrixMode: s.ui.matrixMode, undo: dumpHistories() }));
+    const lost = mine.filter((n) => now.chains?.[n] && ![null, untouched[n], contentOf(chains[n])].includes(contentOf(now.chains[n])));
+    setAside(lost.map((n) => ({ path: `${STORAGE_KEY}/chains/${n}`, text: canon(now.chains[n]), whole: true })));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ level: s.meta.level, chains: perLevel(chains, now.chains), completed: completedEverywhere(localStorage, STORAGE_KEY, s.challenges.completed), matrixMode: s.ui.matrixMode, undo: perLevel(past, now.undo ?? past) }));
+    // Desfazer volta ao que se abriu: sem anotar o que acabou de ser gravado, isso pareceria não ter mexido em nada.
+    for (const n of mine) untouched[n] = contentOf(chains[n]);
   } catch {
     /* armazenamento indisponível */
   }
 }
 let saveTimer = null;
 subscribe((s, t) => {
-  if (!(t.has('chain') || t.has('layout') || t.has('level') || t.has('challenge') || t.has('ui'))) return;
+  if (t.has('other-tab') || !(t.has('chain') || t.has('layout') || t.has('level') || t.has('challenge') || t.has('ui'))) return;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     saveTimer = null;

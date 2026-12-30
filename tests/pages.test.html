@@ -28,7 +28,7 @@ import { RAG_KEY, RAG_PARTS } from '../js/retrieval/progress.js';
 import { GUARD_KEY, GUARD_PARTS } from '../js/guard/progress.js';
 import { encodeShare } from '../js/models/share.js';
 import { externalRequests } from './hooks/external.js';
-import { TRAIL_KEY, TRAIL_UI_KEY, MIN_EXPLAIN } from '../js/platform/progress.js';
+import { TRAIL_KEY, TRAIL_UI_KEY, OTHERS_KEY, MIN_EXPLAIN } from '../js/platform/progress.js';
 import { LLM_KEY } from '../js/llm/state.js';
 import { VEC_KEY } from '../js/vectors/state.js';
 import { GRAD_KEY } from '../js/gradient/state.js';
@@ -53,7 +53,7 @@ import { COURSE } from '../js/learn/course.js';
 
 const NOTEBOOK = 'llmlab:caderno';
 const VEC_NOTEBOOK = 'vectorlab:caderno';
-const KEYS = [TRAIL_KEY, TRAIL_UI_KEY, REVIEW_KEY, LOG_KEY, WORK_KEY, CALC_KEY, LLM_KEY, NOTEBOOK, VEC_KEY, VEC_NOTEBOOK, GRAD_KEY, 'gradlab:caderno', ENV_KEY, AGENT_KEY, DESK_KEY, SHEET_KEY, RAG_KEY, GUARD_KEY, 'markovlab:v3', 'markovlab:course', 'markovlab:coach'];
+const KEYS = [TRAIL_KEY, TRAIL_UI_KEY, OTHERS_KEY, REVIEW_KEY, LOG_KEY, WORK_KEY, CALC_KEY, LLM_KEY, NOTEBOOK, VEC_KEY, VEC_NOTEBOOK, GRAD_KEY, 'gradlab:caderno', ENV_KEY, AGENT_KEY, DESK_KEY, SHEET_KEY, RAG_KEY, GUARD_KEY, 'markovlab:v3', 'markovlab:course', 'markovlab:coach'];
 const BASE = new URL('../', location.href).href;
 const out = document.getElementById('out');
 const backup = Object.fromEntries(KEYS.map((k) => [k, localStorage.getItem(k)]));
@@ -672,7 +672,7 @@ const TESTS = [
     assert(whole(await trailIn(files[0])), 'a cópia que o aviso manda guardar leva o que o navegador recusou');
     assert(/Ainda não está guardado/.test(text('[data-item="explica-processos"] [data-note-count]')), 'e o texto não diz que está guardado');
     // Outra aba, deste ou de outro projeto do mesmo domínio, grava qualquer coisa: a página relê, sem perder o que só ela tem.
-    win().dispatchEvent(new (win().StorageEvent)('storage', { key: 'outro-projeto' }));
+    win().dispatchEvent(new (win().StorageEvent)('storage', { key: TRAIL_KEY }));
     same($('[data-note="explica-processos"]').value, LONG, 'o texto continua na tela');
     assert($('[data-check="khan-estatistica"]').checked, 'e a marca também');
     same(text('.backup-note'), 'Última cópia guardada hoje.');
@@ -683,6 +683,78 @@ const TESTS = [
     const last = JSON.parse(await files.at(-1).text());
     assert(whole(JSON.parse(last.data[TRAIL_KEY])), 'a cópia seguinte ainda leva tudo');
     same(JSON.parse(last.data[WORK_KEY]).rubric['explica-processos'].join(), point, 'inclusive a autocorreção');
+  }],
+  ['trilha: o que outra aba grava aparece na hora, sem tirar o cursor nem apagar nada', async () => {
+    await boot('index.html', { storage: { ...WARM, [TRAIL_KEY]: { checks: ['khan-estatistica'], notes: { 'explica-processos': LONG } } } });
+    await ready();
+    const other = (key, value) => {
+      if (value !== undefined) localStorage.setItem(key, JSON.stringify(value));
+      win().dispatchEvent(new (win().StorageEvent)('storage', { key }));
+    };
+    const note = (id) => $(`[data-note="${id}"]`);
+    const kept = () => Object.values(JSON.parse(localStorage.getItem(OTHERS_KEY) || '{}')).map((x) => `${x.path}=${x.text}`).join();
+    const field = note('explica-processos');
+    const button = $('[data-check="lgpd"]');
+    const percentBefore = text('.total-pct');
+    field.focus();
+    field.setSelectionRange(5, 5);
+    other('outro-projeto');
+    same(note('explica-processos'), field, 'chave alheia: nada se redesenha');
+    // A outra aba marca itens e escreve noutra explicação. Aqui o cursor está num campo, e nada foi digitado ainda.
+    const checks = ['khan-estatistica', 'lgpd', 'nist-rmf', 'mcp-docs', '3b1b-algebra'];
+    other(TRAIL_KEY, { checks, notes: { 'explica-processos': LONG, 'explica-rag': 'escrito na outra aba' } });
+    same(doc().activeElement, field, 'o cursor não sai do campo');
+    same(field.selectionStart, 5, 'nem do lugar');
+    same(note('explica-rag').value, 'escrito na outra aba', 'e os outros campos já mostram o que chegou');
+    assert($('[data-check="lgpd"]').checked && text('.total-pct') !== percentBefore, `marcas e números também: ${text('.total-pct')}`);
+    // Ir direto ao campo mudado e continuar escrevendo: o texto de lá não pode sumir.
+    note('explica-rag').focus();
+    type(note('explica-rag'), `${note('explica-rag').value}, e continuo daqui`);
+    await until(() => saved(TRAIL_KEY).notes['explica-rag'] === 'escrito na outra aba, e continuo daqui', 'gravar');
+    // O quadro do Tutor aberto mostra o que o botão vai copiar, mesmo quando o texto mudou em outra aba.
+    const long = `${LONG} Escrito sobre a busca.`;
+    type(note('explica-rag'), long);
+    $('[data-item="explica-rag"] [data-rubric-toggle]').click();
+    const box = () => $('[data-tutor-box="explica-rag"]');
+    box().open = true;
+    note('explica-rag').focus();
+    await until(() => saved(TRAIL_KEY).notes['explica-rag'] === long, 'gravar');
+    other(TRAIL_KEY, { checks, notes: { ...saved(TRAIL_KEY).notes, 'explica-rag': `${long} O Fulano pediu.` } });
+    assert(/O Fulano pediu/.test(box().querySelector('pre').textContent), 'o nome aparece antes de a pessoa copiar');
+    other(ENV_KEY, { at: 2, steps: [4, 4, 5], bets: {}, done: ENVELOPES, round: 0 });
+    assert(/Abrir de novo/.test(text('[data-module="processos"] .mod-start')), 'o convite dos envelopes acompanha');
+    // Os botões continuam os mesmos: refazer a lista entre apertar e soltar o mouse engoliria o clique.
+    note('explica-rag').blur();
+    await sleep(30);
+    same($('[data-check="lgpd"]'), button);
+    same(kept(), '', 'ninguém apagou nada de ninguém');
+    // Os dois no mesmo campo, no mesmo instante: fica o daqui, e o de lá é guardado inteiro.
+    field.focus();
+    type(field, 'reescrito nesta aba');
+    localStorage.setItem(TRAIL_KEY, JSON.stringify({ checks, notes: { 'explica-processos': 'reescrito na outra' } }));
+    await until(() => saved(TRAIL_KEY).notes['explica-processos'] === 'reescrito nesta aba', 'gravar o daqui');
+    same(kept(), `${TRAIL_KEY}/notes/explica-processos=reescrito na outra`);
+  }],
+  ['entrega: o que outra aba escreveu no mesmo campo aparece antes da próxima tecla, e nada se perde', async () => {
+    const id = 'entrega-ficha';
+    const [a, b] = TEMPLATES[id].fields.map((f) => f.id);
+    await boot('entrega.html', { hash: `#${id}`, storage: { [WORK_KEY]: { rubric: {}, docs: { [id]: { [a]: 'um' } } } } });
+    await ready();
+    const field = (f) => $(`[data-field="${f}"]`);
+    const now = () => saved(WORK_KEY).docs[id];
+    const there = (docs) => localStorage.setItem(WORK_KEY, JSON.stringify({ rubric: {}, docs: { [id]: docs } }));
+    field(a).focus();
+    there({ [a]: 'um, mais um parágrafo de lá', [b]: 'dois de lá' });
+    win().dispatchEvent(new (win().StorageEvent)('storage', { key: WORK_KEY }));
+    same(field(b).value, 'dois de lá');
+    same(field(a).value, 'um, mais um parágrafo de lá', 'o campo com o cursor também mostra');
+    same(doc().activeElement, field(a), 'e o cursor continua nele');
+    type(field(a), `${field(a).value}!`);
+    await until(() => now()[a] === 'um, mais um parágrafo de lá!', 'gravar os dois textos');
+    type(field(b), 'reescrito aqui');
+    there({ [a]: now()[a], [b]: 'reescrito lá' });
+    await until(() => now()[b] === 'reescrito aqui', 'gravar o daqui');
+    same(Object.values(JSON.parse(localStorage.getItem(OTHERS_KEY))).map((x) => `${x.path}=${x.text}`).join(), `${WORK_KEY}/docs/${id}/${b}=reescrito lá`);
   }],
   ['trilha: o que o navegador recusou é gravado quando ele volta a aceitar, e abrir uma cópia não mistura nem perde', async () => {
     await boot('index.html');

@@ -41,7 +41,7 @@ export class LabNotebook {
 
   markSeen(id) {
     if (this.seen.has(id)) return;
-    this.seen.add(id);
+    this.seen = new Set([...this.load(), ...this.seen, id]); // outra aba pode ter visto outros: visto não se desfaz
     try {
       localStorage.setItem(this.key, JSON.stringify({ seen: [...this.seen] }));
     } catch {

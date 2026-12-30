@@ -2,7 +2,7 @@
 // o quanto ela lembrou. Quem agenda o próximo vencimento é review.js; aqui só há tela e teclado.
 import { escapeHtml } from '../util.js';
 import { toast } from '../components/Toast.js';
-import { loadTrail, syncReview } from './progress.js';
+import { loadTrail, syncReview, isProgressKey } from './progress.js';
 import { currentDay, studiedToday, onNewDay } from './studyDay.js';
 import { onward, studyLink } from './session.js';
 import { RUBRICS } from './rubrics.js';
@@ -36,7 +36,7 @@ export class ReviewSession {
     this.startRound();
     el.addEventListener('click', (e) => this.onClick(e));
     document.addEventListener('keydown', (e) => this.onKey(e));
-    window.addEventListener('storage', () => this.onOtherTab());
+    window.addEventListener('storage', (e) => isProgressKey(e.key) && this.onOtherTab());
     // Voltar pelo histórico devolve a página congelada, com o que ela sabia antes.
     window.addEventListener('pageshow', (e) => {
       if (e.persisted) this.onOtherTab();

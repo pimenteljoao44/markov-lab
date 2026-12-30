@@ -2311,13 +2311,15 @@ t('cópia: navegador cheio no meio da abertura volta tudo como era', () => {
     if (k === R.REVIEW_KEY) throw new Error('cheio');
     set(k, v);
   };
-  throws(() => importAll({ format: 'caderno-ia', data: { [TRAIL_KEY]: '{"checks":[]}', [R.REVIEW_KEY]: '{}' } }, storage), /Nada foi mudado/);
+  throws(() => importAll({ format: 'caderno-ia', data: { [TRAIL_KEY]: '{"checks":[]}', [R.REVIEW_KEY]: '{"cards":{}}' } }, storage), /Nada foi mudado/);
   same(storage.getItem(TRAIL_KEY), before);
   const copy = exportAll(memory({ [TRAIL_KEY]: { checks: ['lgpd'], notes: {} } }));
   const other = memory({ [TRAIL_KEY]: { checks: [] }, [R.LOG_KEY]: { days: [] }, alheia: 'fica' });
   rollback(copy, other);
   same(other.getItem(TRAIL_KEY), before, 'recoloca');
-  same(other.getItem(R.LOG_KEY), null, 'apaga o que não existia');
+  same(R.loadLog(other).length, 0, 'esvazia o que não existia');
+  same(other.getItem(R.LOG_KEY), '{}', 'vazio de propósito: chave ausente, para a conta, é aparelho novo, e ela devolveria tudo');
+  same(other.getItem(R.REVIEW_KEY), null, 'e não cria o que já não estava lá');
   same(other.getItem('alheia'), 'fica', 'não toca no que não é do caderno');
 });
 t('revisão/cópia: o cronograma e os dias de estudo vão e voltam na cópia de segurança', () => {

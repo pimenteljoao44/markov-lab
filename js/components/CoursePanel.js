@@ -16,11 +16,19 @@ function loadDone() {
 }
 
 export class CoursePanel {
-  /** onPractice({ level, challenge, model, wizard }) leva ao lugar certo do app. */
+  /** onPractice({ level, challenge, model, wizard }) leva ao lugar certo do app. onProgress(tag): 'other-tab' quando veio de fora. */
   constructor({ onPractice, onProgress }) {
     this.onPractice = onPractice;
     this.onProgress = onProgress;
     this.done = loadDone();
+    this.edits = new Map(); // o que se marcou aqui e o navegador ainda não gravou
+    window.addEventListener('storage', (e) => {
+      if (e.key !== KEY && e.key !== null) return;
+      this.done = this.merged();
+      for (const box of this.dlg.querySelectorAll('[data-done]')) box.checked = this.done.has(box.dataset.done);
+      if (this.dlg.open) this.renderCount();
+      this.onProgress?.('other-tab'); // só atualiza a tela: uma aba parada não pode gravar a memória velha dela
+    });
     this.dlg = document.createElement('dialog');
     this.dlg.className = 'studio course';
     this.dlg.setAttribute('aria-labelledby', 'course-title');
@@ -42,13 +50,20 @@ export class CoursePanel {
     return { done: COURSE.filter((stage) => this.done.has(stage.id)).length, total: COURSE.length };
   }
 
+  /** O que está gravado agora com as marcas daqui por cima: outra aba pode ter marcado outra etapa. */
+  merged() {
+    const done = loadDone();
+    for (const [id, on] of this.edits) done[on ? 'add' : 'delete'](id);
+    return done;
+  }
+
   setDone(id, on) {
-    if (on) {
-      this.done.add(id);
-      studiedToday();
-    } else this.done.delete(id);
+    if (on) studiedToday();
+    this.edits.set(id, on);
+    this.done = this.merged();
     try {
       localStorage.setItem(KEY, JSON.stringify({ done: [...this.done] }));
+      this.edits.clear();
     } catch {
       /* armazenamento indisponível */
     }

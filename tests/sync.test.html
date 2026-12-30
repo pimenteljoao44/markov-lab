@@ -1,0 +1,760 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Testes da sincronização</title>
+<style>
+  body { background:#f8fafd; color:#1f2a44; font:14px/1.6 ui-monospace, Consolas, monospace; padding:24px; }
+  .pass { color:#12a150 } .fail { color:#e5383b; font-weight:700 } h1 { font-size:16px }
+</style>
+</head>
+<body>
+<h1>Sincronização: a junção e o motor, com um servidor de mentira que perde pedidos e respostas</h1>
+<pre id="out"></pre>
+<script>
+  addEventListener('error', (e) => {
+    if (e.error instanceof SyntaxError && new URLSearchParams(location.search).has('report')) fetch('/__report', { method: 'POST', body: JSON.stringify({ passed: 0, failed: 1, failures: [`a página de teste não carregou: ${e.message} (linha ${e.lineno})`] }) });
+  });
+</script>
+<script type="module">
+import { SYNCED, LOCAL_ONLY, FORMAT, outgoing, incoming, merge, isBlank } from '../js/platform/sync/merge.js';
+import { canon, loadOthers, otherId, overwritten, setAside } from '../js/platform/sync/others.js';
+import { createSync, hasProgress, SYNC_KEY, OldVersion } from '../js/platform/sync/engine.js';
+import { TRAIL_KEY, OTHERS_KEY, loadTrail, saveTrail, exportAll, importAll, rollback } from '../js/platform/progress.js';
+import { REVIEW_KEY, LOG_KEY, GRADES, addDays, answer, undoAnswer, dayKey, loadReview, saveReview, touchToday } from '../js/platform/review.js';
+import { WORK_KEY, updateWork } from '../js/platform/work.js';
+import { CALC_KEY, updateCalc } from '../js/calc/state.js';
+import { SKILLS, noteSkill } from '../js/calc/skills.js';
+import { LABS } from '../js/platform/labs.js';
+import { AGENT_KEY, createAgentStore, story as agent } from '../js/agent/state.js';
+import { ENV_KEY, createEnvelopeStore } from '../js/envelopes/state.js';
+import { SHEET_KEY, example, loadSheet, saveSheet } from '../js/desk/sheet.js';
+import { DESK_KEY, story as desk } from '../js/desk/state.js';
+import { RAG_KEY, createRagStore, story as rag } from '../js/retrieval/state.js';
+import { GUARD_KEY, createGuardStore, story as guard } from '../js/guard/state.js';
+import { buildModel } from '../js/models/catalog.js';
+import { originOf } from '../js/models/origin.js';
+import { analyze } from '../js/math/analyze.js';
+import { createLlmStore, LLM_KEY } from '../js/llm/state.js';
+import { createVectorStore, VEC_KEY } from '../js/vectors/state.js';
+import { createGradientStore, GRAD_KEY } from '../js/gradient/state.js';
+import { mulberry32 } from '../js/math/rng.js';
+
+const out = document.getElementById('out');
+let passed = 0, failed = 0;
+const failures = [];
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const pending = [];
+const only = new URLSearchParams(location.search).get('only');
+function t(name, fn) {
+  if (only && !new RegExp(only).test(name)) return;
+  pending.push(async () => {
+    try { await fn(); passed++; out.innerHTML += `<span class="pass">✓ ${esc(name)}</span>\n`; }
+    catch (e) { failed++; failures.push(`${name}: ${e.message}`); out.innerHTML += `<span class="fail">✗ ${esc(name)}: ${esc(e.message)}</span>\n`; }
+  });
+}
+function assert(c, msg = 'falhou') { if (!c) throw new Error(msg); }
+function same(a, b, label = 'valor') { assert(a === b, `${label}: veio "${a}", esperado "${b}"`); }
+
+function memory(initial = {}) {
+  const m = new Map(Object.entries(initial).map(([k, v]) => [k, typeof v === 'string' ? v : JSON.stringify(v)]));
+  return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), keys: () => [...m.keys()] };
+}
+const raw = (v) => (v === null ? null : typeof v === 'string' ? v : JSON.stringify(v));
+/** Junta valores como as páginas os gravam e devolve o resultado já lido. */
+function join(key, base, mine, theirs, ctx) {
+  const up = (v) => outgoing(key, raw(v), ctx);
+  const r = merge(key, { base: up(base), mine: up(mine), theirs: up(theirs) }, ctx);
+  return { ...r, value: r.text && JSON.parse(r.text) };
+}
+const T = '2026-12-30';
+
+// ── o que vai e o que não vai
+t('toda chave do caderno vai para a conta ou está dita como só do aparelho', () => {
+  const all = [...new Set([TRAIL_KEY, REVIEW_KEY, LOG_KEY, WORK_KEY, OTHERS_KEY, ...Object.values(LABS).flatMap((lab) => lab.storage || [])])];
+  same(all.filter((k) => !SYNCED.includes(k) && !LOCAL_ONLY.includes(k)).join(), '', 'chaves sem dono: diga em merge.js o que fazer com elas');
+  same(SYNCED.filter((k) => !all.includes(k)).join(), '', 'chave que ninguém grava');
+  same(SYNCED.at(-1), OTHERS_KEY, 'as versões guardadas sobem por último, depois de as outras juntarem');
+});
+t('o texto colado no laboratório de LLM nunca sobe, nem os ajustes, nem a pilha de desfazer', () => {
+  const secret = 'e-mail do cliente colado aqui';
+  const llm = { corpus: 'meu', custom: secret, settings: { seed: 9 }, prompt: 'o pedido', completed: ['b', 'a'], active: 'x', bridged: true };
+  same(outgoing(LLM_KEY, raw(llm)), '{"bridged":true,"completed":["a","b"]}');
+  const markov = { level: 2, chains: { 1: null, 3: { states: [], matrix: [] } }, completed: ['z'], matrixMode: 'percent', undo: { 3: [{ segredo: secret }] } };
+  same(outgoing('markovlab:v3', raw(markov)), '{"chains":{"3":{"matrix":[],"states":[]}},"completed":["z"]}');
+  // E o que chega da conta não apaga o que é só daqui.
+  const back = JSON.parse(incoming(LLM_KEY, '{"bridged":true,"completed":["a","b","c"]}', raw(llm)));
+  assert(back.custom === secret && back.prompt === 'o pedido' && back.completed.join() === 'a,b,c');
+});
+t('salvamento corrompido ou ausente nunca sobe como "a pessoa apagou tudo"', () => {
+  for (const bad of ['{quebrado', '[]', 'null', '3', '""']) {
+    same(outgoing(TRAIL_KEY, bad), null, bad);
+    const kept = join(TRAIL_KEY, { checks: ['a'], notes: { x: 'texto' } }, bad, { checks: ['a'], notes: { x: 'texto' } });
+    same(kept.value.notes.x, 'texto', `${bad}: baixa de novo da conta`);
+  }
+});
+
+// ── regra por regra
+t('marcas: só um lado mudou, vale ele, inclusive desmarcar', () => {
+  same(join(TRAIL_KEY, { checks: ['a', 'b'] }, { checks: ['a'] }, { checks: ['a', 'b', 'c'] }).value.checks.join(), 'a,c', 'desmarquei b aqui e marquei c lá');
+  same(join(TRAIL_KEY, null, { checks: ['a'] }, { checks: ['b'] }).value.checks.join(), 'a,b', 'sem base, junta');
+});
+t('texto: apagar vale se o outro não mexeu; entre apagar e editar, fica o editado', () => {
+  const n = (x) => ({ checks: [], notes: x === undefined ? {} : { x } });
+  const go = (b, m, h) => join(TRAIL_KEY, n(b), n(m), n(h));
+  same(go('oi', '', 'oi').value.notes.x, undefined, 'apaguei aqui');
+  same(go('oi', 'oi', '').value.notes.x, undefined, 'apagou lá');
+  same(go('oi', '', 'oi, tudo bem').value.notes.x, 'oi, tudo bem');
+  same(go('oi', 'oi, tudo bem', '').value.notes.x, 'oi, tudo bem');
+  same(go('oi', 'oi, tudo bem', 'oi, tudo').value.notes.x, 'oi, tudo bem', 'um continua o outro: fica o mais comprido');
+  same(go('oi', 'oi, tudo bem', 'oi, tudo').others.length, 0, 'e não há versão para guardar');
+});
+t('texto mudado nos dois lados: um fica no campo, o outro vai inteiro para o lado, e nunca se emendam', () => {
+  const long = (c) => c.repeat(3000);
+  const r = join(TRAIL_KEY, { notes: { x: 'base' } }, { notes: { x: long('a') } }, { notes: { x: long('b') } });
+  same(r.value.notes.x, long('a'), 'fica o deste aparelho, do tamanho que tinha');
+  same(r.others.length, 1);
+  assert(r.others[0].text === long('b') && r.others[0].path === `${TRAIL_KEY}/notes/x`, 'o outro inteiro, e com o endereço dele');
+  const doc = join(WORK_KEY, { docs: { f: { c: '1' } } }, { docs: { f: { c: 'meu', d: 'só meu' } } }, { docs: { f: { c: 'dele', e: 'só dele' } } });
+  same(canon(doc.value.docs), '{"f":{"c":"meu","d":"só meu","e":"só dele"}}', 'nas entregas é campo a campo');
+  same(doc.others[0].path, `${WORK_KEY}/docs/f/c`);
+});
+t('cartões: vale a resposta mais recente, e desfazer uma resposta também é mudar', () => {
+  const card = (last, reps, due, box = 1) => ({ box, due, last, reps, lapses: 0 });
+  const go = (b, m, h) => join(REVIEW_KEY, { cards: b ? { c: b } : {} }, { cards: m ? { c: m } : {} }, { cards: h ? { c: h } : {} }, { today: T }).value.cards.c;
+  const [old, a, b] = [card('2026-12-01', 1, '2026-12-04'), card('2026-12-28', 2, '2026-12-31'), card('2026-12-29', 2, '2027-01-05')];
+  same(go(old, a, b).last, '2026-12-29');
+  same(go(old, b, a).last, '2026-12-29', 'de qualquer lado');
+  same(go(a, old, a).last, '2026-12-01', 'desfiz aqui, e lá ninguém mexeu');
+  same(go(old, null, b).last, '2026-12-29', 'desfez aqui um cartão novo, mas lá ele foi respondido');
+  same(go(old, card('2026-12-29', 3, '2027-01-09'), b).reps, 3, 'no mesmo dia, quem respondeu mais');
+});
+t('cartões: um dia com o relógio em 2030 não ganha dos outros aparelhos', () => {
+  const wrong = { box: 3, due: '2030-01-08', last: '2030-01-01', reps: 4, lapses: 0 };
+  const right = { box: 2, due: '2027-01-02', last: '2026-12-29', reps: 3, lapses: 0 };
+  const r = join(REVIEW_KEY, null, { cards: { c: wrong }, intro: { day: '2030-01-01', n: 5 } }, { cards: { c: right }, intro: { day: T, n: 2 } }, { today: T });
+  same(r.value.intro.day, T);
+  assert(r.value.cards.c.due <= addDays(T, 81), `vence em ${r.value.cards.c.due}`);
+  assert(r.value.cards.c.box === 2 && r.value.cards.c.reps === 3 && r.value.cards.c.last === '2026-12-29', `vale a resposta certa, e veio ${JSON.stringify(r.value.cards.c)}`);
+  same(join(LOG_KEY, null, { days: ['2030-01-01', T] }, { days: ['2026-12-01'] }, { today: T }).value.days.join(), `2026-12-01,${T}`);
+});
+t('contagens: o maior valor, nunca a soma', () => {
+  const go = (b, m, h) => join(REVIEW_KEY, { moves: { 0: b } }, { moves: { 0: m } }, { moves: { 0: h } }).value.moves[0].join();
+  same(go([1, 0, 2, 0], [1, 0, 3, 0], [2, 0, 2, 0]), '2,0,3,0');
+  same(go([1, 0, 2, 0], [1, 0, 1, 0], [1, 0, 2, 0]), '1,0,1,0', 'desfazer diminui quando só um lado mudou');
+});
+t('treino: dias, habilidades, palpites e nível, cada um com a sua regra', () => {
+  const skill = (last, due) => ({ box: 0, due, last, reps: 1, lapses: 1 });
+  const base = { completed: ['ver'], level: { conta: 2, logica: 1 }, days: { [T]: { right: 1, total: 2 } }, skills: { nao: skill('2026-12-20', '2026-12-21') }, guesses: [0.1] };
+  const mine = { ...base, completed: ['ver', 'treino'], level: { conta: 3, logica: 1 }, days: { [T]: { right: 4, total: 5 } }, skills: {}, guesses: [0.1, 0.2] };
+  const them = { ...base, level: { conta: 4, logica: 2 }, days: { [T]: { right: 2, total: 3 }, '2026-12-29': { right: 5, total: 5 } }, guesses: [0.1, 0.3, 0.4] };
+  const { value: v } = join(CALC_KEY, base, mine, them, { today: T });
+  same(v.completed.join(), 'treino,ver');
+  same(canon(v.level), '{"conta":4,"logica":2}', 'nos dois lados, fica o da conta');
+  same(canon(v.days), `{"2026-12-29":{"right":5,"total":5},"${T}":{"right":4,"total":5}}`);
+  same(canon(v.skills), '{}', 'firmou aqui e lá ninguém mexeu: sai da lista');
+  same(v.guesses.join(), '0.1,0.3,0.4', 'a lista mais comprida, inteira');
+  same(join(CALC_KEY, null, { level: { conta: 4 } }, { level: { conta: 1 } }).value.level.conta, 4, 'na primeira vez, o nível 1 da conta não rebaixa ninguém');
+});
+t('histórias: rodada nova vale, primeira aposta vale, terminar não se desfaz, e página só aberta não conta', () => {
+  const s = (o) => ({ at: 0, steps: [0, 0, 0], bets: {}, done: [], round: 0, ...o });
+  const go = (b, m, h) => join(AGENT_KEY, b, m, h).value;
+  let v = go(s(), s({ steps: [3, 0, 0], bets: { a: 1, b: 2 } }), s({ steps: [2, 0, 0], bets: { a: 4 } }));
+  assert(v.steps.join() === '3,0,0' && v.bets.a === 4 && v.bets.b === 2, 'aposta que já estava na conta foi a primeira');
+  v = go(s({ steps: [5, 5, 5], done: ['x'] }), s({ round: 1, done: ['x'] }), s({ steps: [5, 5, 5], done: ['x', 'y'] }));
+  assert(v.round === 1 && v.steps.join() === '0,0,0' && v.done.join() === 'x,y', 'recomeçar vale para os dois, e o terminado continua');
+  same(v.at, undefined, 'em que parte se está é de cada aparelho');
+  same(join(ENV_KEY, null, s({ seed: 111 }), s({ seed: 222, steps: [1, 0, 0], bets: { n1: 2 } })).value.seed, 222, 'a semente sorteada ao abrir a página não ganha da que já tem aposta');
+});
+t('a folha da Mesa e cada modelo de Markov valem inteiros, e quem perde é guardado inteiro', () => {
+  const sheet = (name) => ({ steps: [{ id: 1, name, days: '1', back: '0', to: 0, source: 'medi' }], changes: [], touched: true });
+  const r = (newer) => join(SHEET_KEY, sheet('base'), sheet('minha'), sheet('dela'), { newer });
+  same(r('mine').value.steps[0].name, 'minha');
+  same(r('theirs').value.steps[0].name, 'dela');
+  for (const [newer, loser] of [['mine', 'dela'], ['theirs', 'minha']]) {
+    const [kept] = r(newer).others;
+    assert(kept.whole && kept.path === `${SHEET_KEY}/folha` && JSON.parse(kept.text).steps[0].name === loser, `com ${newer}, guarda a ${loser}`);
+  }
+  same(join(SHEET_KEY, null, { ...example(), touched: false }, sheet('dela'), { newer: 'mine' }).value.steps[0].name, 'dela', 'o exemplo não ganha do processo da pessoa');
+  const m = (label) => ({ states: [{ label }], matrix: [[1]] });
+  const k = join('markovlab:v3', { chains: { 2: m('a'), 3: m('a') } }, { chains: { 2: m('meu'), 3: m('a') } }, { chains: { 2: m('a'), 3: m('dela') } });
+  assert(k.value.chains[2].states[0].label === 'meu' && k.value.chains[3].states[0].label === 'dela' && !k.others.length, 'níveis diferentes não brigam');
+  const renamed = buildModel('credito');
+  renamed.origin = originOf(renamed, analyze(renamed));
+  renamed.meta = { ...renamed.meta, title: 'Contratos da área', custom: true };
+  same(join('markovlab:v3', null, { chains: { 3: renamed } }, { chains: { 3: m('da conta') } }).others.length, 1, 'trocar o título já é trabalho da pessoa: vai para as versões guardadas');
+  same(join(SHEET_KEY, null, '{}', sheet('dela')).others.length, 0, 'folha esvaziada não vira versão guardada');
+  // O modelo pronto que a página antiga gravava só de trocar de nível não ganha do modelo da pessoa.
+  const ready = buildModel('credito');
+  ready.origin = originOf(ready, analyze(ready));
+  const own = structuredClone(ready);
+  own.states[0].label = 'Meu estado';
+  for (const [a, b] of [[ready, own], [own, ready]]) for (const newer of ['mine', 'theirs']) {
+    const x = join('markovlab:v3', null, { chains: { 3: a } }, { chains: { 3: b } }, { newer });
+    assert(x.value.chains[3].states[0].label === 'Meu estado' && !x.others.length, 'sem base, o modelo pronto perde, de qualquer lado');
+  }
+});
+t('laboratórios e cadernos: concluir e ver não se desfazem', () => {
+  same(join(VEC_KEY, { completed: ['a', 'b'] }, { completed: ['a'] }, { completed: ['b', 'c'] }).value.completed.join(), 'a,b,c');
+  same(canon(join(GRAD_KEY, null, { completed: [], pits: { deep: true } }, { completed: [], pits: { shallow: true } }).value.pits), '{"deep":true,"shallow":true}');
+  same(join('markovlab:course', { done: ['a', 'b'] }, { done: ['a'] }, { done: ['a', 'b', 'c'] }).value.done.join(), 'a,c', 'aula é caixa de marcar: desmarcar vale');
+});
+
+// ── um caderno que se mexe sozinho, com as funções de verdade das páginas
+const pickOf = (rand, list) => list[Math.floor(rand() * list.length)];
+const FIELDS = ['explica-processos', 'explica-rag'];
+let serial = 0;
+
+/** Uma ação sorteada. `words` acompanha cada palavra escrita: as tiradas de propósito não precisam sobreviver. */
+function act(storage, rand, today, words) {
+  const write = (now, set) => {
+    const word = `p${++serial}.`;
+    const how = rand();
+    if (how < 0.6) return set(`${now} ${word}`.trim()), words.all.add(word);
+    for (const w of now.split(' ')) if (w) words.removed.add(w);
+    if (how < 0.75) return set('');
+    set(word);
+    words.all.add(word);
+  };
+  const rename = (now) => {
+    if (words.all.has(now)) words.removed.add(now);
+    const word = `p${++serial}.`;
+    words.all.add(word);
+    return word;
+  };
+  const acts = [
+    () => { const s = loadTrail(storage); const id = pickOf(rand, ['m1', 'm2', 'm3', 'm4']); s.checks[s.checks.has(id) ? 'delete' : 'add'](id); saveTrail(s, storage); },
+    () => { const s = loadTrail(storage); const id = pickOf(rand, FIELDS); write(s.notes[id] || '', (v) => (s.notes[id] = v)); saveTrail(s, storage); },
+    () => updateWork((w) => { const doc = (w.docs.ficha ||= {}); const f = pickOf(rand, ['c1', 'c2']); write(doc[f] || '', (v) => (doc[f] = v)); }, storage),
+    () => updateWork((w) => { const set = new Set(w.rubric.r); const p = pickOf(rand, ['p1', 'p2']); set[set.has(p) ? 'delete' : 'add'](p); w.rubric.r = [...set]; }, storage),
+    () => { const r = loadReview(storage); const card = { id: pickOf(rand, ['t-a', 't-b', 't-c']) }; saveReview(answer(r, card, pickOf(rand, GRADES), today), storage); },
+    () => { const r = loadReview(storage); const card = { id: pickOf(rand, ['t-a', 't-b']) }; const before = r.cards[card.id]; saveReview(undoAnswer(answer(r, card, 'good', today), card.id, before, today, 'good'), storage); },
+    () => touchToday(today, storage),
+    () => updateCalc((c) => { const d = (c.days[today] ||= { right: 0, total: 0 }); d.total++; if (rand() < 0.7) d.right++; c.guesses.push(Math.round(rand() * 100) / 100); c.level.conta = 1 + Math.floor(rand() * 5); }, storage),
+    () => updateCalc((c) => (c.skills = noteSkill(c.skills, pickOf(rand, SKILLS).id, { ok: rand() < 0.4 }, today)), storage),
+    () => { const s = createAgentStore(storage); s.update((x) => (rand() < 0.1 ? agent.restart(x) : agent.advance(x))); s.save(); },
+    () => { const s = createLlmStore(storage); s.update((x) => x.challenges.completed.push(pickOf(rand, ['d1', 'd2', 'd3']))); s.save(); },
+    // Folha e modelo valem inteiros: o nome que se troca foi tirado de propósito, e o que ninguém trocou não pode sumir.
+    () => { const s = loadSheet(storage); s.steps[0].name = rename(s.steps[0].name); s.touched = true; saveSheet(s, storage); },
+    () => {
+      const s = JSON.parse(storage.getItem('markovlab:v3')) ?? { level: 1, chains: {}, completed: [], undo: {} };
+      const n = pickOf(rand, [2, 3]);
+      s.chains[n] = { states: [{ label: rename(s.chains[n]?.states[0].label ?? '') }], matrix: [[1]], origin: { own: true, names: [], numbers: '', islands: 1, slowest: 0 } };
+      s.completed = [...new Set([...s.completed, pickOf(rand, ['x1', 'x2'])])];
+      storage.setItem('markovlab:v3', JSON.stringify(s));
+    },
+    () => { const s = JSON.parse(storage.getItem('markovlab:course')) ?? { done: [] }; const id = pickOf(rand, ['a1', 'a2']); storage.setItem('markovlab:course', JSON.stringify({ done: s.done.includes(id) ? s.done.filter((x) => x !== id) : [...s.done, id] })); },
+    () => { const key = pickOf(rand, ['llmlab:caderno', 'vectorlab:caderno', 'gradlab:caderno']); const s = JSON.parse(storage.getItem(key)) ?? { seen: [] }; storage.setItem(key, JSON.stringify({ seen: [...new Set([...s.seen, pickOf(rand, ['c1', 'c2'])])] })); },
+    () => { const [make, story] = pickOf(rand, [[(x) => desk.create(x), desk], [createRagStore, rag], [createGuardStore, guard]]); const s = make(storage); s.update((x) => (rand() < 0.1 ? story.restart(x) : story.advance(x))); s.save(); },
+    () => void createEnvelopeStore(storage, Math.floor(rand() * 1e9)).save(), // só abrir a página
+    () => void createVectorStore(storage).save(),
+    () => void createGradientStore(storage).save(),
+  ];
+  pickOf(rand, acts)();
+}
+
+/** Um servidor que faz o que o banco vai fazer, atrás de uma rede que perde pedidos e respostas. */
+function fakeServer(clock) {
+  const rows = new Map();
+  const age = { epoch: 'primeira' };
+  const net = (rand, loss) => {
+    const send = async (fn) => {
+      if (rand() < loss) throw new TypeError('sem rede: o pedido não chegou');
+      const reply = fn();
+      if (rand() < loss) throw new TypeError('sem rede: a resposta se perdeu');
+      return JSON.parse(JSON.stringify(reply));
+    };
+    return {
+      pull: (revs) => send(() => ({ now: new Date(clock()).toISOString(), epoch: age.epoch, revs: Object.fromEntries([...rows.values()].map((r) => [r.key, r.rev])), rows: [...rows.values()].filter((r) => r.rev !== (revs[r.key] ?? 0)) })),
+      push: ({ key, text, rev, format }) => send(() => {
+        const row = rows.get(key);
+        if ((row?.rev ?? 0) !== rev) return { ok: false, row };
+        if (row && row.format > format) return { ok: false, reason: 'format' };
+        rows.set(key, { key, text, rev: rev + 1, format, at: new Date(clock()).toISOString() });
+        return { ok: true, rev: rev + 1 };
+      }),
+    };
+  };
+  return { rows, age, net };
+}
+const view = (storage, key) => outgoing(key, storage.getItem(key));
+const tryRun = async (sync) => { try { await sync.run(); return true; } catch (e) { if (!/sem rede/.test(e.message)) throw e; return false; } };
+
+t('um aparelho só, com a rede perdendo respostas, termina exatamente com o que a pessoa vê na tela', async () => {
+  let lost = 0;
+  for (let seed = 1; seed <= 150; seed++) {
+    const rand = mulberry32(seed), chance = mulberry32(seed + 9000);
+    let now = Date.parse(`${T}T12:00:00`);
+    const server = fakeServer(() => now);
+    const real = memory(), twin = memory();
+    const sync = createSync({ storage: real, remote: server.net(chance, 0.25), clock: () => now });
+    sync.own('eu');
+    const words = { all: new Set(), removed: new Set() };
+    for (let i = 0; i < 50; i++) {
+      now += 6e5 * (1 + Math.floor(rand() * 30));
+      // O gêmeo faz a mesma coisa e nunca sincroniza: é ele que diz o que a tela deveria mostrar.
+      const start = serial, state = Math.floor(rand() * 1e9);
+      act(real, mulberry32(state), dayKey(new Date(now)), words);
+      serial = start;
+      act(twin, mulberry32(state), dayKey(new Date(now)), words);
+      if (rand() < 0.5 && !(await tryRun(sync))) lost++;
+      for (const key of SYNCED) same(view(real, key), view(twin, key), `semente ${seed}, ação ${i}, ${key}`);
+    }
+    for (let i = 0; i < 60 && !(await tryRun(sync)); i++);
+    const calm = createSync({ storage: real, remote: server.net(chance, 0), clock: () => now });
+    await calm.run();
+    for (const key of SYNCED) if (!isBlank(key, view(twin, key))) same(server.rows.get(key)?.text, view(twin, key), `semente ${seed}: a conta, ${key}`);
+    same(calm.pending().join(), '', 'nada por subir');
+  }
+  assert(lost > 500, `a rede falhou ${lost} vezes: pouco para provar alguma coisa`);
+});
+
+t('três aparelhos em qualquer ordem terminam iguais, e nada escrito some sem ter sido trocado ou apagado', async () => {
+  let conflicts = 0;
+  let wholes = 0;
+  for (let seed = 1; seed <= 200; seed++) {
+    const rand = mulberry32(seed * 7);
+    let now = Date.parse(`${T}T08:00:00`);
+    const server = fakeServer(() => now);
+    const words = { all: new Set(), removed: new Set() };
+    const devices = [0, 1, 2].map((i) => {
+      const storage = memory();
+      // Cada aparelho com o relógio um pouco errado.
+      const sync = createSync({ storage, remote: server.net(rand, 0.2), clock: () => now + (i - 1) * 36e5 });
+      sync.own('eu');
+      return { storage, sync };
+    });
+    for (let i = 0; i < 70; i++) {
+      now += 3e5 * (1 + Math.floor(rand() * 40));
+      const d = pickOf(rand, devices);
+      act(d.storage, rand, dayKey(new Date(now)), words);
+      d.sync.pending();
+      const when = rand();
+      if (when < 0.25) await tryRun(pickOf(rand, devices).sync);
+      else if (when < 0.4) await Promise.all(devices.map((x) => tryRun(x.sync))); // todos ao mesmo tempo, um no meio do envio do outro
+    }
+    for (let round = 0; round < 3; round++) for (const d of devices) for (let i = 0; i < 80 && !(await tryRun(d.sync)); i++);
+    for (const key of SYNCED) {
+      const all = devices.map((d) => view(d.storage, key)).filter((v) => !isBlank(key, v));
+      same(new Set(all).size <= 1, true, `semente ${seed}: ${key} diferente entre os aparelhos`);
+      if (all.length) same(all[0], server.rows.get(key)?.text, `semente ${seed}: ${key} diferente da conta`);
+    }
+    const everywhere = [TRAIL_KEY, WORK_KEY, SHEET_KEY, 'markovlab:v3', OTHERS_KEY].map((k) => devices[0].storage.getItem(k) || '').join(' ');
+    const kept = Object.values(loadOthers(devices[0].storage));
+    conflicts += kept.filter((x) => !x.whole).length;
+    wholes += kept.filter((x) => x.whole).length;
+    for (const w of words.all) assert(words.removed.has(w) || everywhere.includes(w), `semente ${seed}: a palavra ${w} sumiu`);
+  }
+  assert(conflicts > 200 && wholes > 200, `só ${conflicts} conflitos de texto e ${wholes} de folha ou modelo: o sorteio não está provando nada`);
+});
+
+t('juntar duas vezes dá o mesmo que juntar uma, em qualquer chave', async () => {
+  let checked = 0;
+  const tried = new Set();
+  for (let seed = 1; seed <= 400; seed++) {
+    const rand = mulberry32(seed * 13);
+    const words = { all: new Set(), removed: new Set() };
+    const from = memory();
+    for (let i = 0; i < 25; i++) act(from, rand, T, words);
+    const copy = () => memory(Object.fromEntries(from.keys().map((k) => [k, from.getItem(k)])));
+    const [a, b] = [copy(), copy()];
+    for (let i = 0; i < 12; i++) act(pickOf(rand, [a, b]), rand, T, words);
+    for (const key of SYNCED) {
+      const [base, mine, theirs] = [from, a, b].map((s) => view(s, key));
+      for (const newer of ['mine', 'theirs']) {
+        const once = merge(key, { base, mine, theirs }, { newer, today: T });
+        if (once.text === null) continue;
+        const twice = merge(key, { base, mine: once.text, theirs }, { newer, today: T });
+        same(twice.text, once.text, `semente ${seed}, ${key}`);
+        same(new Set([...once.others, ...twice.others].map(otherId)).size, new Set(once.others.map(otherId)).size, 'a versão guardada é a mesma');
+        // O que se grava no aparelho e se lê de volta tem de ser o que foi juntado, senão ele sobe para sempre.
+        same(outgoing(key, incoming(key, once.text, a.getItem(key))), once.text, `${key} volta igual do aparelho`);
+        checked++;
+        if (base && mine && theirs) tried.add(key);
+      }
+    }
+  }
+  assert(checked > 5000, `${checked} junções`);
+  same(SYNCED.filter((key) => !tried.has(key)).join(), OTHERS_KEY, 'chaves que o sorteio não experimentou nos três lados');
+});
+
+// ── o motor
+const setup = (initial, options = {}) => {
+  const storage = memory(initial);
+  const server = options.server ?? fakeServer(() => Date.parse(`${T}T12:00:00`));
+  const sync = createSync({ storage, remote: server.net(() => 1, 0), clock: () => Date.parse(`${T}T12:00:00`), ...options });
+  return { storage, server, sync };
+};
+t('campo com o cursor: nada chega nele, e nada do que está nele se perde', async () => {
+  const one = setup({ [TRAIL_KEY]: { checks: [], notes: { x: 'escrito no celular' } } });
+  one.sync.own('eu');
+  await one.sync.run();
+  let writing = true;
+  const two = setup({ [TRAIL_KEY]: { checks: ['m'], notes: {} } }, { server: one.server, held: (key) => key === TRAIL_KEY && writing });
+  two.sync.own('eu');
+  const first = await two.sync.run();
+  same(first.waiting.join(), TRAIL_KEY);
+  same(loadTrail(two.storage).notes.x, undefined, 'não chegou no meio da escrita');
+  writing = false;
+  same((await two.sync.run()).applied.join(), TRAIL_KEY);
+  assert(loadTrail(two.storage).notes.x === 'escrito no celular' && loadTrail(two.storage).checks.has('m'), 'e chegou depois, junto com o daqui');
+});
+t('outro aparelho grava no meio do envio: junta de novo na mesma rodada, sem passar por cima', async () => {
+  const one = setup({ [TRAIL_KEY]: { checks: ['a'], notes: {} } });
+  one.sync.own('eu');
+  await one.sync.run();
+  const two = setup({}, { server: one.server });
+  two.sync.own('eu');
+  await two.sync.run();
+  saveTrail({ checks: new Set(['a', 'daqui']), notes: {} }, one.storage);
+  saveTrail({ checks: new Set(['a', 'de lá']), notes: {} }, two.storage);
+  const [x, y] = await Promise.all([one.sync.run(), two.sync.run()]);
+  same([...x.waiting, ...y.waiting].join(), '', 'ninguém ficou esperando');
+  same(JSON.parse(one.server.rows.get(TRAIL_KEY).text).checks.join(), 'a,daqui,de lá');
+});
+t('antes de juntar, a página grava o que ainda está só na tela', async () => {
+  const one = setup({ [TRAIL_KEY]: { checks: [], notes: { x: 'texto velho' } } });
+  one.sync.own('eu');
+  await one.sync.run();
+  const phone = setup({}, { server: one.server });
+  phone.sync.own('eu');
+  await phone.sync.run();
+  saveTrail({ checks: new Set(), notes: { x: 'do celular' } }, phone.storage);
+  await phone.sync.run();
+  const desk = createSync({ storage: one.storage, remote: one.server.net(() => 1, 0), clock: Date.now, flush: () => saveTrail({ checks: new Set(), notes: { x: 'texto novo do notebook' } }, one.storage) });
+  await desk.run();
+  same(loadTrail(one.storage).notes.x, 'texto novo do notebook');
+  same(Object.values(JSON.parse(one.storage.getItem(OTHERS_KEY)))[0].text, 'do celular', 'e o do celular está guardado');
+});
+// Casos que uma revisão achou com o sorteio todo verde. Cada um perdia ou trocava algo de verdade.
+const sheetNamed = (name) => ({ ...example(), steps: [{ id: 1, name, days: '1', back: '0', to: 0, source: 'medi' }], changes: [], touched: true });
+/** Notebook e celular com a mesma folha, e um relógio que se move à mão. */
+async function twoDesks() {
+  const time = { now: Date.parse('2026-12-07T09:00:00') };
+  const clock = () => time.now;
+  const server = fakeServer(clock);
+  const make = (storage, options = {}) => createSync({ storage, remote: server.net(() => 1, 0), clock, ...options });
+  const [desk, phone] = [memory(), memory()];
+  saveSheet(sheetNamed('comum'), desk);
+  for (const s of [desk, phone]) {
+    make(s).own('eu');
+    await make(s).run();
+  }
+  return { time, server, make, desk, phone, name: (s) => loadSheet(s).steps[0].name, kept: (s) => Object.values(loadOthers(s)).map((x) => JSON.parse(x.text).steps[0].name).join() };
+}
+const HOUR = 36e5;
+t('folha mudada nos dois lados: vale a última mexida, e a outra fica guardada nos dois aparelhos', async () => {
+  const { time, make, desk, phone, name, kept } = await twoDesks();
+  saveSheet(sheetNamed('segunda no notebook'), desk);
+  make(desk).pending();
+  time.now += 24 * HOUR;
+  saveSheet(sheetNamed('terça no celular'), phone);
+  await make(phone).run();
+  time.now += 72 * HOUR;
+  saveSheet(sheetNamed('sexta no notebook'), desk);
+  make(desk).pending();
+  time.now += HOUR;
+  await make(desk).run();
+  await make(phone).run();
+  same(`${name(desk)} | ${name(phone)}`, 'sexta no notebook | sexta no notebook', 'conta a última mexida, e não quando se começou');
+  same(`${kept(desk)} | ${kept(phone)}`, 'terça no celular | terça no celular');
+});
+t('folha mudada nos dois lados: quando a da conta vence, a daqui não some', async () => {
+  const { time, make, desk, phone, name, kept } = await twoDesks();
+  saveSheet(sheetNamed('uma semana de trabalho'), desk);
+  make(desk).pending();
+  time.now += HOUR;
+  saveSheet(sheetNamed('mais nova, no celular'), phone);
+  await make(phone).run();
+  const report = await make(desk).run();
+  same(name(desk), 'mais nova, no celular');
+  same(kept(desk), 'uma semana de trabalho');
+  same(report.aside.length, 1, 'e quem chama fica sabendo, para poder avisar');
+  await make(phone).run();
+  same(kept(phone), 'uma semana de trabalho', 'a versão guardada também vai para a conta');
+});
+t('folha mudada nos dois lados, e o envio cai: a versão guardada não depende de a rede responder', async () => {
+  const { time, server, make, desk, phone, name, kept } = await twoDesks();
+  saveSheet(sheetNamed('do celular'), phone);
+  await make(phone).run();
+  time.now += HOUR;
+  saveSheet(sheetNamed('do notebook'), desk);
+  const net = server.net(() => 1, 0);
+  let fall = true;
+  await make(desk, { remote: { pull: net.pull, push: (p) => { if (fall) throw new TypeError('sem rede'); return net.push(p); } } }).run().catch(() => {});
+  fall = false;
+  await make(desk).run();
+  await make(phone).run();
+  same(`${name(desk)} | ${name(phone)}`, 'do notebook | do notebook');
+  same(`${kept(desk)} | ${kept(phone)}`, 'do celular | do celular');
+});
+t('relógio do aparelho dois dias adiantado não faz o rascunho velho ganhar', async () => {
+  const { time, server, desk, phone, make, name } = await twoDesks();
+  const fast = createSync({ storage: desk, remote: server.net(() => 1, 0), clock: () => time.now + 48 * HOUR });
+  saveSheet(sheetNamed('antes, no relógio adiantado'), desk);
+  fast.pending();
+  time.now += 12 * HOUR;
+  saveSheet(sheetNamed('depois, no celular'), phone);
+  await make(phone).run();
+  await createSync({ storage: desk, remote: server.net(() => 1, 0), clock: () => time.now + 48 * HOUR }).run();
+  same(name(desk), 'depois, no celular');
+});
+t('primeiro encontro com a conta: o rascunho daqui não passa na frente, e fica guardado', async () => {
+  const { time, make, phone, name } = await twoDesks();
+  time.now += 24 * HOUR;
+  const old = memory();
+  saveSheet(sheetNamed('rascunho de meses atrás'), old);
+  const sync = make(old);
+  same(await sync.begin('eu'), 'ask');
+  sync.own('eu');
+  sync.pending();
+  await sync.run();
+  await make(phone).run();
+  same(`${name(old)} | ${name(phone)}`, 'comum | comum');
+  same(JSON.parse(Object.values(loadOthers(old))[0].text).steps[0].name, 'rascunho de meses atrás');
+});
+t('cartão com data de relógio errado é consertado aqui, sobe uma vez só e não apaga a resposta do outro aparelho', async () => {
+  let now = Date.parse('2026-12-20T12:00:00');
+  const server = fakeServer(() => now);
+  let sent = 0;
+  const make = (storage) => { const net = server.net(() => 1, 0); return createSync({ storage, clock: () => now, remote: { pull: net.pull, push: (p) => (sent++, net.push(p)) } }); };
+  const wrong = memory({ [REVIEW_KEY]: { cards: { c: { box: 3, due: '2030-01-17', last: '2030-01-01', reps: 4, lapses: 0 } } } });
+  const other = memory();
+  for (const s of [wrong, other]) { make(s).own('eu'); await make(s).run(); }
+  same(loadReview(wrong).cards.c.due, '2026-12-20', 'volta a ser cobrado neste aparelho');
+  for (let d = 0; d < 5; d++) { now += 24 * HOUR; await make(wrong).run(); }
+  same(sent, 1, 'envios em seis dias sem ninguém mexer');
+  saveReview(answer(loadReview(other), { id: 'c' }, 'good', dayKey(new Date(now))), other);
+  await make(other).run();
+  now += 24 * HOUR;
+  await make(wrong).run();
+  await make(other).run();
+  for (const s of [wrong, other]) same(`${loadReview(s).cards.c.box}/${loadReview(s).cards.c.reps}`, '4/5', 'a resposta vale nos dois');
+});
+t('duas abas do mesmo aparelho: a base não volta para trás, e o que se apagou não reaparece', async () => {
+  const server = fakeServer(() => Date.parse(`${T}T12:00:00`));
+  const storage = memory({ [TRAIL_KEY]: { checks: ['marcada'], notes: { n: 'vou apagar' } }, [LOG_KEY]: { days: [T] } });
+  const net = server.net(() => 1, 0);
+  const calm = createSync({ storage, remote: net, clock: () => Date.parse(`${T}T12:00:00`) });
+  calm.own('eu');
+  // A primeira aba fica esperando a resposta do envio dos dias; no meio, a segunda sobe outra mudança da trilha.
+  let inside = false;
+  const slow = createSync({ storage, clock: () => Date.parse(`${T}T12:00:00`), remote: { pull: net.pull, async push(p) {
+    if (p.key === LOG_KEY && !inside) {
+      inside = true;
+      const s = loadTrail(storage);
+      s.checks.add('outra');
+      saveTrail(s, storage);
+      calm.pending();
+      await calm.run();
+    }
+    return net.push(p);
+  } } });
+  await slow.run();
+  saveTrail({ checks: new Set(['outra']), notes: {} }, storage);
+  const phone = memory();
+  const far = createSync({ storage: phone, remote: net, clock: () => Date.parse(`${T}T12:00:00`) });
+  far.own('eu');
+  await far.run();
+  const s = loadTrail(phone);
+  s.checks.add('do celular');
+  saveTrail(s, phone);
+  await far.run();
+  await calm.run();
+  same([...loadTrail(storage).checks].sort().join(), 'do celular,outra', 'desmarcar continua valendo');
+  same(loadTrail(storage).notes.n, undefined, 'e apagar também');
+});
+t('duas abas: uma busca que demorou não traz de volta o que a outra aba já tratou', async () => {
+  const server = fakeServer(() => Date.parse(`${T}T12:00:00`));
+  const net = server.net(() => 1, 0);
+  const clock = () => Date.parse(`${T}T12:00:00`);
+  const [storage, phone] = [memory(), memory({ [TRAIL_KEY]: { checks: ['x'], notes: {} } })];
+  const far = createSync({ storage: phone, remote: net, clock });
+  const calm = createSync({ storage, remote: net, clock });
+  far.own('eu');
+  calm.own('eu');
+  await far.run();
+  const late = createSync({ storage, clock, remote: { push: net.push, async pull(revs) {
+    const reply = await net.pull(revs);
+    // Enquanto a resposta viajava, a outra aba recebeu a mesma marca, a pessoa a tirou, e isso já subiu.
+    await calm.run();
+    saveTrail({ checks: new Set(), notes: {} }, storage);
+    await calm.run();
+    return reply;
+  } } });
+  await late.run();
+  same(loadTrail(storage).checks.size, 0, 'desmarcado continua desmarcado');
+  same(JSON.parse(server.rows.get(TRAIL_KEY).text).checks.join(), '', 'na conta também');
+});
+t('versões guardadas corrompidas não travam a sincronização nem engolem a próxima', async () => {
+  for (const bad of ['[]', 'null', '{quebrado', '{"a":3}']) {
+    const { time, make, desk, phone, kept } = await twoDesks();
+    saveSheet(sheetNamed('do celular'), phone);
+    await make(phone).run();
+    time.now += HOUR;
+    saveSheet(sheetNamed('do notebook'), desk);
+    desk.setItem(OTHERS_KEY, bad);
+    touchToday(T, desk);
+    await make(desk).run();
+    same(kept(desk), 'do celular', bad);
+  }
+});
+t('desfazer a abertura de uma cópia vale mesmo depois de ela ter subido', async () => {
+  const { server, storage, sync } = setup({ [TRAIL_KEY]: { checks: ['a'], notes: {} } });
+  sync.own('eu');
+  await sync.run();
+  const before = exportAll(storage);
+  importAll({ format: 'caderno-ia', data: { [WORK_KEY]: JSON.stringify({ docs: { f: { c: 'de outra pessoa' } } }) } }, storage);
+  await sync.run();
+  rollback(before, storage);
+  await sync.run();
+  assert(!/outra pessoa/.test(storage.getItem(WORK_KEY)) && !/outra pessoa/.test(server.rows.get(WORK_KEY).text), storage.getItem(WORK_KEY));
+  // "Vazio de propósito" é recado para a conta. Num arquivo, apagaria essa parte do caderno de quem o abrisse.
+  const undone = memory({ [TRAIL_KEY]: { checks: ['a'], notes: {} } });
+  const start = exportAll(undone);
+  importAll({ format: 'caderno-ia', data: { [WORK_KEY]: '{"docs":{}}' } }, undone);
+  rollback(start, undone);
+  const file = exportAll(undone);
+  same(Object.keys(file.data).join(), TRAIL_KEY, 'a cópia seguinte não leva a parte esvaziada');
+  const other = memory({ [WORK_KEY]: { docs: { f: { c: 'meu' } } } });
+  importAll({ format: 'caderno-ia', data: { ...file.data, [WORK_KEY]: '{}' } }, other);
+  assert(/meu/.test(other.getItem(WORK_KEY)), 'e uma que levasse não apagaria nada');
+});
+t('a conta voltou no tempo: o aparelho junta de novo, e nada é tomado por apagado', async () => {
+  const start = async () => {
+    const x = setup({ [TRAIL_KEY]: { checks: ['a'], notes: { n: 'minha explicação' } } });
+    x.sync.own('eu');
+    await x.sync.run();
+    for (const id of ['b', 'c', 'd']) {
+      const s = loadTrail(x.storage);
+      s.checks.add(id);
+      saveTrail(s, x.storage);
+      await x.sync.run();
+    }
+    return x;
+  };
+  const ok = (x, extra = '') => {
+    const s = loadTrail(x.storage);
+    same([...s.checks].sort().join(), `a,b,c,d${extra}`);
+    same(s.notes.n, 'minha explicação');
+    same(x.server.rows.get(TRAIL_KEY)?.text, view(x.storage, TRAIL_KEY), 'e a conta tem o mesmo');
+  };
+  let x = await start();
+  x.server.rows.clear();
+  await x.sync.run();
+  ok(x); // esvaziada, sem ninguém mexer aqui
+  x = await start();
+  const old = { ...x.server.rows.get(TRAIL_KEY), rev: 2, text: '{"checks":["a","do backup"],"notes":{}}' };
+  x.server.rows.set(TRAIL_KEY, old);
+  await x.sync.run();
+  ok(x, ',do backup'); // restaurada de um backup mais velho
+  // Restaurada, e outro aparelho já gravou tanto que a revisão passou a daqui: só a época denuncia.
+  x = await start();
+  x.server.rows.set(TRAIL_KEY, { ...old, rev: 9 });
+  x.server.age.epoch = 'segunda';
+  await x.sync.run();
+  ok(x, ',do backup');
+  same(x.sync.pending().join(), '');
+  // A conta é esvaziada entre a busca e o envio.
+  x = await start();
+  const net = x.server.net(() => 1, 0);
+  let once = true;
+  const s = loadTrail(x.storage);
+  s.checks.add('z');
+  saveTrail(s, x.storage);
+  await createSync({ storage: x.storage, clock: () => Date.parse(`${T}T12:00:00`), remote: { pull: net.pull, push: (p) => (once && (once = false, x.server.rows.clear()), net.push(p)) } }).run();
+  ok(x, ',z');
+});
+t('pedido que nunca volta não prende a rodada, e o que já chegou é avisado', async () => {
+  const one = setup({ [TRAIL_KEY]: { checks: ['do celular'], notes: {} } });
+  one.sync.own('eu');
+  await one.sync.run();
+  const net = one.server.net(() => 1, 0);
+  const storage = memory({ [LOG_KEY]: { days: [T] } });
+  let told = '';
+  const stuck = createSync({ storage, patience: 50, clock: () => Date.parse(`${T}T12:00:00`), applied: (keys) => (told = keys.join()), remote: { pull: net.pull, push: () => new Promise(() => {}) } });
+  stuck.own('eu');
+  let error;
+  await stuck.run().catch((e) => (error = e));
+  assert(/não respondeu/.test(error?.message), error?.message);
+  same(told, TRAIL_KEY);
+});
+t('página só aberta não cria nada na conta', async () => {
+  const { server, sync, storage } = setup({});
+  createEnvelopeStore(storage, 5).save();
+  same(await sync.begin('ana'), 'ready');
+  await sync.run();
+  same(server.rows.size, 0);
+});
+t('duas abas no mesmo campo: o texto que seria apagado é guardado; quem continuou o de lá não guarda nada', () => {
+  const go = (before, there, mine) => overwritten(new Map([['x', before]]), { x: there }, { x: mine }, 'k').map((o) => `${o.path}=${o.text}`).join();
+  same(go('base', 'base', 'base e mais'), '', 'ninguém mexeu lá');
+  same(go('base', 'de lá', 'daqui'), 'k/x=de lá');
+  same(go('base', 'de lá', 'de lá, e continuo'), '');
+  same(go('base', '', 'daqui'), '', 'lá apagaram: não há o que guardar');
+  const storage = memory();
+  setAside([{ path: 'k/x', text: 'um' }], storage);
+  setAside([{ path: 'k/x', text: 'um' }, { path: 'k/x', text: 'dois' }], storage);
+  same(Object.keys(loadOthers(storage)).length, 2, 'guardar de novo não repete');
+});
+t('dados da conta num formato mais novo: este aparelho não grava por cima e avisa', async () => {
+  const { storage, server, sync } = setup({ [TRAIL_KEY]: { checks: ['m'], notes: {} } });
+  sync.own('eu');
+  server.rows.set(CALC_KEY, { key: CALC_KEY, text: '{"novidade":1}', rev: 3, format: FORMAT + 1, at: new Date().toISOString() });
+  let error;
+  await sync.run().catch((e) => (error = e));
+  assert(error instanceof OldVersion, 'avisa que o site está velho');
+  assert(!server.rows.has(TRAIL_KEY) && storage.getItem(CALC_KEY) === null, 'não sobe nem desce nada pela metade');
+});
+t('recusa por tamanho: a chave é dita pelo nome, e as outras sobem', async () => {
+  const { server, sync, storage } = setup({ [WORK_KEY]: { rubric: {}, docs: { f: { c: 'grande demais' } } }, [LOG_KEY]: { days: [T] } });
+  const net = server.net(() => 1, 0);
+  const picky = createSync({ storage, remote: { pull: net.pull, push: (p) => (p.key === WORK_KEY ? { ok: false, reason: 'size' } : net.push(p)) }, clock: () => Date.parse(`${T}T12:00:00`) });
+  sync.own('eu');
+  const report = await picky.run();
+  same(report.refused.map((r) => `${r.key}:${r.reason}`).join(), `${WORK_KEY}:size`);
+  assert(server.rows.has(LOG_KEY), 'as outras foram');
+  same(picky.pending().join(), WORK_KEY, 'e esta continua por subir');
+});
+t('aparelho cheio: se o que chegou não cabe, a base não anda e nada sobe como apagado', async () => {
+  const one = setup({ [TRAIL_KEY]: { checks: ['a'], notes: { x: 'da conta' } } });
+  one.sync.own('eu');
+  await one.sync.run();
+  const storage = memory();
+  const full = { ...storage, setItem: (k, v) => { if (k === TRAIL_KEY) throw new Error('cheio'); storage.setItem(k, v); } };
+  const two = createSync({ storage: full, remote: one.server.net(() => 1, 0), clock: Date.now });
+  two.own('eu');
+  let error;
+  await two.run().catch((e) => (error = e));
+  same(error?.message, 'cheio');
+  same(JSON.parse(storage.getItem(SYNC_KEY)).keys[TRAIL_KEY]?.rev || 0, 0, 'a base não andou');
+  const again = createSync({ storage, remote: one.server.net(() => 1, 0), clock: Date.now });
+  await again.run();
+  same(loadTrail(storage).notes.x, 'da conta', 'com espaço, chega');
+  same(JSON.parse(one.server.rows.get(TRAIL_KEY).text).notes.x, 'da conta', 'e a conta nunca perdeu');
+});
+t('entrar: aparelho vazio segue, caderno dos dois lados pergunta, e dados de outra conta nunca se juntam', async () => {
+  const mine = { [TRAIL_KEY]: { checks: ['a'], notes: {} } };
+  const { server, sync } = setup(mine);
+  same(await sync.begin('ana'), 'ready', 'conta vazia: o caderno daqui passa a ser dela');
+  await sync.run();
+  same(await setup({}, { server }).sync.begin('ana'), 'ready', 'aparelho vazio');
+  same(await setup({ [ENV_KEY]: { at: 0, steps: [0, 0, 0], bets: {}, done: [], round: 0, seed: 5 } }, { server }).sync.begin('ana'), 'ready', 'página só aberta não é caderno');
+  same(await setup(mine, { server }).sync.begin('ana'), 'ask', 'os dois lados têm algo');
+  same(await sync.begin('bia'), 'other', 'o caderno de Ana está aqui, e quem entrou foi Bia');
+  same(sync.owner(), 'ana');
+  same(hasProgress(memory()), false);
+});
+t('as versões guardadas vão na cópia de segurança', () => {
+  assert(OTHERS_KEY in exportAll(memory({ [OTHERS_KEY]: { a: { path: 'p', text: 't' } } })).data);
+});
+
+for (const run of pending) await run();
+out.innerHTML += `\n<b class="${failed ? 'fail' : 'pass'}">${passed} passaram, ${failed} falharam</b>`;
+document.title = failed ? `FALHOU (${failed})` : `OK (${passed})`;
+if (new URLSearchParams(location.search).has('report')) {
+  fetch('/__report', { method: 'POST', body: JSON.stringify({ passed, failed, failures }) });
+}
+</script>
+</body>
+</html>

@@ -726,6 +726,73 @@ const TESTS = [
     await boot({ storage: { level: 3, completed: ['own-model', 'stationary-hunt'], chains: { 3: mine } } });
     await until(() => $('.ch-num.done'), 'as ilhas dela contarem');
   }],
+  ['duas abas: mexer num nível não apaga o modelo que a outra montou em outro', async () => {
+    await boot({ storage: { level: 3, chains: { 3: twoStates('Meu A', 'Meu B') } } });
+    const other = twoStates('Da outra A', 'Da outra B');
+    localStorage.setItem(KEY, JSON.stringify({ ...saved(), chains: { ...saved().chains, 2: other } }));
+    rename(0, 'Mudei aqui');
+    await until(() => saved().chains[3].states[0].label === 'Mudei aqui', 'gravar o nível 3');
+    same(saved().chains[2].states[0].label, 'Da outra A', 'o nível 2 da outra aba continua');
+    same(saved().chains[1] ?? null, null, 'nível em que ninguém mexeu não vira modelo da pessoa');
+    // Desfazer aqui também é mexer: tem de ser gravado, mesmo voltando ao que se abriu.
+    $('#btn-undo').click();
+    await until(() => saved().chains[3].states[0].label === 'Meu A', 'gravar o desfazer');
+    same(saved().chains[2].states[0].label, 'Da outra A');
+    // Os dois no mesmo nível: fica o daqui, e o de lá é guardado inteiro.
+    localStorage.setItem(KEY, JSON.stringify({ ...saved(), chains: { ...saved().chains, 3: twoStates('Montado lá', 'B') } }));
+    rename(0, 'Montado aqui');
+    await until(() => saved().chains[3].states[0].label === 'Montado aqui', 'gravar por cima');
+    const [kept] = Object.values(JSON.parse(localStorage.getItem('trilha:outras')));
+    assert(kept.whole && kept.path === `${KEY}/chains/3` && JSON.parse(kept.text).states[0].label === 'Montado lá', JSON.stringify(kept).slice(0, 120));
+    localStorage.removeItem('trilha:outras');
+    // Um texto que a leitura corta não pode fazer a página tomar o próprio salvamento pelo de outra aba.
+    await boot({ storage: { level: 3, chains: { 3: { ...twoStates('Meu A', 'Meu B'), meta: { title: 'x', unit: 'cliente ativo recorrente', units: 'clientes ativos recorrentes', step: 'mês' } } } } });
+    for (const name of ['Um', 'Dois', 'Três']) {
+      rename(0, name);
+      await until(() => saved().chains[3].states[0].label === name, 'gravar');
+    }
+    same(localStorage.getItem('trilha:outras'), null, 'uma aba só não guarda versões de si mesma');
+    localStorage.setItem(KEY, JSON.stringify({ ...saved(), chains: { ...saved().chains, 2: other } }));
+    // Só olhar o nível não é mexer nele.
+    localStorage.setItem(KEY, JSON.stringify({ ...saved(), chains: { ...saved().chains, 1: other } }));
+    $('[data-level="1"]').click();
+    await until(() => saved().level === 1, 'gravar o nível aberto');
+    same(saved().chains[1]?.states[0].label, 'Da outra A', 'abrir um nível não põe o modelo de fábrica por cima');
+  }],
+  ['duas abas: o modelo anterior, que só existe na pilha de desfazer da outra, sobrevive a mexer aqui', async () => {
+    await boot({ storage: { level: 1, chains: { 3: twoStates('Meu A', 'Meu B') } } });
+    // A outra aba abriu um link: o modelo da pessoa foi para a pilha de desfazer do nível 3.
+    localStorage.setItem(KEY, JSON.stringify({ ...saved(), level: 3, chains: { 3: twoStates('Do link A', 'Do link B') }, undo: { 1: [], 2: [], 3: [twoStates('Meu A', 'Meu B')] } }));
+    $('[data-level="2"]').click();
+    await until(() => saved().level === 2, 'gravar');
+    same(saved().chains[3].states[0].label, 'Do link A');
+    same(saved().undo[3]?.[0]?.states[0].label, 'Meu A', 'a pilha vai com o modelo');
+    await reload();
+    $('[data-level="3"]').click();
+    $('#btn-undo').click();
+    same(labels()[0], 'Meu A', 'e Desfazer traz o modelo da pessoa de volta');
+  }],
+  ['duas abas: uma aba parada não grava a memória velha dela quando a outra marca uma aula', async () => {
+    await boot({ storage: { level: 1, completed: ['memoryless'] } });
+    await sleep(400); // o que a abertura da página tinha a gravar já foi gravado
+    const there = JSON.stringify({ level: 3, chains: { 3: twoStates('Da outra A', 'B') }, completed: [], undo: { 3: [twoStates('Meu A', 'Meu B')] } });
+    localStorage.setItem(KEY, there);
+    localStorage.setItem(COURSE_KEY, JSON.stringify({ done: ['matriz'] }));
+    win().dispatchEvent(new (win().StorageEvent)('storage', { key: COURSE_KEY }));
+    await sleep(500); // mais que os 300 ms da gravação adiada
+    same(localStorage.getItem(KEY), there);
+  }],
+  ['duas abas: marcar uma aula não apaga a que a outra marcou', async () => {
+    await boot();
+    $('#btn-course').click();
+    const ids = $$('dialog.course [data-done]').map((b) => b.dataset.done);
+    localStorage.setItem(COURSE_KEY, JSON.stringify({ done: [ids[1]] }));
+    $(`[data-done="${ids[0]}"]`).click();
+    same(JSON.parse(localStorage.getItem(COURSE_KEY)).done.sort().join(), [ids[0], ids[1]].sort().join(), 'as duas');
+    localStorage.setItem(COURSE_KEY, JSON.stringify({ done: [ids[1], ids[2]] }));
+    win().dispatchEvent(new (win().StorageEvent)('storage', { key: COURSE_KEY }));
+    assert(!$(`[data-done="${ids[0]}"]`).checked && $(`[data-done="${ids[2]}"]`).checked, 'e a janela aberta acompanha');
+  }],
   ['duas abas: mexer numa não apaga o desafio concluído na outra', async () => {
     await boot({ storage: { level: 1, completed: [] } });
     // A outra aba concluiu um desafio e gravou.
@@ -1117,7 +1184,9 @@ let passed = 0;
 let failed = 0;
 const failures = [];
 try {
-  for (const [name, fn] of TESTS) {
+  // ?only=trecho roda só os testes com esse trecho no nome.
+  const only = new URLSearchParams(location.search).get('only');
+  for (const [name, fn] of only ? TESTS.filter(([name]) => new RegExp(only, 'i').test(name)) : TESTS) {
     try {
       await fn();
       passed++;

@@ -56,6 +56,7 @@ entrega.html        Folha para preencher uma entrega
 manifest.webmanifest, icons/  nome e ícone de quem põe o caderno na tela de início
 js/platform/        o que é comum: trilha, progresso, registro de laboratórios, store, caderno e dock
 js/llm/, js/vectors/, js/gradient/ um laboratório cada: motor, estado, desafios, caderno, componentes
+js/platform/sync/   a conta: merge.js junta, engine.js conversa com o banco, others.js guarda o texto que perdeu a vez
 js/math, js/models, js/coach, js/components, js/levels, js/challenges, js/learn
                     o Laboratório de Markov (anterior à plataforma; mantém a estrutura original)
 css/tokens.css      cores, fontes e raios; nenhum outro arquivo define cor solta sem motivo
@@ -192,6 +193,19 @@ As três são histórias em partes, com `StorySheet` e `storyState`, e nenhuma a
 ### Quando não criar um laboratório
 
 Quando o assunto é um documento (política, plano, lista de verificação) ou código que só faz sentido no ambiente de verdade (Python, banco, servidor). Nesses casos o item entra na trilha como `entrega` ou `pratica`, com uma descrição do que precisa ficar pronto. Simular no navegador o que só existe de verdade fora dele ensina a coisa errada.
+
+## Dois lugares ao mesmo tempo: abas, aparelhos e a conta
+
+Vale já para duas abas, e a conta torna rotina. O que está gravado é a verdade, e a memória da página é que pode estar velha.
+
+- **Antes de gravar, releia** e ponha por cima só o que se mudou aqui (`merged` em `Trail.js`, `updateWork`, `updateCalc`, `saveNow` em `js/main.js`). Gravar a memória inteira apaga o que veio de fora.
+- **O campo com o cursor também mostra o que chegou.** Escondê-lo parece cuidado, e foi o nosso erro: a tecla seguinte apaga um texto que a pessoa nem viu. Atualize o valor no lugar, sem refazer a lista, e devolva o cursor.
+- **Texto que mudou nos dois lados nunca se emenda nem se joga fora.** Um fica no campo, e o outro vai inteiro para `trilha:outras` (`setAside`), antes de gravar por cima. Folha da Mesa e modelo de Markov valem inteiros, com a mesma regra.
+- **Uma aba parada não grava.** O que ela atualiza por causa de outra leva a tag `other-tab`.
+- **A junção (`merge.js`) é função pura e dá o mesmo quando aplicada duas vezes**, porque a resposta da rede se perde. Por isso contagem fica com o maior valor, e nunca com a soma.
+- **Chave nova** entra em `RULES` ou em `LOCAL_ONLY`, em `merge.js`. Há teste. O texto colado no laboratório de LLM não sobe nunca: a tela promete.
+- Mudou o formato de algo gravado, aumente `FORMAT`: um aparelho com o site velho não pode apagar da conta o que não conhece.
+- `tests/sync.test.html` sorteia três aparelhos em qualquer ordem e um sozinho com a rede perdendo respostas. Regra nova entra no sorteio (`act`), senão ele fica verde sem provar nada.
 
 ## Na tela de início do iPhone
 
