@@ -102,4 +102,4 @@ export const SOURCES = [
   { href: 'https://arxiv.org/abs/2608.29128', name: 'APIFlow-Bench', says: 'com 19 modelos, em tarefas de 20 partes, a conta previa 41 de cada 100 e vieram 74. Os acertos andavam juntos, e a correção da tarefa inteira era menos exigente.' },
   { href: 'https://arxiv.org/abs/2609.01660', name: 'How Fast Do Agents Rot?', says: 'com nove modelos, a queda teve o formato da conta em 28 de 36 casos.' },
 ];
-export const permission = 'Falta uma pergunta, a da permissão. Este agente entrou com o usuário de alguém do comercial. Então também podia mudar a tabela de preços, dar desconto e excluir pedido, e esta tarefa não pede nada disso.';
+export const permission = 'Falta uma pergunta, a da permissão. Este agente entrou com o usuário de alguém do comercial. Então também podia mudar a tabela de preços, dar desconto e excluir pedido, e esta tarefa não pede nada disso. O que passa por essa porta está no <a href="permissao.html">Simulador de permissão</a>.';

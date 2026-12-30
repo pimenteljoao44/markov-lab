@@ -1,7 +1,7 @@
 // Página da trilha: as fases, o que fazer em cada módulo e quanto já foi feito.
 // A lista é desenhada uma vez; marcar um item atualiza só os números, para não tirar o foco de quem está escrevendo.
 import { escapeHtml, keepFocus, download } from '../util.js';
-import { allPhases, KINDS } from './syllabus.js';
+import { allItems, allPhases, KINDS } from './syllabus.js';
 import { LABS } from './labs.js';
 import { envelopesDone, envelopesStarted } from '../envelopes/progress.js';
 import {
@@ -11,6 +11,7 @@ import {
 import { todaySteps, studyLink } from './session.js';
 import { TERMS } from './cards.js';
 import { RUBRICS } from './rubrics.js';
+import { tutorPrompt } from './tutor.js';
 import { TEMPLATES, docProgress } from './templates.js';
 import { loadWork, updateWork, isChecked } from './work.js';
 import { dueCards, nextDueDay, reviewedOn, daysBetween, loadLog, streak, weekStart, addDays, whenText, WEEK_GOAL } from './review.js';
@@ -72,6 +73,10 @@ export class Trail {
     listEl.addEventListener('click', (e) => {
       const toggle = e.target.closest('[data-toggle]');
       if (toggle) this.setOpen(toggle.dataset.toggle, !this.open[toggle.dataset.toggle]);
+      const tutor = e.target.closest('[data-tutor]');
+      if (tutor) return this.copyTutor(tutor.dataset.tutor);
+      const see = e.target.closest('[data-tutor-see]');
+      if (see) return this.showTutor(see.dataset.tutorSee); // o próprio navegador abre e fecha
       const rubric = e.target.closest('[data-rubric-toggle]');
       if (rubric) this.toggleRubric(rubric.dataset.rubricToggle);
     });
@@ -245,9 +250,37 @@ export class Trail {
       box.innerHTML = !written
         ? ''
         : open
-          ? `<fieldset class="rb"><legend>O que uma boa resposta traz</legend><p class="rb-tip">Marque só o que está <b>escrito</b> aí em cima, não o que você sabe e deixou de fora.</p><ul>${list}</ul><p class="rb-sum" role="status">${verdict}</p>${button}</fieldset>`
+          ? `<fieldset class="rb"><legend>O que uma boa resposta traz</legend><p class="rb-tip">Marque só o que está <b>escrito</b> aí em cima, não o que você sabe e deixou de fora.</p><ul>${list}</ul><p class="rb-sum" role="status">${verdict}</p>${n < points.length ? this.tutorHtml(id) : ''}${button}</fieldset>`
           : button;
     });
+  }
+
+  /** Só com a lista já aberta: antes disso, os pontos no texto copiado seriam cola. */
+  tutorHtml(id) {
+    return `<div class="rb-tutor"><p><b>Ficou um ponto difícil?</b> Um assistente de IA pode perguntar até você achar. <button type="button" class="text-btn" data-tutor="${id}">Copiar pedido para um assistente</button></p>
+      <p class="rb-tip">Esta página não envia nada: ela só copia. Quando você colar, o texto vai para a empresa do assistente, que pode guardá-lo. Antes, tire nome de cliente, de colega, da empresa e valores de verdade. Em conta do trabalho, use só o assistente que a empresa liberou.</p>
+      <details data-tutor-box="${id}"><summary data-tutor-see="${id}">Ver o que vai ser copiado</summary><pre tabindex="0"></pre></details></div>`;
+  }
+
+  tutorText(id) {
+    return tutorPrompt(allItems().find((x) => x.item.id === id).item, this.trail.notes[id] || '');
+  }
+
+  /** O texto é montado na hora: a pessoa pode ter mudado a resposta depois de abrir a lista. */
+  showTutor(id, open = false) {
+    const box = this.listEl.querySelector(`[data-tutor-box="${id}"]`);
+    box.querySelector('pre').textContent = this.tutorText(id);
+    if (open) box.open = true;
+  }
+
+  async copyTutor(id) {
+    try {
+      await navigator.clipboard.writeText(this.tutorText(id));
+      toast('Pedido copiado', { type: 'ok', sub: 'Cole numa conversa nova. O assistente também erra: na dúvida, valem a lista e o cartão do ponto.' });
+    } catch {
+      this.showTutor(id, true);
+      toast('O navegador não deixou copiar', { type: 'warn', sub: 'O texto está aberto logo abaixo: selecione e copie.' });
+    }
   }
 
   toggleRubric(id) {

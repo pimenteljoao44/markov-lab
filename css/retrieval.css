@@ -1,0 +1,42 @@
+/* Busca em documentos: o trecho, o quadro das doze perguntas e a régua das notas. A folha é a das histórias. */
+
+.ev-sheet .rg-line { margin-top: 8px; }
+.rg-chunk { margin-top: 12px; padding: 10px 14px 12px; border-left: 4px solid var(--blue); border-radius: 8px; background: var(--stage); }
+.ev-sheet .rg-chunk .ev-label { margin: 0; }
+.ev-sheet .rg-chunk p + p { margin-top: 4px; }
+.rg-manual { margin-top: 10px; }
+.rg-manual summary { padding: 8px 0; font-size: 14px; font-weight: 700; cursor: pointer; }
+.rg-manual[open] { padding: 0 14px 12px; border: 1.5px solid var(--line-soft); border-radius: 10px; }
+.ev-sheet .rg-manual p { margin-top: 6px; font-size: 14px; }
+
+.rg-controls { display: flex; flex-wrap: wrap; gap: 10px 22px; margin-top: 10px; }
+.rg-pick { min-width: 0; margin: 0; padding: 0; border: 0; }
+.rg-pick legend { padding: 0 0 4px; font-size: 12.5px; font-weight: 700; color: var(--ink-2); }
+.rg-pick div { display: flex; flex-wrap: wrap; gap: 6px; }
+.ev-step .rg-pick .btn { margin-top: 0; }
+.rg-pick .btn[aria-pressed="true"] { border-color: var(--ink); background: var(--ink); color: #fff; }
+.ev-sheet .rg-score { min-height: 24px; font-weight: 700; }
+.rg-score b { font-family: var(--mono); font-size: 19px; }
+.rg-grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 6px; margin-top: 10px; }
+.rg-grid button { min-height: 44px; padding: 0; border: 1.5px solid var(--line); border-radius: 9px; background: var(--card); font-family: var(--mono); font-size: 14px; font-weight: 700; color: var(--ink); cursor: pointer; }
+.rg-grid .hit { border-color: var(--ok-ink); background: var(--ok-soft); color: var(--ok-ink); }
+.rg-grid .miss { border-color: var(--pen-ink); background: var(--pen-soft); color: var(--pen-ink); }
+.rg-grid [aria-pressed="true"] { outline: 3px solid var(--ink); outline-offset: 1px; }
+.rg-detail { min-height: 96px; }
+
+.rg-ruler { margin-top: 14px; padding: 0 8px; }
+.ev-sheet .rg-ruler .ev-label { margin: 8px -8px 2px; }
+.rg-track { position: relative; height: 26px; border-bottom: 1.5px solid var(--ink-2); }
+.rg-track i { position: absolute; bottom: 5px; width: 12px; height: 12px; margin-left: -6px; border: 2px solid var(--ok-ink); border-radius: 50%; background: var(--ok-soft); }
+.rg-track.none i { border-color: var(--pen-ink); border-radius: 3px; background: var(--pen-soft); }
+.rg-track i.out { opacity: .3; }
+.rg-track b { position: absolute; top: 0; bottom: 0; border-left: 2.5px solid var(--ink); }
+.rg-slide label { display: block; font-weight: 700; }
+.rg-slide input { width: 100%; margin-top: 8px; }
+.ev-step p + h3 { margin-top: 20px; }
+
+@media (max-width: 720px) {
+  .rg-grid { grid-template-columns: repeat(6, 1fr); }
+  .rg-pick .btn { min-height: 44px; }
+  .rg-manual summary { padding: 12px 0; }
+}

@@ -4,6 +4,7 @@ import { allPhases } from './syllabus.js';
 import { LABS } from './labs.js';
 import { TERMS } from './cards.js';
 import { WORK_KEY } from './work.js';
+import { envelopesDone } from '../envelopes/progress.js';
 import { REVIEW_KEY, LOG_KEY, buildDeck, ensureStates, loadReview, saveReview } from './review.js';
 
 export const TRAIL_KEY = 'trilha:v1';
@@ -136,7 +137,7 @@ export function nextStep(trail, storage = localStorage) {
 
 /** O baralho de hoje: termos dos módulos já começados e as explicações escritas. */
 export function todayDeck(trail, storage = localStorage) {
-  return buildDeck({ terms: TERMS, phases: allPhases(), notes: trail.notes, started: startedModules(trail, storage), minLength: MIN_EXPLAIN });
+  return buildDeck({ terms: TERMS, phases: allPhases(), notes: trail.notes, started: startedModules(trail, storage), minLength: MIN_EXPLAIN, opened: new Set(envelopesDone(storage) ? ['envelopes'] : []) });
 }
 
 /**

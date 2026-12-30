@@ -17,6 +17,8 @@ const CARDS = [
   term('matriz-transicao', 'processos', 'O que cada linha de uma matriz de transição representa, e quanto ela soma?', 'As chances de sair do estado daquela linha para cada um dos outros, incluindo continuar nele. Por isso a linha sempre soma 1, isto é, 100%.', 'probabilidade'),
   term('tempo-absorcao', 'processos', 'Como uma cadeia de Markov responde "quanto tempo um pedido leva até ser faturado"?', '"Faturado" vira um estado absorvente, e o tempo médio até a absorção diz quantos passos faltam, em média, a partir de cada estado. É uma média: um caso isolado pode levar muito mais.', 'prazo absorção'),
   term('correlacao', 'processos', 'Duas medidas sobem juntas. Por que isso não prova que uma causa a outra?', 'Pode haver uma terceira causa por trás das duas, a direção pode ser a contrária ou pode ser coincidência de uma amostra pequena. Para falar em causa, compare com um grupo parecido em que nada mudou, de preferência com sorteio de quem recebe a mudança.', 'correlação causalidade estatística'),
+  term('filiais-cem', 'processos', 'Dez filiais, 100 clientes atrasados em cada. Em três meses, a média foi 12 inadimplentes, e a pior teve 17. Isso basta para cobrar o gerente dela?', 'Não. Com as dez trabalhando igual, a pior chega a 17 ou mais em cerca de 6 de cada 10 trimestres. Também não prova que está tudo bem: 100 clientes mostram pouco. Junte mais meses antes de concluir.', 'acaso amostra ranking filial envelope'),
+  term('filiais-quatrocentos', 'processos', 'Outra filial tem 400 clientes atrasados e 68 inadimplentes: também 17 de cada 100, contra uma média de 12. A resposta muda?', 'Muda. Com 400 clientes, o acaso traz de 38 a 59 em umas 9 de cada 10 vezes, e 68 ou mais em menos de 3 de cada mil. Alguma coisa ali é diferente: a carteira, o prazo da dívida ou o jeito de cobrar. O número diz onde olhar, não de quem é a culpa.', 'acaso amostra faixa filial envelope'),
   term('cosseno', 'vetores', 'O que o cosseno entre dois vetores mede?', 'Se eles apontam para o mesmo lado, sem olhar o tamanho. 1 é a mesma direção, 0 é perpendicular (nada em comum) e −1 é o contrário.'),
   term('produto-escalar', 'vetores', 'Por que o produto escalar pode escolher o texto errado numa busca?', 'Porque mistura direção e tamanho: um vetor comprido ganha mesmo apontando um pouco para o lado errado. O cosseno, ou vetores normalizados, evita isso. O produto escalar é grande quando as setas apontam para o mesmo lado e são compridas, zero quando são perpendiculares e negativo quando apontam para lados contrários.'),
   term('norma', 'vetores', 'Como se calcula o tamanho (norma) de um vetor?', 'Raiz da soma dos quadrados das coordenadas. Em duas dimensões é o teorema de Pitágoras: o vetor (3, 4) tem tamanho 5.'),
@@ -105,8 +107,14 @@ const ENGLISH = {
   injecao: 'prompt injection', vazamento: 'data exfiltration', minimizacao: 'data minimization', 'confianca-demais': 'automation bias',
 };
 
+/**
+ * Cartões de reencontro: a mesma ideia com outro caso, dias depois de uma experiência. Só entram quando ela foi feita, e
+ * mesmo que o módulo não tenha começado: é dela que eles falam.
+ */
+const AFTER = { 'filiais-cem': 'envelopes', 'filiais-quatrocentos': 'envelopes' };
+
 export const TERMS = CARDS.map((card) => {
   const id = card.id.slice(2);
   const en = ENGLISH[id];
-  return { ...card, ...(TIPS[id] && { tip: TIPS[id] }), ...(en && { en, tags: `${card.tags} ${en}`.trim() }) };
+  return { ...card, ...(AFTER[id] && { after: AFTER[id] }), ...(TIPS[id] && { tip: TIPS[id] }), ...(en && { en, tags: `${card.tags} ${en}`.trim() }) };
 });

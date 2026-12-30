@@ -24,6 +24,8 @@
 import { ENV_KEY, ENVELOPES } from '../js/envelopes/progress.js';
 import { AGENT_KEY, AGENT_PARTS } from '../js/agent/progress.js';
 import { DESK_KEY, DESK_PARTS, SHEET_KEY } from '../js/desk/progress.js';
+import { RAG_KEY, RAG_PARTS } from '../js/retrieval/progress.js';
+import { GUARD_KEY, GUARD_PARTS } from '../js/guard/progress.js';
 import { encodeShare } from '../js/models/share.js';
 import { externalRequests } from './hooks/external.js';
 import { TRAIL_KEY, TRAIL_UI_KEY, MIN_EXPLAIN } from '../js/platform/progress.js';
@@ -51,7 +53,7 @@ import { COURSE } from '../js/learn/course.js';
 
 const NOTEBOOK = 'llmlab:caderno';
 const VEC_NOTEBOOK = 'vectorlab:caderno';
-const KEYS = [TRAIL_KEY, TRAIL_UI_KEY, REVIEW_KEY, LOG_KEY, WORK_KEY, CALC_KEY, LLM_KEY, NOTEBOOK, VEC_KEY, VEC_NOTEBOOK, GRAD_KEY, 'gradlab:caderno', ENV_KEY, AGENT_KEY, DESK_KEY, SHEET_KEY, 'markovlab:v3', 'markovlab:course', 'markovlab:coach'];
+const KEYS = [TRAIL_KEY, TRAIL_UI_KEY, REVIEW_KEY, LOG_KEY, WORK_KEY, CALC_KEY, LLM_KEY, NOTEBOOK, VEC_KEY, VEC_NOTEBOOK, GRAD_KEY, 'gradlab:caderno', ENV_KEY, AGENT_KEY, DESK_KEY, SHEET_KEY, RAG_KEY, GUARD_KEY, 'markovlab:v3', 'markovlab:course', 'markovlab:coach'];
 const BASE = new URL('../', location.href).href;
 const out = document.getElementById('out');
 const backup = Object.fromEntries(KEYS.map((k) => [k, localStorage.getItem(k)]));
@@ -124,7 +126,7 @@ async function answerAll(n, k = '3') {
 }
 /** Os quatro cartões de "promessas" cabem na cota do dia: ninguém fica esperando. */
 /** Todas as páginas do caderno: menu, política de segurança e topo são conferidos em cada uma. */
-const PAGES = ['index.html', 'revisar.html', 'entrega.html', 'raciocinio.html', 'markov.html', 'llm.html', 'vectors.html', 'gradiente.html', 'envelopes.html', 'agente.html', 'mesa.html'];
+const PAGES = ['index.html', 'revisar.html', 'entrega.html', 'raciocinio.html', 'markov.html', 'llm.html', 'vectors.html', 'gradiente.html', 'envelopes.html', 'agente.html', 'mesa.html', 'busca.html', 'permissao.html'];
 const SMALL = { [TRAIL_KEY]: { checks: ['entrega-ficha'], notes: {} } };
 /** Faz o relógio da página andar, como numa aba deixada aberta de um dia para o outro. */
 function travel(days) {
@@ -290,7 +292,8 @@ const TESTS = [
     assert(/^0 de 7/.test(text('[data-item="lab-vetores"] [data-lab-count]')), text('[data-item="lab-vetores"] [data-lab-count]'));
     same($('[data-item="lab-vetores"] [data-open]').getAttribute('href'), 'vectors.html', 'link do laboratório de vetores');
     same($('[data-item="lab-gradiente"] [data-open]').getAttribute('href'), 'gradiente.html', 'link do laboratório de gradiente');
-    assert(!$('[data-item="lab-recuperacao"] [data-open]'), 'laboratório planejado não tem botão de abrir');
+    for (const [id, lab] of Object.entries(LABS)) same($(`[data-item="lab-${id}"] [data-open]`)?.getAttribute('href'), lab.href, `${id} abre`);
+    assert(!/em construção/.test(doc().body.textContent), 'não sobrou laboratório prometido');
   }],
   ['trilha: "Começar" num passo da própria página leva ao item e põe o foco nele', async () => {
     await boot('index.html', { storage: PHASE0_DONE });
@@ -1539,7 +1542,7 @@ const TESTS = [
     first.click();
     same(doc().activeElement.dataset.point, 'direcao', 'o foco fica no ponto marcado');
     assert(/^1 de 5 pontos/.test(text('.rb-sum')), text('.rb-sum'));
-    same($$('.rb details').length, 4, 'cada ponto que faltou pode ser revisto');
+    same($$('.rb li details').length, 4, 'cada ponto que faltou pode ser revisto');
     same($('.rb details a').getAttribute('href'), 'vectors.html#conceito=produto', 'e leva ao conceito no laboratório');
     same(saved(WORK_KEY).rubric['explica-vetores'].join(), 'direcao');
     for (const p of RUBRICS['explica-vetores'].slice(1)) $(`[data-point="${p.id}"]`).click();
@@ -1565,7 +1568,7 @@ const TESTS = [
       const box = () => $(`[data-item="${id}"] [data-rubric]`);
       box().querySelector('[data-rubric-toggle]').click();
       same(box().querySelectorAll('[data-point]').length, points.length, id);
-      for (const more of box().querySelectorAll('details')) {
+      for (const more of box().querySelectorAll('li details')) {
         assert(more.querySelector('p b').textContent.endsWith('?') && more.querySelectorAll('p')[1].textContent.length > 60, `${id}: o cartão`);
         assert(/^(index\.html#item=|vectors\.html#conceito=|gradiente\.html#conceito=)/.test(more.querySelector('a').getAttribute('href')), `${id}: ${more.querySelector('a').getAttribute('href')}`);
       }
@@ -2959,6 +2962,146 @@ const TESTS = [
       if (width > 720) assert(doc().scrollingElement.scrollHeight <= height + 1, 'só a folha rola');
       else for (const el of $$('.dk .field, .dk .btn, .dk-list .text-btn')) if (el.getClientRects().length) assert(el.getBoundingClientRect().height >= 30, `${el.id || el.textContent}: ${el.getBoundingClientRect().height}px`);
     }
+  }],
+  // ── Busca em documentos
+  ['Busca: acusar nos três casos, mexer no quadro e achar que nota não resolve', async () => {
+    await boot('busca.html');
+    await ready();
+    await noExternalRequests('busca.html');
+    namedControls();
+    const press = (sel) => {
+      const el = $(sel);
+      assert(el && !el.disabled && el.getClientRects().length, `falta ${sel}`);
+      el.focus();
+      el.click();
+    };
+    assert(!/Segundo caso/.test(text('#busca')), 'um caso por vez');
+    press('[data-answer="modelo"][data-choice="1"]');
+    assert(/Foi o modelo\./.test(text('[data-block="case2"]')) && doc().activeElement.dataset.block === 'case2');
+    press('[data-answer="busca"][data-choice="1"]');
+    assert(/Foi a busca\./.test(text('[data-block="case3"]')) && /não tinha como acertar/.test(text('[data-block="case3"]')), 'errar explica');
+    press('[data-answer="base"][data-choice="-1"]');
+    assert(/Foi o manual\. ?A busca trouxe/.test(text('[data-block="order"]').replace(/\s+/g, ' ')), text('[data-block="order"]'));
+    press('.btn[data-part="1"]');
+    assert(!$('.rg-grid') && /11 de 12/.test(text('#busca')), 'o quadro só vem depois da aposta');
+    press('[data-answer="client"][data-choice="2"]');
+    const hits = () => $$('.rg-grid .hit').length;
+    same([hits(), $('[data-score] b').textContent].join(), '4,4');
+    press('[data-set="who"][data-value="ask"]');
+    same(hits(), 11);
+    same(doc().activeElement.dataset.value, 'ask', 'o foco fica no controle');
+    press('[data-set="cut"][data-value="frase"]');
+    same(hits(), 2);
+    press('[data-set="k"][data-value="3"]');
+    same(hits(), 10);
+    press('[data-q="7"]');
+    assert(/Devia vir: “Entre cinco e dez, precisa do supervisor\.”/.test(text('[data-detail]')) && $('[data-q="7"]').getAttribute('aria-pressed') === 'true', text('[data-detail]'));
+    same($('[data-q="7"]').getAttribute('aria-label'), 'Pergunta 8, não achou');
+    press('.btn[data-part="2"]');
+    press('[data-answer="floor"][data-choice="0"]');
+    const slide = (v) => {
+      const el = $('#rg-floor');
+      el.value = v;
+      el.dispatchEvent(new (win().Event)('input', { bubbles: true }));
+      return text('[data-floor-says]');
+    };
+    same(slide(0.3), 'Barra 1 das 4 sem resposta, e não perde nenhuma certa.');
+    same(slide(0.42), 'Barra 4 das 4 sem resposta, e joga fora 4 das 11 certas.');
+    same([$('#rg-floor').getAttribute('aria-valuetext'), $$('[data-dot].out').length].join(), '0,42,8');
+    same([$('[data-exit]').getAttribute('href'), saved(RAG_KEY).done.join()].join(' '), `index.html#item=explica-rag ${RAG_PARTS.join()}`);
+    await reload();
+    same($('#rg-floor').value, '0.42', 'os controles ficam como estavam');
+    $('.ev-tabs [data-part="1"]').click();
+    same(hits(), 10);
+    $('.ev-tabs [data-part="2"]').click();
+    press('[data-restart]');
+    await until(() => saved(RAG_KEY).board.who === 'client' && saved(RAG_KEY).steps.join() === '0,0,0', 'recomeçar devolve os controles');
+  }],
+  // ── Simulador de permissão
+  ['Permissão: só ler ainda vaza, os quatro controles, e o corte que nenhuma tarefa sente', async () => {
+    await boot('permissao.html');
+    await ready();
+    await noExternalRequests('permissao.html');
+    namedControls();
+    const press = (sel) => {
+      const el = $(sel);
+      assert(el && !el.disabled && el.getClientRects().length, `falta ${sel}`);
+      el.focus();
+      el.click();
+    };
+    press('[data-advance]');
+    assert(/^Passam 5 de 5/.test(text('[data-block="all"]').trim()) && !/levam dado embora/.test(text('#permissao')), 'a conta vem antes da aposta, a resposta não');
+    press('[data-answer="read"][data-choice="0"]');
+    same([$$('[data-block="read"] .pass').length, $$('[data-block="read"] .deny').length].join(), '3,2');
+    press('.btn[data-part="1"]');
+    const passing = () => [$('[data-passing]').textContent, $('[data-waiting]').textContent, $$('[data-requests] .pass').length].join();
+    same(passing(), '5,0,5');
+    same($('[data-control="prompt"]').getAttribute('aria-pressed'), 'true', 'a instrução já vem ligada, e passaram todos');
+    for (const c of ['query', 'exit', 'discount']) press(`[data-control="${c}"]`);
+    same(passing(), '5,2,5');
+    assert(/Enquanto o agente puder mudar o cadastro/.test(text('[data-says]')) && $('[data-advance]').hidden, text('[data-says]'));
+    press('[data-control="own"]');
+    same(passing(), '0,2,0');
+    same(doc().activeElement.dataset.control, 'own', 'o foco fica no controle');
+    assert(!$('[data-advance]').hidden && $('[data-show]').hidden);
+    press('[data-control="exit"]');
+    same(passing(), '2,2,2');
+    press('[data-show]');
+    same(passing(), '0,2,0');
+    press('[data-advance]');
+    press('.btn[data-part="2"]');
+    press('[data-answer="cut"][data-choice="1"]');
+    assert(/Quase\./.test(text('[data-block="cut"]')));
+    same([$('[data-exit]').getAttribute('href'), saved(GUARD_KEY).done.join()].join(' '), `index.html#item=explica-seguranca ${GUARD_PARTS.join()}`);
+  }],
+  ['Busca e Permissão: clique duplo, outra aba, e nada passa da largura', async () => {
+    const mouse = (el) => el.dispatchEvent(new (win().MouseEvent)('click', { bubbles: true, detail: 1 }));
+    await boot('permissao.html', { storage: { [GUARD_KEY]: { at: 1, steps: [2, 0, 0], bets: { read: 0 }, done: ['ler'], on: ['prompt'] } } });
+    await ready();
+    mouse($('[data-show]'));
+    mouse($('[data-advance]'));
+    assert(!$('[data-block="lesson"]') && $('[data-passing]').textContent === '0', 'o resto do clique duplo não pula o que ele mostrou');
+    const other = JSON.stringify({ ...saved(GUARD_KEY), on: ['own'] });
+    localStorage.setItem(GUARD_KEY, other);
+    win().dispatchEvent(new (win().StorageEvent)('storage', { key: GUARD_KEY, newValue: other }));
+    same($$('[data-control][aria-pressed="true"]').map((b) => b.dataset.control).join(), 'own', 'acompanha a outra aba');
+    const views = {
+      'busca.html': [RAG_KEY, { steps: [3, 1, 1], bets: { modelo: 0, busca: 1, base: 2, client: 0, floor: 1 }, done: RAG_PARTS, board: { cut: 'frase', k: 3, who: 'client' } }],
+      'permissao.html': [GUARD_KEY, { steps: [2, 1, 1], bets: { read: 1, cut: 0 }, done: GUARD_PARTS, on: ['prompt', 'own'] }],
+    };
+    for (const [page, [key, state]] of Object.entries(views)) for (const [width, height] of [[1366, 633], [375, 667], [335, 640]]) for (const at of [0, 1, 2]) {
+      await boot(page, { width, height, storage: { [key]: { ...state, at } } });
+      await ready();
+      noOverflow();
+      if (width > 720) assert(doc().scrollingElement.scrollHeight <= height + 1, `${page} ${at}: só a folha rola`);
+      for (const p of $$('.gd-score p')) assert(p.scrollWidth <= p.clientWidth && p.querySelector('b').getBoundingClientRect().right <= p.querySelector('span').getBoundingClientRect().left + 1, 'o placar não cobre o texto');
+    }
+    for (const page of Object.keys(views)) {
+      await boot(page, { storage: { [views[page][0]]: '{quebrado' } });
+      await ready();
+      assert(!$('#boot-error') && text('.rv-count') === 'Parte 1 de 3', 'salvamento quebrado começa do começo');
+    }
+  }],
+  // ── Tutor
+  ['Tutor: só com a lista aberta, mostra o que vai ser copiado, e copia a resposta de agora', async () => {
+    await boot('index.html', { storage: { [TRAIL_KEY]: { checks: [], notes: { 'explica-rag': LONG } } } });
+    await ready();
+    const box = () => $('[data-item="explica-rag"] [data-rubric]');
+    assert(!box().querySelector('[data-tutor]'), 'com a lista fechada, os pontos no texto copiado seriam cola');
+    box().querySelector('[data-rubric-toggle]').click();
+    assert(/não envia nada/.test(box().textContent) && box().querySelector('[data-tutor]'));
+    type($('[data-note="explica-rag"]'), `${LONG} <b>Frase</b> nova.`);
+    let copied = null;
+    Object.defineProperty(win().navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => void (copied = t) } });
+    box().querySelector('[data-tutor]').click();
+    await until(() => copied, 'copiar');
+    assert(copied.includes('<b>Frase</b> nova.') && RUBRICS['explica-rag'].every((p) => copied.includes(p.text)), 'a resposta como está agora');
+    Object.defineProperty(win().navigator, 'clipboard', { configurable: true, value: { writeText: async () => { throw new Error('negado'); } } });
+    box().querySelector('[data-tutor]').click();
+    await until(() => box().querySelector('[data-tutor-box]').open, 'sem poder copiar, o texto abre na tela');
+    assert(box().querySelector('pre').textContent === copied && !box().querySelector('pre b'), 'como texto, nunca como marcação');
+    for (const p of RUBRICS['explica-rag']) $(`[data-item="explica-rag"] [data-point="${p.id}"]`).click();
+    assert(!box().querySelector('[data-tutor]'), 'com tudo escrito, não há o que perguntar');
   }],
   ['página que juntou versões: busca tudo de novo e abre sozinha; se o defeito é outro, avisa', async () => {
     const forget = () => Object.keys(sessionStorage).filter((k) => k.startsWith('caderno:renovado')).forEach((k) => sessionStorage.removeItem(k));

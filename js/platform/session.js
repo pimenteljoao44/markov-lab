@@ -30,6 +30,7 @@ const modules = () => allPhases().flatMap((phase) => phase.modules);
  * Errar um cartão e não ter para onde ir transforma a revisão em cobrança.
  */
 export function studyLink(card) {
+  if (card.after === 'envelopes') return { href: 'envelopes.html', label: 'Três envelopes' };
   const module = modules().find((m) => m.id === card.module);
   if (!module) return null;
   const lab = module.items.find((item) => item.kind === 'lab' && LABS[item.lab].href);

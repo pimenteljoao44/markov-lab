@@ -13,6 +13,8 @@ import { CALC_KEY, GOALS } from '../calc/state.js';
 import { ENV_KEY } from '../envelopes/progress.js';
 import { AGENT_KEY, AGENT_PARTS } from '../agent/progress.js';
 import { DESK_KEY, DESK_PARTS, SHEET_KEY } from '../desk/progress.js';
+import { RAG_KEY, RAG_PARTS } from '../retrieval/progress.js';
+import { GUARD_KEY, GUARD_PARTS } from '../guard/progress.js';
 
 export const LABS = {
   raciocinio: {
@@ -74,7 +76,16 @@ export const LABS = {
     counts: 'partes concluídas',
     progress: [{ key: DESK_KEY, field: 'done', ids: DESK_PARTS, essential: DESK_PARTS.slice(0, 2) }],
   },
-  recuperacao: { title: 'Recuperação de brinquedo', blurb: 'Cortar um documento em trechos, buscar os mais parecidos e ver onde o RAG erra.' },
+  recuperacao: {
+    title: 'Busca em documentos',
+    href: 'busca.html',
+    blurb: 'Um assistente responde pelo manual e erra. Foi a busca, o modelo ou o manual? Descubra, e meça a busca com perguntas de resposta conhecida.',
+    tags: 'RAG, recuperação, retrieval, trecho, chunk, busca semântica, citação, alucinação, manual, base de conhecimento',
+    storage: [RAG_KEY],
+    opensCards: false,
+    counts: 'partes concluídas',
+    progress: [{ key: RAG_KEY, field: 'done', ids: RAG_PARTS }],
+  },
   agente: {
     title: 'O agente de 95%',
     href: 'agente.html',
@@ -85,5 +96,14 @@ export const LABS = {
     counts: 'partes concluídas',
     progress: [{ key: AGENT_KEY, field: 'done', ids: AGENT_PARTS }],
   },
-  permissao: { title: 'Simulador de permissão', blurb: 'Perfil herdado contra perfil dedicado, e o que acontece quando entrada não confiável encontra poder de ação.' },
+  permissao: {
+    title: 'Simulador de permissão',
+    href: 'permissao.html',
+    blurb: 'Se um e-mail enganar o agente, o que a permissão deixa acontecer? Ligue os controles até nada passar, sem parar o trabalho.',
+    tags: 'segurança, injeção de prompt, prompt injection, menor privilégio, vazamento, e-mail malicioso, perfil, aprovação',
+    storage: [GUARD_KEY],
+    opensCards: false,
+    counts: 'partes concluídas',
+    progress: [{ key: GUARD_KEY, field: 'done', ids: GUARD_PARTS }],
+  },
 };

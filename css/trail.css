@@ -101,6 +101,10 @@
 .rb legend { padding: 0 6px; font-weight: 700; }
 .rb-tip, .rb-sum { margin: 0 0 6px; font-size: 13px; color: var(--ink-2); }
 .rb-sum { margin: 8px 0; font-weight: 700; color: var(--ink); }
+.rb-tutor { margin: 0 0 10px; padding-top: 8px; border-top: 1px dashed var(--line); font-size: 14px; }
+.rb-tutor p { margin: 0 0 6px; }
+.rb .rb-tutor details { margin-left: 0; }
+.rb-tutor pre { max-height: 260px; margin: 6px 0; padding: 10px 12px; overflow: auto; border: 1.5px solid var(--line); border-radius: 10px; background: var(--stage); font-family: var(--mono); font-size: 12px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
 .rb ul { margin: 0; padding: 0; list-style: none; }
 .rb li { padding: 6px 0; border-top: 1px dashed var(--line); }
 .rb label { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: start; cursor: pointer; }

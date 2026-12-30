@@ -31,4 +31,4 @@ python tests/run.py            # roda as quatro páginas de teste num navegador 
 
 ## Próximos laboratórios
 
-Estão registrados em `js/platform/labs.js` sem `href` e já aparecem na trilha como "em construção": recuperação e simulador de permissão. Um por vez, na ordem em que o estudo chegar neles.
+Todos os que a trilha prometia já abrem. Um laboratório novo se registra em `js/platform/labs.js` sem `href` enquanto está planejado: ele aparece na trilha como "em construção" e não conta no progresso.

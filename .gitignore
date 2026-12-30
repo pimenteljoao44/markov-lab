@@ -13,3 +13,7 @@ desktop.ini
 
 # Python
 __pycache__/
+
+# O que a pessoa baixa do caderno é dela, e o repositório é público
+caderno-de-ia*.json
+minhas-explicacoes*.md

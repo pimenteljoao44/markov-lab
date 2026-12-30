@@ -100,13 +100,19 @@ export function explainCards(phases, notes, minLength) {
   return cards;
 }
 
-/** O baralho de hoje: termos dos módulos já começados, mais as explicações escritas. */
-export function buildDeck({ terms, phases, notes, started, minLength }) {
-  const own = terms.filter((card) => started.has(card.module)).map((card) => ({ ...card, kind: 'termo', delay: 0 }));
+/** Dias até um cartão de reencontro aparecer. Antes disso a pessoa ainda lembra do que acabou de ver. */
+export const REUNION = 3;
+
+/**
+ * O baralho de hoje: termos dos módulos já começados, mais as explicações escritas. `opened`: as experiências já feitas,
+ * que trazem os cartões de reencontro delas (`after`).
+ */
+export function buildDeck({ terms, phases, notes, started, minLength, opened = new Set() }) {
+  const own = terms.filter((card) => (card.after ? opened.has(card.after) : started.has(card.module))).map((card) => ({ ...card, kind: 'termo', delay: card.after ? REUNION : 0 }));
   return [...own, ...explainCards(phases, notes, minLength)];
 }
 
-/** Cartões com atraso de partida (as explicações) ganham um estado assim que aparecem, para não nascerem vencidos. */
+/** Cartões com atraso de partida (as explicações e os reencontros) ganham um estado assim que aparecem, para não nascerem vencidos. */
 export function ensureStates(deck, review, today) {
   const cards = { ...review.cards };
   let changed = false;

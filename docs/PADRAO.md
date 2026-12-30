@@ -49,6 +49,9 @@ raciocinio.html     Conta e lógica: treino diário e contas no papel
 revisar.html        Revisão espaçada
 envelopes.html      Três envelopes: apostar, abrir e explicar a diferença
 agente.html         O agente de 95%: apostar, mudar as conferências de lugar e decidir
+mesa.html           Mesa de decisão: quanto uma mudança vale no processo inteiro
+busca.html          Busca em documentos: de quem foi o erro, e como medir a busca
+permissao.html      Simulador de permissão: o que passa se um e-mail enganar o agente
 entrega.html        Folha para preencher uma entrega
 js/platform/        o que é comum: trilha, progresso, registro de laboratórios, store, caderno e dock
 js/llm/, js/vectors/, js/gradient/ um laboratório cada: motor, estado, desafios, caderno, componentes
@@ -170,6 +173,20 @@ São sempre três conferências, e tocar num passo traz a mais próxima. Mexer n
 A ordem dos passos segue a de um ERP. O agente só prepara a nota: ela é emitida junto com a saída do caminhão, depois da conferência. Com "emitir" num passo dele, o exercício premiaria um agente que emite sem ninguém aceitar, o contrário da lição. "Caminhão errado" é o que saiu com qualquer erro dos passos 1 a 12, e a tela define isso antes da aposta. Quem mudar um nome confere as duas coisas.
 
 Quem estende `StorySheet` e trata cliques próprios chama `tooSoon(e)` antes de tudo, e `settle()` quando troca o que está embaixo do ponteiro sem redesenhar a folha.
+
+### Mesa, busca e permissão: o que muda
+
+As três são histórias em partes, com `StorySheet` e `storyState`, e nenhuma abre os cartões do módulo (`opensCards: false`).
+
+**Mesa** (`js/desk/`). A folha da pessoa tem chave própria (`SHEET_KEY`), fora da história: "Rever a história" não pode apagar o processo que ela digitou, e um campo corrompido não pode custar os outros. Na ferramenta só a média vira número. "Quantos saem no prazo" depende de como os tempos variam, e isso a pessoa não digitou: calcular a partir das médias inventaria um dado. O texto que se copia diz que é rascunho, de onde saiu cada tempo e o que falta; com tempo chutado, a média sai em dias inteiros.
+
+**Busca** (`js/retrieval/`). A busca é de verdade, por palavras; as respostas do assistente foram escritas por nós, e a tela avisa. Cada caso tem de ter um culpado só, defensável com o que está à vista. Quem mexer no manual ou nas perguntas reconfere os números da história: o teste refaz tudo por outro caminho.
+
+**Permissão** (`js/guard/`). Não simula modelo nenhum: a pergunta é sempre "se ele for enganado, o que a permissão deixa?". Por isso a instrução no prompt nunca aparece como barreira, e sem usuário próprio nenhum controle segura. Ensina defesa: não mostre o texto que engana um modelo.
+
+**Tutor** (`js/platform/tutor.js` e a skill `tutor`). A página monta o texto e a pessoa copia: nada é enviado. O botão só existe com a lista aberta, porque os pontos vão no texto. A skill lê uma explicação por vez, com `ler.py`, e nunca as entregas.
+
+**Reencontro.** Um cartão com `after` (em `cards.js`) entra na revisão três dias depois da experiência de que fala, com outro caso, mesmo que o módulo não tenha começado.
 
 ### Quando não criar um laboratório
 
