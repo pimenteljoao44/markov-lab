@@ -15,6 +15,15 @@ const after = (mu, P, n) => {
   for (let k = 0; k < n; k++) mu = push(mu, P);
   return mu;
 };
+/** Equilíbrio de uma cadeia em que todos se alcançam: a matriz preguiçosa ao quadrado, 60 vezes, esquece o começo. */
+export function rest(P) {
+  let M = P.map((r, i) => r.map((v, j) => (v + (i === j ? 1 : 0)) / 2));
+  for (let k = 0; k < 60; k++) {
+    M = M.map((r) => push(r, M));
+    M = M.map((r) => r.map((v) => v / r.reduce((a, b) => a + b, 0)));
+  }
+  return M[0];
+}
 /** Fração do tempo em cada estado, contada passo a passo. */
 export function timeShare(P, start, steps = 6000) {
   let mu = point(P.length, start);
@@ -196,10 +205,11 @@ const percentSaid = (said, p) => {
   return about(said, p * 100, digits) && !(p < 1 && value(said) === 100) && !(p > 0 && value(said) === 0);
 };
 
-/** A frase sobre a volta diz a verdade sobre a cadeia P, saindo de i? */
-export function checkComeback(text, P, i) {
+/** A frase sobre a volta diz a verdade sobre a cadeia P, saindo de i? O nome do estado também conta. */
+export function checkComeback(text, P, i, labels) {
   const real = comeback(P, i);
-  if (!real) return /não sai mais: não há volta/.test(text) ? null : 'ninguém sai daqui';
+  if (!real) return text === `Quem entra em ${labels[i]} não sai mais: não há volta a contar.` ? null : 'ninguém sai daqui';
+  if (!text.startsWith(`Quem sai de ${labels[i]} `)) return `fala de outro estado, não de ${labels[i]}`;
   const stay = text.match(/fica ali por ([\d,]+)/)?.[1];
   if (P[i][i] > 0 ? !stay || !about(stay, real.stay, 1) : stay) return `fica ${real.stay} seguidos`;
   if (real.prob < 1e-8) return /nunca volta/.test(text) ? null : 'nunca volta';
@@ -211,26 +221,29 @@ export function checkComeback(text, P, i) {
   return said && about(said, real.mean, 1) ? null : `volta em ${real.mean}`;
 }
 
-export function checkArrival(text, P, from, to) {
+export function checkArrival(text, P, from, to, labels) {
   const real = arrival(P, from, to);
-  if (real.prob < 1e-8) return /não existe caminho/.test(text) ? null : 'não há caminho';
+  if (real.prob < 1e-8) return text === `De ${labels[from]} não existe caminho até ${labels[to]}.` ? null : 'não há caminho';
   if (real.prob < 1 - 1e-6) {
+    if (!text.startsWith(`Chega em ${labels[to]} com `)) return `fala de outro destino, não de ${labels[to]}`;
     const [, yes, no] = text.match(/com ([\d,]+)% de chance\. Nos outros ([\d,]+)%/) || [];
-    return yes && percentSaid(yes, real.prob) && percentSaid(no, 1 - real.prob) ? null : `chega com ${real.prob}`;
+    if (!yes || Math.abs(value(yes) + value(no) - 100) > 1e-6) return `as duas partes não somam 100: ${yes} e ${no}`;
+    return percentSaid(yes, real.prob) && value(no) > 0 && value(no) < 100 ? null : `chega com ${real.prob}`;
   }
   const said = text.match(/leva em média ([\d,]+)/)?.[1];
-  return /Chega sempre/.test(text) && said && about(said, real.mean, 1) ? null : `chega em ${real.mean}`;
+  return /^Chega sempre/.test(text) && said && about(said, real.mean, 1) ? null : `chega em ${real.mean}`;
 }
 
-/** De onde vieram os que chegam em j: a fatia dita é a maior, e é a do estado citado. */
+/** De onde vieram os que chegam em j: a fatia dita é a maior, e é a do estado citado. Só para cadeia em que todos se alcançam. */
 export function checkOrigin(text, P, labels, j) {
-  const share = timeShare(P, 0, 20000);
-  const flow = P.map((r, i) => (i === j ? 0 : share[i] * r[j]));
+  const pi = rest(P);
+  const flow = P.map((r, i) => (i === j ? 0 : pi[i] * r[j]));
   const total = flow.reduce((a, b) => a + b, 0);
-  if (total < 1e-3) return null; // quase ninguém chega: o que resta aqui é o começo da contagem, não o equilíbrio
-  const top = flow.indexOf(Math.max(...flow));
-  if (!text) return 'faltou a frase';
-  const all = /todos os que chegam/.test(text);
-  const said = all ? 100 : Number(text.match(/outro estado, (\d+) saíram/)?.[1]);
-  return Math.abs(said - (flow[top] / total) * 100) <= 1.5 && text.endsWith(`saíram de ${labels[top]}.`) ? null : `${(flow[top] / total) * 100}% de ${labels[top]}`;
+  const part = Math.max(...flow) / total;
+  const top = flow.findIndex((x) => x / total > part - 1e-9);
+  if (!text.includes(`chegam em ${labels[j]} vindos de outro estado`)) return 'fala de outro estado';
+  if (!text.endsWith(`saíram de ${labels[top]}.`)) return `a maior parte saiu de ${labels[top]}`;
+  if (/todos os que chegam/.test(text)) return part > 1 - 1e-9 ? null : `não foram todos: ${part}`;
+  const said = text.match(/outro estado, ([\d,]+) saíram/)?.[1];
+  return said && percentSaid(said, part) ? null : `${part * 100}%`;
 }

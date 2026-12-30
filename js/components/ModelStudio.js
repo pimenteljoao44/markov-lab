@@ -48,7 +48,7 @@ const dialog = (cls, label) => {
 const closeBtn = '<button type="button" class="dlg-x" data-close aria-label="Fechar">×</button>';
 
 export class ModelStudio {
-  /** onCreate(chain): o modelo novo vai para o Sandbox. */
+  /** onCreate(chain, { sample }): o modelo novo vai para o Sandbox. `sample`: são os dados de exemplo, sem mudança. */
   constructor({ onCreate }) {
     this.onCreate = onCreate;
     this.gallery = dialog('gallery', 'Trocar modelo');
@@ -525,8 +525,9 @@ export class ModelStudio {
         about: w.way === 'data' ? 'Chances estimadas a partir do histórico que você colou.' : '',
       },
     });
+    const sample = (w.way === 'data' && w.dataText === SAMPLE_SEQ) || (w.way === 'table' && w.tableText === SAMPLE_TABLE);
     this.wizard.close();
     this.w = null;
-    this.onCreate(chain);
+    this.onCreate(chain, { sample });
   }
 }

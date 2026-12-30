@@ -365,15 +365,17 @@ export class GraphView {
 
   route(a, b, i, j) {
     const rev = i !== j && this.P[j]?.[i] > EPS;
-    return edgeGeometry(a, b, i === j, rev, this.centroid, i === j ? 0 : detour(a, b, this.nodes, rev));
+    return edgeGeometry(a, b, i === j, rev, this.centroid, i === j ? 0 : detour(a, b, this.nodes, rev, this.h - this.keyRoom - 14));
   }
 
   layout() {
     this.geomCache.clear();
     let cx = 0, cy = 0;
     for (const n of this.nodes) {
-      // A volta para o próprio pote precisa de lugar ao lado dele; em tela estreita não há de onde tirar.
-      const side = this.w > 560 && this.P[n.i]?.[n.i] > EPS ? R + 52 : R + 8;
+      // A volta para o próprio pote precisa de lugar ao lado dele. Com muitos potes ou tela estreita não há de onde tirar.
+      // Aos poucos, para o pote não saltar quando a volta aparece.
+      const want = this.w > 560 && this.nodes.length < 5 && this.P[n.i]?.[n.i] > EPS ? R + 52 : R + 8;
+      const side = (n.side = n.side === undefined ? want : n.side + (want - n.side) * 0.25);
       n.x = clamp(n.x, side, this.w - side);
       n.y = clamp(n.y, R + 22, this.floor);
       cx += n.x;

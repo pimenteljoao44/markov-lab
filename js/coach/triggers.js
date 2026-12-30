@@ -55,7 +55,9 @@ export function checkEvents(s, prev, fire) {
   if (d.isErgodic && d.stationary && !isPiHidden(s) && count >= 100 && sim.tick >= 6 && last && tvDistance(last.emp, d.stationary) < 0.06) {
     fire('equilibrium');
   }
-  if (d.absorbing.length && count >= 25 && sim.occupancy.length === d.n) {
+  // Só quando todo fim é um estado sem saída: num grupo fechado de vários estados, o vai e vem continua para sempre.
+  const allEnd = d.classes.every((c) => !c.closed || c.members.length === 1);
+  if (d.absorbing.length && allEnd && count >= 25 && sim.occupancy.length === d.n) {
     const inside = d.absorbing.reduce((a, i) => a + sim.occupancy[i], 0);
     if (inside / count >= 0.6) fire('absorbed', { i: d.absorbing[0] });
   }

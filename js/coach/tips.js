@@ -1,6 +1,6 @@
 // Catálogo de teoria: cada balão explica uma coisa, usando os nomes do modelo aberto.
 // Sem `topic`, o balão só aparece em contexto; com `topic`, ele também entra no Caderno de teoria.
-import { pct, num, fmtP } from '../util.js';
+import { num, fmtP, share } from '../util.js';
 import { isPiHidden } from '../challenges/definitions.js';
 import { comebackText, originText } from '../models/answers.js';
 import { comebackStats } from '../math/query.js';
@@ -30,7 +30,7 @@ export const TIPS = {
     title: 'Transição',
     demo: (s) => firstEdge(s),
     anchor: (s, o) => `edge:${o.i}-${o.j}`,
-    body: (v, s, o) => `<p>Cada seta é uma <mark>transição</mark>: um caminho possível. A seta de ${v.b(o.i)} para ${v.b(o.j)} vale ${pct(s.derived.effective[o.i][o.j], 0)}: a cada ${v.step}, cerca de ${pct(s.derived.effective[o.i][o.j], 0)} de quem está em ${v.b(o.i)} vai para ${v.b(o.j)}.</p>
+    body: (v, s, o) => `<p>Cada seta é uma <mark>transição</mark>: um caminho possível. A seta de ${v.b(o.i)} para ${v.b(o.j)} vale ${share(s.derived.effective[o.i][o.j])}: a cada ${v.step}, cerca de ${share(s.derived.effective[o.i][o.j])} de quem está em ${v.b(o.i)} vai para ${v.b(o.j)}.</p>
       <p>Quanto mais grossa a seta, mais provável o caminho.</p>`,
     math: () => `<p>Xₜ é o estado no instante t. Cada seta é uma probabilidade condicional:</p>${tex('P_{ij} = P(X_{t+1}=j \\mid X_t=i)')}`,
   },
@@ -95,7 +95,7 @@ export const TIPS = {
     body: (v, s, o) => {
       const p = s.derived.effective[o.i][o.j];
       return p > 0
-        ? `<p>Quem está em ${v.b(o.i)} tem <mark>${pct(p, 0)}</mark> de chance de estar em ${v.b(o.j)} depois de 1 ${v.step}.</p><p>Repare no diagrama: os dois potes e a seta ficaram marcados.</p>`
+        ? `<p>Quem está em ${v.b(o.i)} tem <mark>${share(p)}</mark> de chance de estar em ${v.b(o.j)} depois de 1 ${v.step}.</p><p>Repare no diagrama: os dois potes e a seta ficaram marcados.</p>`
         : `<p>Com zero aqui, não existe caminho direto de ${v.b(o.i)} para ${v.b(o.j)}. No diagrama, a seta tracejada mostra onde ela ficaria.</p><p>Digite um valor para criar a seta.</p>`;
     },
   },
@@ -441,7 +441,7 @@ export const TIPS = {
           .map((p, j) => ({ p, j }))
           .filter((x) => x.p > 1e-9)
           .sort((a, b) => b.p - a.p)
-          .map((x) => `<li><span>${x.j === i ? 'continua aqui' : `vai para ${v.lab(x.j)}`}</span><b>${pct(x.p, 0)}</b></li>`)
+          .map((x) => `<li><span>${x.j === i ? 'continua aqui' : `vai para ${v.lab(x.j)}`}</span><b>${share(x.p)}</b></li>`)
           .join('');
         parts.push(`<p>Quem está aqui, depois de 1 ${v.step}:</p><ul class="b-list">${rows}</ul>`);
       }
@@ -450,12 +450,12 @@ export const TIPS = {
       const occ = s.simulation.occupancy;
       if (s.simulation.status !== 'idle' && occ?.length) {
         const total = occ.reduce((a, b) => a + b, 0) || 1;
-        parts.push(`<p>Neste momento, este pote tem <b>${pct((occ[i] || 0) / total, 0)}</b> de ${v.units}.</p>`);
+        parts.push(`<p>Neste momento, este pote tem <b>${share((occ[i] || 0) / total)}</b> de ${v.units}.</p>`);
       }
       if (d.stationary && !isPiHidden(s)) {
         const pi = d.stationary[i];
         parts.push(pi > 1e-9
-          ? `<p>No longo prazo: <b>${pct(pi, 0)}</b> do tempo.${d.absorbing.includes(i) ? '' : ` ${comebackText(v, P, i)}`}</p>`
+          ? `<p>No longo prazo: <b>${share(pi)}</b> do tempo.${d.absorbing.includes(i) ? '' : ` ${comebackText(v, P, i)}`}</p>`
           : `<p>No longo prazo fica <b>vazio</b>: é um estado transitório.</p>`);
       }
       return parts.join('');
@@ -470,8 +470,8 @@ export const TIPS = {
       const occ = s.simulation.occupancy;
       const here = s.simulation.status !== 'idle' ? occ?.[o.i] : null;
       const main = o.i === o.j
-        ? `<p>Esta seta volta para o próprio pote: quem está em ${v.b(o.i)} tem <mark>${pct(p, 0)}</mark> de chance de continuar ali por mais 1 ${v.step}.</p>`
-        : `<p>Quem está em ${v.b(o.i)} tem <mark>${pct(p, 0)}</mark> de chance de estar em ${v.b(o.j)} depois de 1 ${v.step}.</p>`;
+        ? `<p>Esta seta volta para o próprio pote: quem está em ${v.b(o.i)} tem <mark>${share(p)}</mark> de chance de continuar ali por mais 1 ${v.step}.</p>`
+        : `<p>Quem está em ${v.b(o.i)} tem <mark>${share(p)}</mark> de chance de estar em ${v.b(o.j)} depois de 1 ${v.step}.</p>`;
       const count = here ? `<p>Agora há ${here} ${v.units} em ${v.b(o.i)}: cerca de <b>${Math.round(here * p)}</b> devem seguir esta seta no próximo sorteio.</p>` : '';
       const where = s.meta.level === 1 ? 'Para mudar, use as regras ao lado.' : `Para mudar, edite a célula da linha ${v.b(o.i)}, coluna ${v.b(o.j)}.`;
       return `${main}${count}<p>${where}</p>`;

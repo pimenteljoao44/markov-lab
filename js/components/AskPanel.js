@@ -1,6 +1,6 @@
 // "Perguntar ao modelo": as respostas que levam alguém a construir um modelo, em linguagem do problema.
 import { subscribe, getState } from '../store.js';
-import { escapeHtml, pct } from '../util.js';
+import { escapeHtml, share } from '../util.js';
 import { vocab, htmlVocab } from '../vocab.js';
 import { LEVELS } from '../levels/index.js';
 import { distributionAfter } from '../math/query.js';
@@ -101,7 +101,7 @@ export class AskPanel {
     this.el.querySelector('[data-pn-bars]').innerHTML = S.map(
       (st, i) => `<div class="pi-row"><span class="lab"><i class="dot" style="background:${st.color}"></i>${escapeHtml(st.label)}</span>
         <div class="pi-bar"><div class="pi-fill" style="width:${(mu[i] * 100).toFixed(1)}%;background:${st.color}"></div></div>
-        <span class="pi-val">${pct(mu[i], 0)}</span></div>`
+        <span class="pi-val">${share(mu[i])}</span></div>`
     ).join('');
 
     const out = this.el.querySelector('[data-hit-out]');

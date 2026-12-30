@@ -1,6 +1,6 @@
 // Diagnóstico explicado: cada classificação vem com o "porquê".
 import { subscribe, actions, update, getState } from '../store.js';
-import { escapeHtml, renderTex, pct, num, keepFocus } from '../util.js';
+import { escapeHtml, renderTex, share, num, keepFocus } from '../util.js';
 import { htmlVocab } from '../vocab.js';
 import { helpDot } from '../coach/api.js';
 import { LEVELS } from '../levels/index.js';
@@ -155,12 +155,12 @@ export class InsightPanel {
       const rows = a.transient
         .map(
           (u, r) => `<tr><td>${dot(S[u])} ${escapeHtml(S[u].label)}</td>${a.B[r]
-            .map((v) => `<td><span class="cellbar"><i style="width:${(v * 100).toFixed(1)}%"></i></span>${pct(v, 0)}</td>`)
+            .map((v) => `<td><span class="cellbar"><i style="width:${(v * 100).toFixed(1)}%"></i></span>${share(v)}</td>`)
             .join('')}<td>${num(a.expectedSteps[r], 1)}</td></tr>`
         )
         .join('');
       parts.push(`<div class="block-title"><h3>Para onde vão ${helpDot('fundamental', 'Explicar esta tabela')}</h3><span class="tex" data-tex="N=(I-Q)^{-1},\\ B=NR"></span></div>
-        <table class="abs-table"><thead><tr><th>saindo de</th>${targets.map((t) => `<th>acaba em ${t}</th>`).join('')}<th>${v.steps} (média)</th></tr></thead><tbody>${rows}</tbody></table>
+        <div class="abs-scroll" tabindex="0" role="region" aria-label="Tabela: para onde vão"><table class="abs-table"><thead><tr><th>saindo de</th>${targets.map((t) => `<th>acaba em ${t}</th>`).join('')}<th>${v.steps} (média)</th></tr></thead><tbody>${rows}</tbody></table></div>
         <p class="note">B dá a chance de terminar em cada classe fechada. A última coluna é N·1: quantos passos, em média, até sair dos estados transitórios.</p>`);
     }
 

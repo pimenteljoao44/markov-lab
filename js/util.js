@@ -21,7 +21,7 @@ const isTiny = (v, limit) => v >= 1e-12 && v < limit;
 /** Evento raro não aparece como 0 e quase certeza não aparece como 1: nenhum dos dois é verdade. */
 function readable(v, whole, limit, digits) {
   if (isTiny(v, limit)) return v.toFixed(digitsFor(v)).replace(/0+$/, '');
-  if (isTiny(whole - v, limit)) return v.toFixed(digitsFor(whole - v));
+  if (isTiny(whole - v, limit)) return v.toFixed(digitsFor(whole - v)).replace(/(\.\d*?)0+$/, '$1');
   return String(+v.toFixed(digits));
 }
 
@@ -33,6 +33,23 @@ export function fmtP(v, mode = 'decimal') {
 }
 
 export const pct = (v, digits = 1) => `${(v * 100).toFixed(digits).replace('.', ',')}%`;
+
+/**
+ * Porcentagem para uma frase: inteira, a não ser que o inteiro minta. 0,2% não vira "0%" e 99,5% não vira "100%", senão
+ * o texto diria "nunca" ou "sempre" de algo que acontece.
+ */
+export function share(p) {
+  if (!Number.isFinite(p)) return '—';
+  const whole = (p * 100).toFixed(0);
+  return (whole === '0' && p >= 1e-12) || (whole === '100' && 1 - p >= 1e-12) ? `${readable(p * 100, 100, 0.05, 1).replace('.', ',')}%` : `${whole}%`;
+}
+
+/** Uma parte e o resto dela, que somam 100 também depois de arredondados. */
+export function sharePair(p) {
+  const a = share(p);
+  const digits = (a.split(',')[1] || '%').length - 1;
+  return [a, `${(100 - Number(a.slice(0, -1).replace(',', '.'))).toFixed(digits).replace('.', ',')}%`];
+}
 
 /** Decimal para KaTeX com vírgula sem espaço extra: 0{,}8 */
 export const texNum = (v, digits = 2) => String(+v.toFixed(digits)).replace('.', '{,}');

@@ -197,9 +197,9 @@ new ChallengeDock($('challenge-dock'), {
 new StoryNav($('story-nav'), $('story-card'), $('xp'), { onSelect: switchLevel, onCourse: (stage) => course.open({ stage }) });
 
 const studio = new ModelStudio({
-  onCreate(chain) {
+  onCreate(chain, { sample }) {
     if (getState().meta.level !== 3) switchLevel(3);
-    actions.loadChain(chain, { own: true });
+    actions.loadChain(chain, { own: !sample }); // o exemplo do assistente não é o problema de ninguém
     undoToast('Modelo criado no Sandbox', { type: 'ok', sub: 'O que estava lá pode ser recuperado.' });
   },
 });

@@ -48,9 +48,10 @@ const ROOF = 16;
  * de um pote parece entrar nele, e a pessoa lê duas transições onde há uma.
  * Positivo é para a direita do sentido, o mesmo lado de `edgeGeometry`. Zero quando o caminho está livre.
  * Com seta reversa o lado já está decidido (o direito); sem ela, vai pelo lado mais curto e, no empate, por cima.
- * O arco não passa do teto do papel: sem altura para contornar com folga, ele passa rente, por trás do pote.
+ * O arco não sai do papel: se um lado não tem altura para contornar, vai pelo outro; se nenhum tem, passa rente, por trás
+ * do pote. `floor` é até onde a curva pode descer.
  */
-export function detour(a, b, jars, hasReverse, R = NODE_R) {
+export function detour(a, b, jars, hasReverse, floor = Infinity, R = NODE_R) {
   const dx = b.x - a.x, dy = b.y - a.y;
   const L = Math.hypot(dx, dy) || 1;
   const nx = -dy / L, ny = dx / L;
@@ -65,13 +66,15 @@ export function detour(a, b, jars, hasReverse, R = NODE_R) {
     left = Math.max(left, (R + 14 - side) / reach);
   }
   if (!right) return 0;
-  // O ponto mais alto da curva fica a meio caminho do ponto de controle.
-  const room = Math.max(0, 2 * ((a.y + b.y) / 2 - ROOF));
-  const bend = (sign, v) => sign * Math.min(v, 170, ny * sign < -0.3 ? room : Infinity);
-  if (hasReverse) return bend(1, right);
+  // O ponto mais afastado da curva fica a meio caminho do ponto de controle.
+  const mid = (a.y + b.y) / 2;
+  const room = (sign) => (ny * sign < -0.3 ? Math.max(0, 2 * (mid - ROOF)) : ny * sign > 0.3 ? Math.max(0, 2 * (floor - mid)) : Infinity);
+  const need = (sign) => (sign > 0 ? right : left);
+  const bend = (sign) => sign * Math.min(need(sign), 170, room(sign));
+  if (hasReverse) return bend(1);
   const up = ny < 0 ? 1 : -1; // para que lado fica o alto da tela
-  if (Math.abs(right - left) < 12) return bend(up, up > 0 ? right : left);
-  return right < left ? bend(1, right) : bend(-1, left);
+  const first = Math.abs(right - left) < 12 ? up : right < left ? 1 : -1;
+  return need(first) > room(first) && need(-first) <= room(-first) ? bend(-first) : bend(first);
 }
 
 /**

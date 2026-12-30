@@ -343,6 +343,8 @@ tr.just-fixed .gauge { animation: fixed-pop .6s var(--ease); }
 .note { font-size: 12.5px; color: var(--ink-2); margin: 8px 0 0; }
 .note-warn { padding: 8px 10px; border-radius: 8px; background: var(--pen-soft); color: var(--pen-ink); font-size: 12.5px; margin-bottom: 6px; }
 
+/* Com vários destinos a tabela é mais larga que o celular: rola ela, não a página */
+.abs-scroll { overflow-x: auto; }
 .abs-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
 .abs-table th, .abs-table td { padding: 6px; border-bottom: 1.5px solid var(--line-soft); text-align: right; white-space: nowrap; }
 .abs-table th:first-child, .abs-table td:first-child { text-align: left; }

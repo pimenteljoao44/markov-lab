@@ -53,6 +53,8 @@ import { makeChain, sanitizeChain } from '../js/models/chain.js';
 import { originOf } from '../js/models/origin.js';
 import { arrivalText, comebackText, originText } from '../js/models/answers.js';
 import { htmlVocab, vocab } from '../js/vocab.js';
+import { share, sharePair } from '../js/util.js';
+import { TIPS } from '../js/coach/tips.js';
 import { percentHints } from '../js/calc/hints.js';
 import { detour, edgeGeometry, bezierPoint, placeLabels, NODE_R } from '../js/components/geometry.js';
 import { CLAIMS, RETIRED, plain, checkArrival, checkComeback, checkOrigin } from './claims.js';
@@ -518,6 +520,21 @@ t('ponte: a cadeia é válida, cabe no diagrama e tem o fim como estado sem saí
     assert(end >= 0 && d.absorbing.includes(end), `${c.title}: o fim da frase precisa ser absorvente`);
     same(chain.meta.step, 'token', 'passo');
   }
+});
+t('desafios do LLM: quando trocar a semente não adianta, a tela diz o motivo', () => {
+  const live = (id, change = {}, prompt, corpus) => {
+    const store = fresh();
+    if (corpus) store.update((s) => Object.assign(s.corpus, { id: CUSTOM_CORPUS, custom: corpus }), 'corpus');
+    if (prompt !== undefined) store.update((s) => (s.prompt = prompt), 'text');
+    for (let seed = 1; seed < 7; seed++) for (const order of id === 'recita' ? [1, 3] : [1]) run(store, { ...change, order, seed });
+    const r = check(id, store);
+    return r.done ? 'concluído' : r.live;
+  };
+  assert(/palavra que o texto não conhece/.test(live('recita', {}, 'o pedido foi xilofone')), live('recita', {}, 'o pedido foi xilofone'));
+  assert(/suba a temperatura/.test(live('recita', { temperature: 0 })), live('recita', { temperature: 0 }));
+  assert(/curtas demais para medir: use outro/.test(live('recita', {}, '', 'um dois. dois um. sol lua. lua sol.')), live('recita', {}, '', 'um dois. dois um. sol lua. lua sol.'));
+  assert(/solte o top-k/.test(live('surpresa', { temperature: 1.6, topK: 1 })), live('surpresa', { temperature: 1.6, topK: 1 }));
+  assert(/apague parte dele/.test(live('surpresa', { temperature: 1.6 }, 'o pedido foi criado pelo vendedor')), live('surpresa', { temperature: 1.6 }, 'o pedido foi criado pelo vendedor'));
 });
 t('ponte: letra por letra, o fim da frase também tem vaga, e a ficha diz quanto virou "Outros"', () => {
   for (const c of Object.values(CORPORA)) for (const mode of ['word', 'char']) {
@@ -1120,6 +1137,9 @@ const everyModel = () => [
   makeChain(['A', 'B'], [[0, 0], [0.5, 0.5]]),
   makeChain(['A', 'B', 'C'], [[0.998, 0.002, 0], [0, 0.997, 0.003], [0.001, 0, 0.999]]),
   makeChain(['A', 'B', 'C'], [[0.2, 0.7994, 0.0006], [0, 1, 0], [0, 0, 1]]),
+  ...[0.995, 0.005, 0.125, 0.335, 0.9997].map((p) => makeChain(['A', 'B', 'C'], [[0, p, 1 - p], [0, 1, 0], [0, 0, 1]])), // fronteiras de arredondamento
+  makeChain(['A', 'B', 'C'], [[0, 0.002, 0.998], [0, 0, 1], [1, 0, 0]]),
+  makeChain(['Ok', 'Falha'], [[0.998, 0.002], [1, 0]]),
 ];
 t('frases do Markov: volta, chegada e origem dizem a verdade nos 23 modelos e nos casos de canto', () => {
   let read = 0;
@@ -1128,10 +1148,10 @@ t('frases do Markov: volta, chegada e origem dizem a verdade nos 23 modelos e no
     const [v, P, labels] = [htmlVocab(chain), d.effective, chain.states.map((s) => s.label)];
     for (let i = 0; i < d.n; i++) {
       const back = plain(comebackText(v, P, i));
-      same(checkComeback(back, P, i), null, `${v.title}: ${back}`);
+      same(checkComeback(back, P, i, labels), null, `${v.title}: ${back}`);
       for (let j = 0; j < d.n; j++) if (i !== j) {
         const go = plain(arrivalText(v, P, i, j));
-        same(checkArrival(go, P, i, j), null, `${v.title}, ${labels[i]} até ${labels[j]}: ${go}`);
+        same(checkArrival(go, P, i, j, labels), null, `${v.title}, ${labels[i]} até ${labels[j]}: ${go}`);
         read++;
       }
       if (d.stationary && d.isIrreducible) {
@@ -1150,6 +1170,17 @@ t('frases do Markov: volta, chegada e origem dizem a verdade nos 23 modelos e no
   const biggest = e.states[column.indexOf(Math.max(...column))].label;
   assert(!plain(originText(htmlVocab(e), d.effective, d.stationary, j)).endsWith(`saíram de ${biggest}.`), 'quem mais manda não é a maior seta');
 });
+t('frases: porcentagem escrita nunca diz "sempre" ou "nunca" do que pode acontecer, e as partes somam 100', () => {
+  same([0, 0.002, 0.004, 0.005, 0.125, 0.5, 0.995, 0.998, 0.9997, 1].map(share).join(' '), '0% 0,2% 0,4% 1% 13% 50% 99,5% 99,8% 99,97% 100%');
+  for (let k = 1; k < 2000; k++) {
+    const [a, b] = sharePair(k / 2000).map((x) => Number(x.slice(0, -1).replace(',', '.')));
+    assert(Math.abs(a + b - 100) < 1e-9 && a > 0 && b > 0, `${k / 2000}: ${a} e ${b}`);
+  }
+  // Um estado raro não pode ter "0% do tempo" ao lado de "volta em 501 dias".
+  const rare = makeChain(['Ok', 'Falha'], [[0.998, 0.002], [1, 0]]);
+  const text = plain(TIPS['jar-info'].body(htmlVocab(rare), { chain: rare, derived: analyze(rare), simulation: { status: 'idle' }, meta: { level: 3 }, challenges: { active: {}, completed: [], revealed: {} } }, { i: 1 }));
+  assert(/No longo prazo: 0,2% do tempo/.test(text), text);
+});
 t('frases da conta: cada número escrito fecha', () => {
   let round = 0;
   for (let D = 24; D < 2500; D += 37) for (const d of [3, 4, 7, 8, 12, 25]) {
@@ -1165,6 +1196,8 @@ t('frases da conta: cada número escrito fecha', () => {
   for (const [p, n] of [[10, 200], [10, 340]]) assert(percentHints(p, n).some((h) => /andar com a vírgula/.test(h)), 'a dica dos 10% diz a regra que vale sempre');
   same(describeGuess(300, 100), 'Seu palpite foi 3 vezes o resultado.');
   same(describeGuess(350, 100), 'Seu palpite foi cerca de 4 vezes o resultado.');
+  same(describeGuess(4.2, 0.7), 'Seu palpite foi 6 vezes o resultado.', 'ruído do computador não vira "cerca de"');
+  same(describeGuess(0.3, 0.1), 'Seu palpite foi 3 vezes o resultado.');
   same(describeGuess(100, 330), 'O resultado é cerca de 3 vezes o seu palpite.');
 });
 t('código do nível 4: a frase da condição lista exatamente os valores que passam', () => {
@@ -1211,12 +1244,13 @@ t('Markov/desafios: abrir um modelo pronto não resolve nada, e construir resolv
   same([one, two, mine].map((s) => run('own-model', s).done).join(), 'false,false,true');
   same(run('own-model', edit(start, (c) => (c.states[0].label = 'Estado 9'))).live, 'ainda é o modelo que você abriu', 'nome que o programa dá não conta');
   assert(run('own-model', state(buildModel('assinatura'), true)).done, 'montado no assistente ou trazido de arquivo já é da pessoa');
+  assert(run('slow-fall', state(makeChain(['Novo', 'Pronto'], [[0.95, 0.05], [0, 1]]), true)).done, 'a queda lenta que a pessoa montou no assistente vale');
   // Ilhas: montar vale, abrir pronto não.
   assert(run('islands', edit(start, (c) => (c.matrix[1] = [0, 1, 0, 0]))).done, 'um segundo estado sem saída');
   assert(/já veio com ilhas/.test(run('islands', state(buildModel('ilhas'))).live), 'a tela explica');
   // Queda lenta: a meta é o dobro do que já havia.
   const say = (s) => find('slow-fall').desc({ s, v: vocab(s.chain) });
-  assert(/a 24 meses ou mais/.test(say(start)) && /levava 11,7/.test(say(start)), say(start));
+  assert(/a 24 meses ou mais/.test(say(start)) && /a maior média era 11,7/.test(say(start)), say(start));
   const slow = edit(start, (c) => (c.matrix[1] = [0, 0.95, 0.04, 0.01]));
   assert(run('slow-fall', slow).done, JSON.stringify(run('slow-fall', slow)));
   // A origem sobrevive a salvar e abrir, e uma origem estragada é refeita, não obedecida.

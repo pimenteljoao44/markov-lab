@@ -38,8 +38,8 @@ function distinctDistractors(right, candidates) {
 /** Texto de desafio pode ser fixo ou depender do modelo. */
 export const say = (x, ctx) => (typeof x === 'function' ? x(ctx) : x);
 
-/** A meta da queda lenta: o dobro do que o modelo já fazia ao ser aberto, para não nascer cumprida. */
-const slowGoal = (s) => Math.max(10, Math.ceil(2 * s.chain.origin.slowest));
+/** A meta da queda lenta: num modelo pronto, o dobro do que ele já fazia ao ser aberto, para não nascer cumprida. */
+const slowGoal = ({ chain: { origin: o } }) => (o.own ? 10 : Math.max(10, Math.ceil(2 * o.slowest)));
 
 export const CHALLENGES = [
   // ───────── Nível 1 ─────────
@@ -246,7 +246,7 @@ export const CHALLENGES = [
     id: 'slow-fall',
     level: 3,
     title: 'Queda em câmera lenta',
-    desc: ({ s, v }) => `Faça a queda demorar: leve a média até a absorção a ${slowGoal(s)} ${v.steps} ou mais, partindo de algum estado.${s.chain.origin.slowest ? ` Quando você abriu este modelo, o caminho mais longo levava ${num(s.chain.origin.slowest, 1)}.` : ''}`,
+    desc: ({ s, v }) => `Faça a queda demorar: leve a média até a absorção a ${slowGoal(s)} ${v.steps} ou mais, partindo de algum estado.${s.chain.origin.slowest && !s.chain.origin.own ? ` Quando você abriu este modelo, a maior média era ${num(s.chain.origin.slowest, 1)}.` : ''}`,
     hints: [
       'Você precisa de pelo menos um estado absorvente e de estados que levem até ele.',
       'Chances altas de ficar parado nos transitórios atrasam a queda.',

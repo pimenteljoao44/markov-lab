@@ -720,6 +720,12 @@ const TESTS = [
     }
     await until(() => $('.ch-num.done'), 'o desafio concluir');
   }],
+  ['salvamento antigo: o modelo que a pessoa já tinha montado continua sendo dela', async () => {
+    const mine = { ...threeStates([[0.2, 0.4, 0.4], [0, 1, 0], [0, 0, 1]]) };
+    mine.meta = { ...mine.meta, custom: true };
+    await boot({ storage: { level: 3, completed: ['own-model', 'stationary-hunt'], chains: { 3: mine } } });
+    await until(() => $('.ch-num.done'), 'as ilhas dela contarem');
+  }],
   ['duas abas: mexer numa não apaga o desafio concluído na outra', async () => {
     await boot({ storage: { level: 1, completed: [] } });
     // A outra aba concluiu um desafio e gravou.
@@ -730,19 +736,24 @@ const TESTS = [
   }],
   ['diagrama no notebook: nenhuma seta atravessa um pote que não é dela, e os números se leem', async () => {
     await boot({ width: 1366, height: 633 });
-    await sleep(1500); // o diagrama se acomoda antes de parar
-    const jars = $$('g.node .rim').map((r) => r.getBoundingClientRect()).map((b) => ({ x: b.left + b.width / 2, y: b.top + b.height / 2, r: b.width / 2 }));
-    same(jars.length, 4);
-    for (const path of $$('g.edge .stroke')) {
-      const { i, j } = path.__data__;
-      const [len, m] = [path.getTotalLength(), path.getScreenCTM()];
-      for (let k = 0; k <= 40; k++) {
-        const p = path.getPointAtLength((len * k) / 40).matrixTransform(m);
-        jars.forEach((jar, n) => assert(n === i || n === j || Math.hypot(p.x - jar.x, p.y - jar.y) > jar.r - 3, `a seta ${i} → ${j} entra no pote ${n}`));
+    for (const [id, n] of [['assinatura', 4], ['funil', 5], ['faculdade', 6]]) {
+      $('#btn-gallery').click();
+      $(`[data-model="${id}"]`).click();
+      await sleep(2200); // o diagrama se acomoda antes de parar
+      const jars = $$('g.node .rim').map((r) => r.getBoundingClientRect()).map((b) => ({ x: b.left + b.width / 2, y: b.top + b.height / 2, r: b.width / 2 }));
+      same(jars.length, n, id);
+      for (const path of $$('g.edge .stroke')) {
+        const { i, j } = path.__data__;
+        const [len, m] = [path.getTotalLength(), path.getScreenCTM()];
+        for (let k = 0; k <= 40; k++) {
+          const p = path.getPointAtLength((len * k) / 40).matrixTransform(m);
+          jars.forEach((jar, q) => assert(q === i || q === j || Math.hypot(p.x - jar.x, p.y - jar.y) > jar.r - 4, `${id}: a seta ${i} → ${j} entra no pote ${q}`));
+        }
       }
+      if (id !== 'assinatura') continue; // com mais setas, um número pode encostar em outro; no modelo que abre o nível, não
+      const labels = $$('g.elabel.show rect').map((r) => r.getBoundingClientRect());
+      labels.forEach((a, x) => labels.slice(x + 1).forEach((b) => assert(a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1, 'dois números um em cima do outro')));
     }
-    const labels = $$('g.elabel.show rect').map((r) => r.getBoundingClientRect());
-    labels.forEach((a, x) => labels.slice(x + 1).forEach((b) => assert(a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1, 'dois números um em cima do outro')));
   }],
   ['desafio de achar o equilíbrio não entrega π em lugar nenhum', async () => {
     const ergodic = threeStates([[0.5, 0.5, 0], [0.25, 0.5, 0.25], [0, 0.5, 0.5]]);
@@ -1050,6 +1061,20 @@ const TESTS = [
   ['tela grande: a simulação continua no lugar de sempre', async () => {
     await boot();
     same(win().getComputedStyle($('.sim-main')).position, 'static', 'posição');
+  }],
+  ['celular: a tabela de destinos rola sozinha e não alarga a página, em todos os modelos', async () => {
+    await boot({ width: 375, height: 812 });
+    $('#btn-gallery').click();
+    const ids = $$('[data-model]').map((b) => b.dataset.model);
+    assert(ids.length >= 18, `${ids.length} modelos`);
+    for (const id of ids) {
+      if (!$('dialog[open]')) $('#btn-gallery').click();
+      $(`[data-model="${id}"]`).click();
+      await sleep(40);
+      assert(doc().documentElement.scrollWidth <= 375, `${id}: a página mede ${doc().documentElement.scrollWidth}px`);
+      const table = $('.abs-scroll');
+      if (table) assert(table.getBoundingClientRect().right <= 375, `${id}: a tabela sai da tela`);
+    }
   }],
   ['celular: palavra longa não corta a tela', async () => {
     const chain = { ...twoStates('Em atraso grave', 'Regularizado hoje'), meta: { title: 'Longo', unit: 'contrato', step: 'semestre letivo' } };

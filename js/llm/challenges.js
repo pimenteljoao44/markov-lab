@@ -19,6 +19,14 @@ function twoUnlike(s) {
   const other = runs.find((r) => r.text !== last?.text);
   return other ? [other, last] : null;
 }
+/** Por que trocar a semente não vai adiantar. Vazio quando a semente é mesmo o que falta. */
+const unknownStart = (d) => d.prompt.some((t) => !d.model.vocab.includes(t));
+function stuck(s, d) {
+  if (unknownStart(d)) return 'o começo tem uma palavra que o texto não conhece: volte para um começo conhecido';
+  if (s.settings.temperature === 0) return 'com temperatura 0 não há sorteio: suba a temperatura para 1';
+  if (s.settings.topK === 1 || s.settings.topP < 0.5) return 'os cortes quase não deixam escolha: solte o top-k e o top-p';
+  return '';
+}
 const quote = (r) => `semente ${r.seed}: “${r.text.length > 90 ? `${r.text.slice(0, 90).trimEnd()}…` : r.text}”`;
 /** A última frase com cada tamanho de janela, entre as compridas o bastante para medir cópia. */
 const measured = (s, order) => s.runs.filter((r) => r.order === order && r.copied !== null).at(-1);
@@ -65,14 +73,14 @@ export const LLM_CHALLENGES = [
     title: 'Aumente a surpresa',
     desc: 'Agora o contrário: temperatura em 1,5 ou mais e duas frases, cada uma com a sua semente.',
     hints: ['Suba a temperatura e veja as barras ficarem mais parecidas entre si.', 'Compare as frases com a do desafio anterior: qual você colocaria num relatório?'],
-    check: ({ s }) => {
+    check: ({ s, d }) => {
       const high = s.settings.temperature >= 1.5;
       const n = bySeed(s, hot).length;
       return {
         done: high && !!twoUnlike(s),
         progress: 0.4 * Math.min(1, s.settings.temperature / 1.5) + 0.3 * Math.min(2, n) * (n < 2 || twoUnlike(s) ? 1 : 0.5),
         heat: Math.min(1, s.settings.temperature / 1.5),
-        live: !high ? `temperatura em ${num(s.settings.temperature, 1)}` : n === 0 ? 'gere uma frase' : n === 1 ? '1 de 2: agora troque a semente' : 'as duas saíram iguais: troque a semente de novo',
+        live: !high ? `temperatura em ${num(s.settings.temperature, 1)}` : n === 0 ? 'gere uma frase' : n === 1 ? '1 de 2: agora troque a semente' : stuck(s, d) || (n > 3 ? 'deste começo sai sempre a mesma frase: apague parte dele' : 'as duas saíram iguais: troque a semente de novo'),
       };
     },
     success: ({ s }) => {
@@ -119,16 +127,18 @@ export const LLM_CHALLENGES = [
     hints: ['O tamanho do contexto fica na barra abaixo do texto.', 'Com a janela maior, quantos caminhos diferentes ainda existem em cada ponto?'],
     check: ({ s, d }) => {
       const [narrow, wide] = [measured(s, 1), measured(s, 3)];
-      const current = s.runs.at(-1);
-      const short = current && current.copied === null && d.copied === null && s.steps.length;
+      const short = s.steps.length && d.copied === null;
+      const manyShort = s.runs.length >= 4 && s.runs.slice(-4).every((r) => r.copied === null);
       const both = narrow && wide;
       return {
         done: !!both && wide.copied >= 0.8 && wide.copied > narrow.copied,
         progress: (narrow ? 0.45 : 0) + (wide ? 0.45 : 0),
-        live: short
-          ? 'esta frase é curta demais para medir: troque a semente'
+        live: unknownStart(d)
+          ? stuck(s, d)
+          : short
+            ? manyShort ? 'as frases deste texto são curtas demais para medir: use outro em “Trocar texto”' : 'esta frase é curta demais para medir: troque a semente'
           : both
-            ? `com 1, ${pct(narrow.copied, 0)}; com 3, ${pct(wide.copied, 0)}: troque a semente e compare de novo`
+            ? `com 1, ${pct(narrow.copied, 0)}; com 3, ${pct(wide.copied, 0)}: ${stuck(s, d) || `volte à janela de ${wide.copied < 0.8 ? 3 : 1} e troque a semente`}`
             : narrow
               ? `com 1, ${pct(narrow.copied, 0)}. Agora com contexto 3`
               : wide

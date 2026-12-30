@@ -8,9 +8,14 @@ import { originOf } from './models/origin.js';
 let state = null;
 const subscribers = new Set();
 
+/** Modelo que chegou sem origem: um salvamento antigo ou o primeiro do nível. Se a pessoa já tinha mexido nele, é dela. */
+function adopt(chain) {
+  chain.origin ??= originOf(chain, analyze(chain), chain.meta.custom === true);
+}
+
 export function initStore(initial) {
   state = initial;
-  state.chain.origin ??= originOf(state.chain, analyze(state.chain));
+  adopt(state.chain);
   state.derived = analyze(state.chain);
 }
 
@@ -29,7 +34,7 @@ export function update(mutator, ...tags) {
   if (mutator) mutator(state);
   const t = new Set(tags);
   if (t.has('chain')) {
-    state.chain.origin ??= originOf(state.chain, analyze(state.chain)); // modelo que entrou agora: parte de como ele veio
+    adopt(state.chain);
     state.derived = analyze(state.chain);
     t.add('derived');
   }
