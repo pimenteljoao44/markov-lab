@@ -8,6 +8,7 @@ import { SHEET_KEY } from '../../desk/progress.js';
 import { TEMPLATES } from '../templates.js';
 import { allItems } from '../syllabus.js';
 import { escapeHtml } from '../../util.js';
+import { toast } from '../../components/Toast.js';
 
 const MARKOV_KEY = 'markovlab:v3';
 const isMap = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -15,12 +16,14 @@ const isMap = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 /** De um caminho para onde ele mora: a chave e os degraus dentro dela. "trilha:work/docs/ficha/uso" → docs, ficha, uso. */
 function split(path) {
   const [key, ...steps] = path.split('/');
-  return { key, steps: key === SHEET_KEY ? [] : steps };
+  return { key, steps: path === `${SHEET_KEY}/folha` ? [] : steps }; // a folha vale inteira: não há degrau dentro dela
 }
 
 /** O nome do lugar e o link que leva até ele. null: um caminho que este caderno não conhece, de um site mais novo. */
 export function placeOf(path) {
   const { key, steps } = split(path);
+  const depth = { [TRAIL_KEY]: 2, [WORK_KEY]: 3, [SHEET_KEY]: 0, [MARKOV_KEY]: 2 }[key];
+  if (steps.length !== depth) return null; // um degrau a mais gravaria dentro do texto
   const item = allItems().find((x) => x.item.id === steps[1])?.item;
   if (key === TRAIL_KEY && steps[0] === 'notes' && item) return { title: item.title, kind: 'Explicação', href: `index.html#item=${item.id}` };
   if (key === WORK_KEY && steps[0] === 'docs' && item) {
@@ -32,25 +35,56 @@ export function placeOf(path) {
   return null;
 }
 
-/** As versões que esperam uma escolha: [{ id, path, text, whole }]. Com `path`, só as daquele campo. */
-export function waiting(path, storage = localStorage) {
-  return Object.entries(loadOthers(storage))
-    .map(([id, v]) => ({ id, ...v }))
-    .filter((v) => (path ? v.path === path : placeOf(v.path)));
-}
-
-function drop(id, storage) {
-  const all = loadOthers(storage);
-  delete all[id];
-  storage.setItem(OTHERS_KEY, JSON.stringify(all));
-}
-
 function parse(text) {
   try {
     return JSON.parse(text);
   } catch {
     return null;
   }
+}
+
+/** O que está valendo num lugar, na mesma forma em que uma versão é guardada. */
+function current({ path, whole }, storage) {
+  const { key, steps } = split(path);
+  const value = steps.reduce((box, step) => (isMap(box) && Object.hasOwn(box, step) ? box[step] : undefined), parse(storage.getItem(key)));
+  return whole ? canon(value) : value;
+}
+
+/**
+ * As versões que esperam uma escolha: [{ id, path, text, whole }]. Com `path`, só as daquele campo. A que é igual à que está
+ * valendo não espera nada: acontece quando a outra ponta da conversa ainda não chegou.
+ */
+export function waiting(path, storage = localStorage) {
+  return Object.entries(loadOthers(storage))
+    .map(([id, v]) => ({ id, ...v }))
+    .filter((v) => (!path || v.path === path) && placeOf(v.path) && current(v, storage) !== v.text);
+}
+
+/**
+ * Abrir uma cópia, para quem tem conta, troca o caderno em todos os aparelhos. O texto e o modelo que a cópia tirou ou trocou
+ * ficam esperando ao lado, em vez de sumir de um aparelho em que ninguém abriu nada. Devolve quantos foram.
+ */
+export function keepReplaced(before, storage = localStorage) {
+  const lost = [];
+  const compare = (path, was, whole = false) => {
+    const text = whole ? canon(was) : was;
+    const now = current({ path, whole }, storage);
+    if (typeof text === 'string' && text.trim() && (whole ? now !== text : !(now ?? '').includes(text))) lost.push({ path, text, ...(whole && { whole }) });
+  };
+  const was = (key) => parse(before[key] ?? null) ?? {};
+  for (const [id, text] of Object.entries(was(TRAIL_KEY).notes ?? {})) compare(`${TRAIL_KEY}/notes/${id}`, text);
+  for (const [id, doc] of Object.entries(was(WORK_KEY).docs ?? {})) for (const [field, text] of Object.entries(doc ?? {})) compare(`${WORK_KEY}/docs/${id}/${field}`, text);
+  if (was(SHEET_KEY).touched) compare(`${SHEET_KEY}/folha`, was(SHEET_KEY), true);
+  for (const [n, chain] of Object.entries(was(MARKOV_KEY).chains ?? {})) if (isMap(chain)) compare(`${MARKOV_KEY}/chains/${n}`, chain, true);
+  const known = lost.filter((v) => placeOf(v.path));
+  setAside(known, storage);
+  return known.length;
+}
+
+function drop(id, storage) {
+  const all = loadOthers(storage);
+  delete all[id];
+  storage.setItem(OTHERS_KEY, JSON.stringify(all));
 }
 
 /** Põe a versão guardada no lugar da que está valendo, e guarda esta. Nada se perde se a página fechar no meio. */
@@ -96,44 +130,73 @@ function wholeText({ path, text }) {
   }
 }
 
+const DROP = 'Descartar';
+const DROP_SURE = 'Descartar mesmo';
+
 /** Uma versão com as três escolhas. `named`: diz também de que lugar ela é, para a lista que junta todas. */
 export function versionHtml(v, { named = false } = {}) {
   const place = placeOf(v.path);
   const what = named ? `<b>${escapeHtml(place.kind)}</b> ${escapeHtml(place.title)}` : 'Há outra versão deste texto, escrita em outro lugar ou em outro dia.';
-  const about = escapeHtml(place?.title ?? 'este texto');
+  const about = escapeHtml(place.title);
   return `<div class="other" data-version="${escapeHtml(v.id)}">
     <p class="other-what">${what}</p>
     <details><summary>Ver a outra versão</summary><p class="other-text">${escapeHtml(v.whole ? wholeText(v) : v.text)}</p></details>
     <div class="tool-row">
       <button type="button" class="btn btn-sm" data-version-use aria-label="Usar esta versão: ${about}">Usar esta</button>
-      <button type="button" class="btn btn-sm btn-quiet" data-version-drop aria-label="Descartar a outra versão: ${about}">Descartar</button>
+      <button type="button" class="btn btn-sm btn-quiet" data-version-drop aria-label="Descartar a outra versão: ${about}">${DROP}</button>
       ${named ? `<a class="text-btn" href="${place.href}">Ver a que está valendo</a>` : ''}
-    </div></div>`;
+    </div><p class="sr" role="status" data-version-said></p></div>`;
 }
 export const versionsHtml = (path, storage = localStorage) => waiting(path, storage).map((v) => versionHtml(v)).join('');
 
+const SETTLE = 700; // o segundo toque de um toque duplo não é uma resposta
+const FORGET = 8000; // e um toque esquecido não deixa o botão armado
+const armed = new WeakMap(); // botão → quando recebeu o primeiro toque
+
+/** Primeiro toque: pergunta, para quem vê e para quem ouve. Devolve se já dá para descartar. */
+function confirmDrop(button) {
+  const since = armed.get(button);
+  if (since !== undefined) return performance.now() - since > SETTLE;
+  const said = button.closest('[data-version]').querySelector('[data-version-said]');
+  const label = button.getAttribute('aria-label');
+  armed.set(button, performance.now());
+  button.textContent = DROP_SURE;
+  button.setAttribute('aria-label', `Confirmar: ${label}`);
+  said.textContent = 'Toque de novo para descartar.';
+  setTimeout(() => {
+    armed.delete(button);
+    button.textContent = DROP;
+    button.setAttribute('aria-label', label);
+    said.textContent = '';
+  }, FORGET);
+  return false;
+}
+
 /**
  * Atende os botões de versões dentro de `root`. `before` roda antes de trocar, para a página gravar o que ainda está na tela;
- * `after(o que se fez, caminho)`, depois, para ela devolver o foco ao campo. Descartar pede dois toques: o texto só existe ali.
+ * `after(o que se fez, caminho)`, depois, para ela devolver o foco ao campo.
  */
 export function onVersions(root, { before = () => {}, after = () => {} } = {}) {
   root.addEventListener('click', (e) => {
     const id = e.target.closest('[data-version]')?.dataset.version;
-    if (!id) return;
-    const { path } = loadOthers()[id] ?? {};
-    if (e.target.closest('[data-version-use]')) {
-      before();
-      swap(id);
-      after('used', path);
+    const version = id && loadOthers()[id];
+    if (!version) return;
+    const drop = e.target.closest('[data-version-drop]');
+    try {
+      if (e.target.closest('[data-version-use]')) {
+        before();
+        if (swap(id)) after('used', version.path);
+      } else if (drop && confirmDrop(drop)) {
+        discard(id);
+        after('dropped', version.path);
+        toast('Versão descartada', {
+          sub: 'Ela só existia aqui.',
+          timeout: 12000,
+          action: { label: 'Desfazer', run: () => { setAside([version]); announce([OTHERS_KEY]); } },
+        });
+      }
+    } catch {
+      toast('Não deu para trocar', { type: 'warn', sub: 'O navegador está sem espaço. As duas versões continuam guardadas.', timeout: 8000 });
     }
-    const button = e.target.closest('[data-version-drop]');
-    if (!button) return;
-    if (!button.dataset.sure) {
-      button.dataset.sure = '1';
-      button.textContent = 'Descartar mesmo';
-      return;
-    }
-    discard(id);
-    after('dropped', path);
   });
 }

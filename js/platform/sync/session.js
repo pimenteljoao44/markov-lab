@@ -43,10 +43,25 @@ function library() {
   return loading;
 }
 
+/** Um filtro de rede responde 403 com uma página. Para a biblioteca seria a conta recusando a sessão, e ela a apagaria. */
+async function ask(...args) {
+  const reply = await fetch(...args);
+  if (!reply.ok && !/json/.test(reply.headers.get('Content-Type') ?? '')) throw new TypeError('a resposta não é da conta');
+  return reply;
+}
+
+let left = false; // saiu daqui: uma renovação que ainda estava a caminho não pode trazer a sessão de volta
+const storage = {
+  getItem: (key) => localStorage.getItem(key),
+  setItem: (key, value) => (left && localStorage.getItem(key) === null ? undefined : localStorage.setItem(key, value)),
+  removeItem: (key) => localStorage.removeItem(key),
+};
+
 let client = null;
 async function auth() {
   client ??= (await library()).createClient(PROJECT.url, PROJECT.key, {
-    auth: { storageKey: SESSION_KEY, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+    auth: { storage, storageKey: SESSION_KEY, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+    global: { fetch: ask },
   });
   return client.auth;
 }
@@ -58,6 +73,7 @@ export async function requestCode(email) {
 
 /** Entra com o código do e-mail. Devolve a pessoa: { id, email }. */
 export async function enter(email, token) {
+  left = false;
   const { data, error } = await (await auth()).verifyOtp({ email, token, type: 'email' });
   if (error) throw explain(error);
   return data.user;
@@ -71,13 +87,24 @@ export async function whoIs() {
   return data.session.user;
 }
 
-/** Sai deste aparelho. A sessão some daqui mesmo que o aviso não chegue ao servidor. */
-export async function leave() {
-  const late = new Promise((resolve) => setTimeout(resolve, 5000));
+/** Tira a sessão deste aparelho, na hora. Devolve o que é preciso para avisar o servidor. */
+export function dropSession() {
+  left = true;
+  let token = null;
   try {
-    await Promise.race([auth().then((a) => a.signOut({ scope: 'local' })), late]);
-  } finally {
-    localStorage.removeItem(SESSION_KEY);
+    token = JSON.parse(localStorage.getItem(SESSION_KEY)).access_token;
+  } catch {
+    /* já não havia sessão */
+  }
+  localStorage.removeItem(SESSION_KEY);
+  return token;
+}
+/** Conta ao servidor que a sessão acabou. Não se espera por ele: a chave dela já não existe em lugar nenhum. */
+export async function tellServer(token) {
+  try {
+    if (token) await (await auth()).admin.signOut(token, 'local');
+  } catch {
+    /* sem internet: ela vence sozinha */
   }
 }
 

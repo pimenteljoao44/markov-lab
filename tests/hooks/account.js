@@ -1,7 +1,8 @@
 // Usado só pelos testes: uma conta de mentira no lugar do Supabase. Troca o `fetch` da página antes de tudo, então a biblioteca
 // de verdade roda inteira, e nada sai do computador. O "servidor" mora no localStorage, para valer entre páginas e recargas:
 //   teste:conta = { users: { email: { id, rows, versions } }, code, fail, log }
-// `fail`: 'offline' (sem rede), 'down' (500), 'often' (429), 'signedout' (a sessão deixou de valer), 'size' (não coube).
+// `fail`: 'offline' (sem rede), 'down' (500), 'often' (429), 'signedout' (a sessão deixou de valer), 'size' (não coube),
+// 'filter' (um filtro de rede responde 403 com uma página). `only`: só esta função do banco responde.
 (() => {
   const KEY = 'teste:conta';
   const HOST = 'supabase.co';
@@ -16,9 +17,10 @@
     if (name === 'pull') return { now, epoch: user.epoch ?? 'primeira', revs: Object.fromEntries(Object.values(user.rows).map((r) => [r.key, r.rev])), rows: Object.values(user.rows).filter((r) => r.rev !== (args.revs[r.key] ?? 0)) };
     if (name === 'push') {
       if (server.fail === 'size') return { ok: false, reason: 'size' };
+      if (args.epoch !== (user.epoch ?? 'primeira')) return { ok: false, reason: 'epoch' };
       const old = user.rows[args.key];
       if ((old?.rev ?? 0) !== args.rev) return { ok: false, row: old ?? null };
-      user.rows[args.key] = { key: args.key, text: args.text, rev: args.rev + 1, format: args.format, at: now, by: [...(old?.by ?? []), args.id].slice(-100) };
+      user.rows[args.key] = { key: args.key, text: args.text, rev: args.rev + 1, format: args.format, at: now, by: [...(old?.by ?? []), args.id].slice(-300) };
       return { ok: true, rev: args.rev + 1 };
     }
     if (name === 'days') return (user.days ?? []).map(({ day, rows }) => ({ day, keys: rows.map((r) => r.key) }));
@@ -36,6 +38,8 @@
     save(server);
     await new Promise((resolve) => setTimeout(resolve, server.wait ?? 5));
     if (server.fail === 'offline') throw new TypeError('Failed to fetch');
+    if (server.fail === 'filter') return new Response('<html>bloqueado</html>', { status: 403, headers: { 'Content-Type': 'text/html' } });
+    if (server.only && url.pathname.includes('/rpc/') && !url.pathname.endsWith(server.only)) throw new TypeError('Failed to fetch');
     if (server.fail === 'down') return answer(500, { message: 'caiu' });
     const path = url.pathname.replace('/auth/v1/', '');
     if (path === 'otp') {

@@ -16,7 +16,8 @@ let opened = -REOPEN; // no relógio da página, que não anda para trás quando
 /**
  * Entrega um arquivo de texto à pessoa, sem passar por servidor: pela pasta de downloads ou, no ícone, pela folha de
  * compartilhar, onde ela escolhe "Salvar em Arquivos". `done` recebe onde o arquivo ficou. Na folha, só é chamado se ele
- * saiu: quem desiste no meio não pode ler que a cópia está guardada. No download o navegador não conta o que houve.
+ * saiu: quem desiste no meio não pode ler que a cópia está guardada. No download o navegador não conta o que houve, então
+ * `done` não é prova: nada se apaga por causa dele sem a pessoa dizer que tem o arquivo.
  */
 export function saveFile(name, text, type, done = () => {}) {
   if (apart() && touch()) {
@@ -42,6 +43,6 @@ export function saveFile(name, text, type, done = () => {}) {
   a.href = URL.createObjectURL(new Blob([text], { type }));
   a.download = name;
   a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000); // o Safari só busca o arquivo depois de a pessoa permitir o download
   done('na pasta de downloads');
 }

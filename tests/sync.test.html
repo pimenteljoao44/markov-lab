@@ -19,11 +19,11 @@
 <script type="module">
 import { SYNCED, LOCAL_ONLY, FORMAT, outgoing, incoming, merge, isBlank } from '../js/platform/sync/merge.js';
 import { canon, loadOthers, otherId, overwritten, setAside } from '../js/platform/sync/others.js';
-import { createSync, hasProgress, SYNC_KEY, OldVersion } from '../js/platform/sync/engine.js';
+import { createSync, hasProgress, tag, SYNC_KEY, OldVersion } from '../js/platform/sync/engine.js';
 import { createRemote, SignedOut } from '../js/platform/sync/client.js';
 import { accountState, keptWhere, versionsWaiting, SESSION_KEY } from '../js/platform/sync/account.js';
 import { describe, partsOf } from '../js/platform/sync/describe.js';
-import { discard, placeOf, swap, versionHtml, waiting } from '../js/platform/sync/versions.js';
+import { discard, keepReplaced, placeOf, swap, versionHtml, waiting } from '../js/platform/sync/versions.js';
 import { TRAIL_KEY, OTHERS_KEY, loadTrail, saveTrail, exportAll, importAll, rollback } from '../js/platform/progress.js';
 import { REVIEW_KEY, LOG_KEY, GRADES, addDays, answer, undoAnswer, dayKey, loadReview, saveReview, touchToday } from '../js/platform/review.js';
 import { WORK_KEY, updateWork } from '../js/platform/work.js';
@@ -282,16 +282,18 @@ function fakeServer(clock) {
   const rows = new Map();
   const past = new Map(); // os dias que se pode recuperar: { dia: linhas }
   const age = { epoch: 'primeira' };
-  const server = { rows, age, past, ...queued() };
+  const server = { rows, age, past, ever: '', ...queued() };
   server.net = (rand, loss, late = 0) => {
     const send = wire(server, rand, loss, late);
     return {
       pull: (revs) => send(() => ({ now: new Date(clock()).toISOString(), epoch: age.epoch, revs: Object.fromEntries([...rows.values()].map((r) => [r.key, r.rev])), rows: [...rows.values()].filter((r) => r.rev !== (revs[r.key] ?? 0)) })),
-      push: ({ key, text, rev, format, id }) => send(() => {
+      push: ({ key, text, rev, format, id, epoch }) => send(() => {
+        if (epoch !== age.epoch) return { ok: false, reason: 'epoch' };
         const row = rows.get(key);
         if ((row?.rev ?? 0) !== rev) return { ok: false, row };
         if (row && row.format > format) return { ok: false, reason: 'format' };
-        rows.set(key, { key, text, rev: rev + 1, format, at: new Date(clock()).toISOString(), by: [...(row?.by ?? []), id].slice(-100) });
+        rows.set(key, { key, text, rev: rev + 1, format, at: new Date(clock()).toISOString(), by: [...(row?.by ?? []), id].slice(-300) });
+        server.ever += ` ${text}`; // tudo que a conta já teve
         return { ok: true, rev: rev + 1 };
       }, true),
       asOf: (day) => send(() => past.get(day) ?? []),
@@ -438,8 +440,9 @@ async function crowd({ runs, steps, loss, late, justNotes }) {
         // Quem apagou sem querer volta ao dia de logo antes: é o caso em que a conta torna a ser o que o outro aparelho lembra.
         const day = justNotes ? Math.max(0, server.past.size - 1 - Math.floor(rand() * 4)) : Math.floor(rand() * server.past.size);
         const inDay = server.past.get(day).map((row) => row.text).join(' ');
+        const { arrived } = server;
         const calm = rand() < 0.5 && (await attempt(d)); // em dia com a conta, só a recuperação pode ter mudado algo
-        const [before, arrived] = [screen(d.storage), server.arrived];
+        const before = screen(d.storage);
         if (await tryRun(d.sync, () => d.sync.recover(day))) {
           const after = screen(d.storage);
           if (calm && server.arrived === arrived) allKept(before, after, `semente ${seed}`);
@@ -478,11 +481,42 @@ async function crowd({ runs, steps, loss, late, justNotes }) {
 }
 t('três aparelhos em qualquer ordem terminam iguais, e nada escrito some sem ter sido trocado ou apagado', async () => {
   const n = await crowd({ runs: seeds(200, 5), steps: 70, loss: 0.2, late: 0.08 });
-  assert(n.recovered > seeds(200, 4) && n.revived >= seeds(50, 0) && n.conflicts > seeds(150, 2) && n.wholes > seeds(150, 2), `${JSON.stringify(n)}: o sorteio não está provando nada`);
+  // Contra o banco são poucas histórias, e um mínimo alto reprovaria por acaso: lá basta não ser vazio.
+  assert(real ? n.recovered > 0 : n.recovered > 200 && n.revived > 50 && n.conflicts > 150 && n.wholes > 150, `${JSON.stringify(n)}: o sorteio não está provando nada`);
 });
 t('só escrevendo, apagando e recuperando, com a rede ruim: o que se recuperou continua lá', async () => {
   const n = await crowd({ runs: 300, steps: 40, loss: 0.15, late: 0.08, justNotes: true });
   assert(n.recovered > 700 && n.revived > 400, `${JSON.stringify(n)}: o sorteio não está provando nada`);
+});
+
+t('um aparelho que some no meio de um envio e nunca mais volta não leva junto o que outro já tinha guardado', async () => {
+  let lost = 0;
+  for (let seed = 1; seed <= 250; seed++) {
+    const rand = mulberry32(seed * 31);
+    let now = Date.parse(`${T}T08:00:00`);
+    const server = fakeServer(() => now);
+    const words = { all: new Set(), removed: new Set() };
+    const devices = [0, 1].map((i) => {
+      const storage = memory();
+      const net = server.net(rand, 0);
+      let life = i ? 2 + Math.floor(rand() * 16) : Infinity; // quantas conversas o segundo ainda tem antes de parar de vez
+      const dying = (fn) => (...args) => { if (--life < 0) throw new TypeError('sem rede: sumiu'); return fn(...args); };
+      const sync = createSync({ storage, remote: { pull: dying(net.pull), push: dying(net.push) }, clock: () => now });
+      sync.own('eu');
+      return { storage, sync };
+    });
+    for (let i = 0; i < 40; i++) {
+      now += 6e5;
+      const d = pickOf(rand, devices);
+      act(d.storage, rand, dayKey(new Date(now)), words, rand() < 0.7);
+      if (rand() < 0.4) await tryRun(pickOf(rand, devices).sync);
+    }
+    for (let i = 0; i < 3; i++) await tryRun(devices[0].sync);
+    const inAccount = [...server.rows.values()].map((row) => row.text).join(' ');
+    for (const w of words.all) if (server.ever.includes(w) && !words.removed.has(w)) assert(inAccount.includes(w), `semente ${seed}: ${w} esteve na conta, ninguém a tirou, e ela sumiu`);
+    if (!(await tryRun(devices[1].sync))) lost++;
+  }
+  assert(lost > 150, `só ${lost} aparelhos sumiram`);
 });
 
 t('juntar duas vezes dá o mesmo que juntar uma, em qualquer chave', async () => {
@@ -1056,6 +1090,79 @@ t('quando a conta já não lembra de quem é a revisão, os dois lados se juntam
   c.server.rows.get(TRAIL_KEY).by = ['só a última'];
   await c.sync.run();
   same(read(c).x, 'antes');
+  // E o que este não mexeu continua sendo do outro: o velho daqui não volta, nem o que lá se apagou.
+  const [e, f] = await pair({ [TRAIL_KEY]: { checks: ['m'], notes: { a: 'a VELHO', b: 'b VELHO', d: 'apagado depois' } } });
+  note(e, 'z', 'uma frase');
+  await closes(e);
+  await f.sync.run();
+  for (const [id, text] of [['a', 'a NOVO'], ['b', 'b NOVO'], ['d', '']]) {
+    note(f, id, text);
+    await f.sync.run();
+  }
+  e.server.rows.get(TRAIL_KEY).by = ['só a última'];
+  for (const x of [e, f]) await x.sync.run();
+  for (const x of [e, f]) same(`${['a', 'b', 'd', 'z'].map((id) => read(x)[id] || '-')} ${[...loadTrail(x.storage).checks]} ${Object.keys(loadOthers(x.storage)).length}`, 'a NOVO,b NOVO,-,uma frase m 0');
+});
+t('vários envios sem resposta: vale o que a pessoa vê, chegue qual chegar', async () => {
+  const GOOD = 'EXPLICACAO BOA';
+  /** Tenta mandar cada texto, desiste de todos, volta ao texto bom, e só então um deles chega. */
+  const late = async (tries, which = 0) => {
+    const [x] = await pair({ [TRAIL_KEY]: { checks: [], notes: { x: GOOD } } });
+    const net = x.server.net(() => 1, 0);
+    const sent = [];
+    const slow = createSync({ storage: x.storage, remote: { ...net, push: async (row) => { sent.push(row); throw new TypeError('sem rede: demorou'); } }, clock: () => Date.parse(`${T}T12:00:00`) });
+    for (const text of tries) {
+      note(x, 'x', text);
+      await fails(slow.run());
+    }
+    note(x, 'x', GOOD);
+    await x.sync.run().catch(() => {});
+    if (x.server.rows.get(TRAIL_KEY).rev === 1) await net.push(sent.at(which));
+    await x.sync.run();
+    same(`${read(x).x} ${JSON.parse(x.server.rows.get(TRAIL_KEY).text).notes.x}`, `${GOOD} ${GOOD}`, `${tries.length} envios`);
+    return sent;
+  };
+  await late(['', '1', '2', '3', '4']);
+  await late(['x', '1', '2', '3', '4', '5', ''], -1);
+  await late(['', '1', '2', '3', '4', '5', '6']); // mais do que se guarda: esquecer um não pode virar certeza
+  const repeated = await late(['', 'igual', 'igual', 'igual', 'igual', 'igual', 'igual']);
+  same(new Set(repeated.filter((row) => row.key === TRAIL_KEY && row.text.includes('igual')).map((row) => row.id)).size, 1, 'o mesmo texto leva a mesma etiqueta');
+  same(new Set(Array.from({ length: 20000 }, tag)).size, 20000, 'etiquetas que se repetissem trocariam um aparelho por outro');
+  assert(tag().length <= 40, 'e cabem no banco');
+});
+t('um envio de antes de a conta ser esvaziada não entra na conta nova', async () => {
+  const [x] = await pair({ [TRAIL_KEY]: { checks: [], notes: { x: 'antes' } } });
+  const net = x.server.net(() => 1, 0);
+  let old;
+  note(x, 'x', 'rascunho');
+  await fails(createSync({ storage: x.storage, remote: { ...net, push: async (row) => { old = row; throw new TypeError('sem rede: demorou'); } }, clock: () => Date.parse(`${T}T12:00:00`) }).run());
+  x.server.rows.clear();
+  x.server.age.epoch = 'segunda';
+  note(x, 'x', 'TEXTO FINAL');
+  note(x, 'y', 'OUTRO TEXTO NOVO');
+  await x.sync.run();
+  same((await net.push(old)).reason, 'epoch');
+  await x.sync.run();
+  same(JSON.stringify(read(x), ['x', 'y']), '{"x":"TEXTO FINAL","y":"OUTRO TEXTO NOVO"}');
+  // A conta muda entre a busca e o envio: a rodada para, e a seguinte acerta.
+  note(x, 'x', 'mais um');
+  const middle = createSync({ storage: x.storage, remote: { ...net, push: (row) => { x.server.age.epoch = 'terceira'; return net.push(row); } }, clock: () => Date.parse(`${T}T12:00:00`) });
+  assert(/esvaziada/.test((await fails(middle.run())).message));
+  await x.sync.run();
+  same(JSON.parse(x.server.rows.get(TRAIL_KEY).text).notes.x, 'mais um');
+});
+t('uma parte que falha não segura as outras', async () => {
+  const x = setup({ [TRAIL_KEY]: { checks: ['a'], notes: {} }, [WORK_KEY]: { rubric: {}, docs: { f: { u: 'entrega' } } } });
+  const net = x.server.net(() => 1, 0);
+  let calls = 0;
+  const one = createSync({ storage: x.storage, remote: { ...net, push: async (row) => { calls++; if (row.key === TRAIL_KEY) throw new Error('só esta'); return net.push(row); } }, clock: () => Date.parse(`${T}T12:00:00`) });
+  same((await fails(one.run())).message, 'só esta', 'e a falha não fica escondida');
+  same([...x.server.rows.keys()].join(), WORK_KEY);
+  // Sem rede nenhuma, porém, não insiste em cada uma.
+  calls = 0;
+  for (const key of ['llmlab:caderno', 'vectorlab:caderno', 'gradlab:caderno']) x.storage.setItem(key, '{"seen":["c"]}');
+  await fails(createSync({ storage: x.storage, remote: { ...net, push: async () => { calls++; throw new TypeError('sem rede'); } }, clock: Date.now }).run());
+  assert(calls <= 2, `${calls} tentativas`);
 });
 t('uma parte que não coube não atrapalha o que chega depois', async () => {
   const [one, two] = await pair({ [TRAIL_KEY]: { checks: ['m'], notes: { x: 'velha' } } });
@@ -1119,7 +1226,7 @@ t('recuperar é uma coisa só para as outras abas, grava antes o que perdeu a ve
   const watched = make({ pull: (...a) => (log.push('busca'), net.pull(...a)), push: net.push, asOf: (...a) => (log.push('pede o dia'), net.asOf(...a)) });
   watched.own('eu');
   await watched.recover('antes');
-  same(log.join(), `tranca,busca,pede o dia,${OTHERS_KEY},${TRAIL_KEY},avisou ${TRAIL_KEY},solta`);
+  same(log.join(), `tranca,busca,pede o dia,${OTHERS_KEY},${TRAIL_KEY},avisou ${TRAIL_KEY},${OTHERS_KEY},solta`);
   const before = canon(screen(storage));
   same((await fails(watched.recover('de um site mais novo'))) instanceof OldVersion, true);
   for (const broken of ['pull', 'asOf']) await fails(make({ ...net, [broken]: async () => { throw new TypeError('sem rede'); } }).recover('antes'));
@@ -1165,7 +1272,7 @@ t('resposta do banco com forma errada não chega ao motor', async () => {
   for (const bad of [null, [], '<html>', {}, { ...good, now: 'ontem' }, { ...good, epoch: 1 }, { ...good, revs: { a: '1' } }, { ...good, rows: null }, { ...good, rows: [{ ...good.rows[0], text: null }] }, { ...good, rows: [{ ...good.rows[0], rev: '1' }] }, { ...good, rows: [{ ...good.rows[0], at: null }] }, { ...good, rows: [{ ...good.rows[0], by: undefined }] }]) {
     assert(/não entende/.test((await fails(replying(bad).pull({}))).message), JSON.stringify(bad));
   }
-  const send = (reply) => replying(reply).push({ key: 'k', text: 't', rev: 0, format: 1, id: 'e' });
+  const send = (reply) => replying(reply).push({ key: 'k', text: 't', rev: 0, format: 1, id: 'e', epoch: 'x' });
   for (const ok of [{ ok: true, rev: 1 }, { ok: false, row: good.rows[0] }, { ok: false, row: null }, { ok: false, reason: 'size' }]) await send(ok);
   for (const bad of [{}, { ok: true }, { ok: false }, { ok: 'sim', rev: 1 }, { ok: false, row: {} }]) await fails(send(bad));
   await fails(replying([{ day: 'ontem', keys: [] }]).days());
@@ -1175,7 +1282,7 @@ t('resposta do banco com forma errada não chega ao motor', async () => {
 });
 t('o banco aceita as mesmas chaves que o caderno manda, e as funções têm os nomes que ele chama', async () => {
   let sql = '';
-  for (const file of ['20261230140152_caderno', '20261230150830_quem_gravou']) sql += await (await fetch(`../supabase/migrations/${file}.sql`)).text();
+  for (const file of ['20261230140152_caderno', '20261230150830_quem_gravou', '20261230164145_epoca_no_envio']) sql += await (await fetch(`../supabase/migrations/${file}.sql`)).text();
   const keys = [...sql.matchAll(/\('([a-z:0-9]+)', (\d+)\)/g)];
   same(keys.map((m) => m[1]).sort().join(), [...SYNCED].sort().join(), 'chaves');
   asked.length = 0;
@@ -1196,7 +1303,10 @@ t('a conta tem quatro situações, e salvamento estragado não inventa nenhuma',
   same([at(), at('ana', 'ana'), at('ana'), at(null, 'ana'), at('ana', 'bia')].join(), 'out,in,again,choose,choose');
   for (const bad of ['', '{', 'null', '[]', '3', '{"user":null}']) same(accountState(memory({ [SYNC_KEY]: bad, [SESSION_KEY]: bad })), 'out', bad);
   same(keptWhere(memory()), 'só neste aparelho');
-  same(keptWhere(memory({ [SYNC_KEY]: { owner: 'ana', keys: {} } })), 'neste aparelho e na sua conta', 'mesmo com a sessão vencida, o que já subiu está lá');
+  const where = (owner, user) => keptWhere(memory({ ...(owner && { [SYNC_KEY]: { owner, keys: {} } }), ...(user && { [SESSION_KEY]: { user: { id: user } } }) }));
+  same(where('ana', 'ana'), 'neste aparelho e na sua conta');
+  same(where('ana'), 'só neste aparelho, até você entrar de novo', 'não promete a conta a quem saiu dela');
+  same(where(null, 'ana'), 'só neste aparelho, até você terminar de entrar');
 });
 t('escolher a outra versão troca as duas de lugar, em cada lugar que pode ter uma', () => {
   const chain = (label) => ({ states: [{ label }], matrix: [[1]] });
@@ -1228,7 +1338,7 @@ t('escolher a outra versão troca as duas de lugar, em cada lugar que pode ter u
   same(`${loadTrail(empty).notes['explica-rag']} ${versionsWaiting(empty)}`, 'de lá 0');
 });
 t('versão com caminho estranho ou conteúdo estragado não grava em lugar nenhum', () => {
-  for (const path of ['trilha:v1/notes/__proto__', 'trilha:v1/__proto__/x', 'trilha:work/docs/__proto__/x', 'trilha:work/docs/entrega-ficha/__proto__', 'markovlab:v3/chains/__proto__', 'markovlab:v3/undo/1', 'outra/coisa', '']) {
+  for (const path of ['trilha:v1/notes/__proto__', 'trilha:v1/__proto__/x', 'trilha:work/docs/__proto__/x', 'trilha:work/docs/entrega-ficha/__proto__', 'markovlab:v3/chains/__proto__', 'markovlab:v3/undo/1', 'outra/coisa', '', 'trilha:v1/notes/explica-rag/x', 'trilha:v1/notes/explica-rag/__proto__/mau', 'trilha:v1/notes', 'mesa:folha/folha/steps/x/y', 'markovlab:v3/chains/1/states']) {
     const storage = memory({ [TRAIL_KEY]: { checks: [], notes: {} }, [OTHERS_KEY]: { v: { path, text: '{"mau":true}', whole: true } } });
     same(placeOf(path), null, path);
     same(swap('v', storage), false, path);
@@ -1241,12 +1351,36 @@ t('versão com caminho estranho ou conteúdo estragado não grava em lugar nenhu
   same(loadSheet(broken).steps[0].name, 'daqui');
   assert(!/<b>x/.test(versionHtml({ id: '"><b>x', path: `${SHEET_KEY}/folha`, text: '{"steps":[{"name":"<b>x"}]}', whole: true }, { named: true })), 'nada vira marcação');
 });
+t('abrir uma cópia: o texto e o modelo que saíram ficam ao lado, e o que continua lá não', () => {
+  const field = TEMPLATES['entrega-ficha'].fields[0].id;
+  const chain = (label) => ({ states: [{ label }], matrix: [[1]] });
+  const before = {
+    [TRAIL_KEY]: JSON.stringify({ checks: [], notes: { 'explica-rag': 'sumiu na cópia', 'explica-processos': 'começo', 'explica-vazia': '' } }),
+    [WORK_KEY]: JSON.stringify({ rubric: {}, docs: { 'entrega-ficha': { [field]: 'trocado' } } }),
+    [SHEET_KEY]: JSON.stringify(sheet('a minha')),
+    'markovlab:v3': JSON.stringify({ level: 1, completed: [], chains: { 1: chain('igual'), 2: chain('o meu') } }),
+  };
+  const now = memory({
+    [TRAIL_KEY]: { checks: [], notes: { 'explica-processos': 'começo e fim' } },
+    [WORK_KEY]: { rubric: {}, docs: { 'entrega-ficha': { [field]: 'outro' } } },
+    [SHEET_KEY]: sheet('da cópia'),
+    'markovlab:v3': { level: 1, completed: [], chains: { 1: chain('igual') } },
+  });
+  same(keepReplaced(before, now), 4);
+  same(waiting(null, now).map((v) => v.path).sort().join(), `markovlab:v3/chains/2,${SHEET_KEY}/folha,${TRAIL_KEY}/notes/explica-rag,${WORK_KEY}/docs/entrega-ficha/${field}`);
+  same(keepReplaced({ [TRAIL_KEY]: '{', [WORK_KEY]: 'null' }, now), 0, 'cópia estragada');
+  // A versão igual à que está valendo não espera nada.
+  const twin = memory({ [TRAIL_KEY]: { checks: [], notes: { 'explica-rag': 'mesmo' } }, [OTHERS_KEY]: { v: { path: `${TRAIL_KEY}/notes/explica-rag`, text: 'mesmo' } } });
+  same(waiting(null, twin).length, 0);
+});
 t('o resumo de um caderno conta o que a pessoa reconhece', () => {
   const say = (data) => describe((key) => (key in data ? JSON.stringify(data[key]) : null));
   same(say({}), '');
   same(say({ [TRAIL_KEY]: { checks: ['a'], notes: { x: 'texto', y: '  ' } } }), '1 marca na trilha e 1 explicação escrita');
   same(say({ [TRAIL_KEY]: { checks: ['a', 'b'], notes: {} }, [WORK_KEY]: { docs: { f: { a: 'x' }, g: { a: '' } } }, [LOG_KEY]: { days: [T, '2026-12-29'] }, [AGENT_KEY]: { done: ['a'] }, [CALC_KEY]: { completed: [] } }), '2 marcas na trilha, 1 entrega começada, 1 laboratório começado e 2 dias de estudo');
   same(describe(() => 'lixo'), '', 'salvamento estragado não derruba a tela');
+  const bad = { length: '<img src=x>' };
+  same(say({ [TRAIL_KEY]: { checks: bad, notes: { x: bad } }, [LOG_KEY]: { days: bad }, [AGENT_KEY]: { done: bad } }), '', 'só lista conta, e nada de fora vira texto');
   same(partsOf([TRAIL_KEY, 'markovlab:v3', 'markovlab:course', 'chave de um site mais novo']), 'marcas e explicações, Laboratório de Markov, outras partes');
 });
 

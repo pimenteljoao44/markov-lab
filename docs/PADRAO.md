@@ -209,6 +209,10 @@ Vale já para duas abas, e a conta torna rotina. O que está gravado é a verdad
 - **A junção (`merge.js`) é função pura e dá o mesmo quando aplicada duas vezes**, porque a resposta da rede se perde. Por isso contagem fica com o maior valor, e nunca com a soma.
 - **Chave nova** entra em `RULES` ou em `LOCAL_ONLY`, em `merge.js`. Há teste. O texto colado no laboratório de LLM não sobe nunca: a tela promete.
 - **Nunca adivinhe se um envio chegou.** A resposta se perde, e o próprio envio pode chegar minutos depois de se ter desistido dele. Cada envio leva uma etiqueta, e a conta diz de quem é cada revisão (`common`, em `engine.js`). Duas regras de adivinhação passaram nos testes daqui: uma perdia texto, e a outra trazia o velho de volta em todos os aparelhos.
+- **O texto que perdeu a vez sobe antes da chave que o tirou do campo** (`settle`). Ao contrário, um celular que parasse no meio deixaria a conta e o notebook sem ele.
+- **Nada sai do aparelho sem conferir na hora.** `wipe`, em `AccountPage.js`, é o único caminho, e confere com a tranca que tudo está na conta ou num arquivo. O navegador não conta se um download deu certo, então quem diz que tem o arquivo é a pessoa.
+- **Aparelho esvaziado invalida a memória das outras abas** (`watchCleared`, em `account.js`). Uma aba de laboratório esquecida devolvia o modelo de quem saiu, e ele ia para a conta de quem entrasse depois.
+- **Ação sem volta não aceita toque duplo nem acontece sozinha**: descartar ignora o segundo toque colado no primeiro e tem Desfazer; excluir a conta espera o botão, mesmo com o código completo.
 - **As páginas não sabem que a conta existe.** Gravam no aparelho como sempre e escutam o aviso `storage`, que `keeper.js` dispara para a própria aba. Página nova que não se redesenha com esse aviso entra em `STILL`, em `keeper.js`. O que ainda está só na tela é gravado em `whenLeaving`.
 - **Tudo guardado é silêncio.** O menu diz só "Conta"; texto e cor aparecem quando há algo a fazer (`initAccount`, em `SiteNav.js`).
 - **Frase que diz onde o texto fica usa `keptWhere()`**: "só neste aparelho" é mentira para quem tem conta.
@@ -223,7 +227,7 @@ Vale já para duas abas, e a conta torna rotina. O que está gravado é a verdad
 - **Uma gravação por vez em cada caderno** (a trava em `push`). Sem ela, oito aparelhos juntos tiveram 314 gravações aceitas em 40 revisões: o resto sumiu sem aviso.
 - **Migração aplicada não se edita**: mudança é arquivo novo em `supabase/migrations/`. Antes de aplicar, `python supabase/tests/run.py`, que também roda o sorteio dos aparelhos contra o SQL de verdade.
 - **O passado só se lê.** `as_of` devolve o caderno como estava num dia, e quem o traz de volta é o aparelho (`recover`, em `engine.js`), juntando-o com o de agora sem tirar nada. Sincroniza antes, na mesma trava: recuperar por cima de um aparelho atrasado não acha o que falta, e a rodada seguinte o apaga. O primeiro desenho gravava por cima no banco, com um "desfazer": repetir o pedido apagava o único exemplar do texto, e desfazer apagava o que outro aparelho tinha escrito nesse meio-tempo.
-- Recuperar um dia não é backup: as versões estão no mesmo banco. Ao restaurar um backup de verdade, troque `epoch`, senão os aparelhos tomam o que falta por apagado.
+- Recuperar um dia não é backup: as versões estão no mesmo banco. Ao restaurar um backup de verdade, troque `epoch`, senão os aparelhos tomam o que falta por apagado. Depois disso não se sabe quem é o mais novo: um aparelho parado pode pôr o texto dele no campo, e o outro espera ao lado.
 - **Antes de abrir o cadastro:** limite de ritmo de gravação por conta. Os tetos seguram o tamanho (uma conta cheia ocupa uns 7 MB), mas não quantas vezes se grava, e cada gravação deixa espaço para o Postgres limpar depois.
 
 ## Na tela de início do iPhone

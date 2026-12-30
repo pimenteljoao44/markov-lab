@@ -126,9 +126,9 @@ code { font-family: var(--mono); font-size: .92em; background: var(--line-soft);
   .nav-pop { left: 50%; transform: translateX(-50%); }
   /* A linha do menu já está cheia no celular: a conta fica na ponta da linha do título. */
   .site-nav > .nav-account { position: absolute; right: 12px; top: 50px; z-index: 1; min-height: 30px; padding: 0 12px; }
-  .site-nav > .nav-account::after { content: ''; position: absolute; inset: -7px; }
+  .site-nav > .nav-account::after { content: ''; position: absolute; inset: -3px -12px -11px -7px; }
   .brand { padding-right: 76px; }
-  .topbar:has(.nav-account.todo) .brand { padding-right: 150px; }
+  .topbar:has(.nav-account.todo) .brand { padding-right: 156px; }
   @media (max-width: 359px) { .site-nav { font-size: 12.5px; } .site-nav > a, .site-nav summary { padding: 0 3px; } }
   .brand, .top-actions { padding-bottom: 4px; }
   .top-actions { justify-content: space-between; flex-wrap: wrap; }

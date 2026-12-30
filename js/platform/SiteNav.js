@@ -1,7 +1,7 @@
 // O menu do caderno, igual em todas as páginas. O HTML é o mesmo em cada uma (há teste para isso);
 // aqui só se marca a página atual e se fecha a lista de laboratórios como um menu costuma fechar.
 
-import { accountState, versionsWaiting } from './sync/account.js';
+import { accountState, versionsWaiting, watchCleared } from './sync/account.js';
 
 const pageOf = (href) => new URL(href, location.href).pathname.replace(/\/$/, '/index.html');
 
@@ -27,6 +27,7 @@ export function initSiteNav(nav = document.querySelector('.site-nav')) {
     labs.open = false;
     labs.querySelector('summary').focus();
   });
+  watchCleared();
   initAccount(nav.querySelector('.nav-account'));
 }
 
@@ -37,23 +38,29 @@ export function initSiteNav(nav = document.querySelector('.site-nav')) {
 function initAccount(link) {
   let keeper = null;
   let status = null;
+  let others = 0;
   const say = () => {
     const state = accountState();
-    const others = versionsWaiting();
-    const trouble = state === 'in' && { old: 'Conta: recarregue a página', refused: 'Conta: falta guardar', full: 'Conta: sem espaço' }[status?.state];
+    const trouble = state === 'in' && ({ old: 'Recarregue a página', refused: 'Falta guardar', full: 'Sem espaço' }[status?.state] || (status?.late && 'Falta guardar'));
     const todo = { again: 'Entrar de novo', choose: 'Terminar de entrar' }[state] || trouble || (others && `Outra versão (${others})`);
     const text = todo || (state === 'out' ? 'Entrar' : 'Conta');
     if (link.textContent !== text) link.textContent = text;
     link.classList.toggle('todo', Boolean(todo));
     link.hash = others && todo && !trouble && state !== 'again' && state !== 'choose' ? 'versoes' : '';
   };
+  /** Só o que a tela da conta mostra: um aviso que leva a uma lista vazia não sai nunca. */
+  const count = async () => {
+    others = versionsWaiting() ? (await import('./sync/versions.js')).waiting().length : 0;
+    say();
+  };
   const wake = () => {
     say();
+    count().catch(() => {});
     if (accountState() !== 'in') return;
     keeper ??= import('./sync/keeper.js').then((k) => {
       k.watch((next) => {
         status = next;
-        say();
+        count().catch(say);
       });
       return k;
     });

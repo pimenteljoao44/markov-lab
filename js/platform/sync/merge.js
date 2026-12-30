@@ -247,6 +247,21 @@ export function incoming(key, merged, local) {
 }
 
 /**
+ * O que é igual em todos estes salvamentos da mesma chave. Serve de base quando não se sabe de qual deles a conta partiu: o
+ * que está igual em todos com certeza estava lá, e o que muda de um para outro fica sem base, e se junta sem ninguém vencer.
+ */
+export function agreed(key, texts) {
+  const common = (values) => {
+    const [first, ...rest] = values;
+    if (values.every(isMap)) return mapValues(first, (_, k) => (rest.every((v) => Object.hasOwn(v, k)) ? common(values.map((v) => v[k])) : undefined));
+    if (values.every((v) => Array.isArray(v) && v.every((x) => typeof x === 'string'))) return first.filter((x) => rest.every((v) => v.includes(x)));
+    return rest.every((v) => same(v, first)) ? first : undefined;
+  };
+  const read = texts.map((text) => parse(key, text, {}));
+  return read.every(Boolean) ? canon(common(read)) : null;
+}
+
+/**
  * Junta. `base`, `mine` e `theirs` são textos de `outgoing`, ou null. Devolve:
  * `text`: o resultado; `others`: o que mudou nos dois lados e perdeu a vez, para ser guardado antes de gravar o resultado.
  * newer ('mine' ou 'theirs') só desempata o que não se divide; today é o dia, segundo o relógio da conta.

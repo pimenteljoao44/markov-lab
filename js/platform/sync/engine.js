@@ -1,7 +1,8 @@
 // Mantém o aparelho e a conta iguais. As páginas continuam gravando no aparelho como sempre: aqui se compara o que está
 // gravado com a última versão que os dois lados tiveram em comum (a base), junta-se o que mudou e sobe o que falta.
 // Não sabe que banco há do outro lado: `remote` só precisa de pull e push. Também não mexe em tela: avisa por `applied`.
-import { SYNCED, FORMAT, outgoing, incoming, merge, isBlank } from './merge.js';
+import { SYNCED, FORMAT, agreed, outgoing, incoming, merge, isBlank } from './merge.js';
+import { OTHERS_KEY } from '../progress.js';
 import { SYNC_KEY } from './account.js';
 import { otherId, setAside } from './others.js';
 import { dayKey } from '../review.js';
@@ -16,7 +17,7 @@ const PATIENCE = 20000;
 /** Quantos envios sem resposta guardar por chave. Cada um é uma cópia do texto, e só ocupa lugar com a rede muito ruim. */
 const UNANSWERED = 5;
 /** A etiqueta de um envio. Só precisa não se repetir entre os aparelhos de uma pessoa. */
-const tag = () => [...crypto.getRandomValues(new Uint8Array(8))].map((byte) => byte.toString(36).padStart(2, '0')).join('');
+export const tag = () => [...crypto.getRandomValues(new Uint8Array(6))].map((byte) => byte.toString(36).padStart(2, '0')).join('');
 
 /** O site deste aparelho é mais velho que os dados da conta: gravar por cima apagaria o que ele não conhece. */
 export class OldVersion extends Error {}
@@ -28,7 +29,7 @@ export const hasProgress = (storage) => SYNCED.some((key) => !isBlank(key, outgo
  * remote.pull(revs) → { now, epoch, revs, rows: [{ key, text, rev, format, at, by }] }. `revs` traz a revisão de todas as chaves;
  *   `rows`, só as que não estão na revisão dada. `epoch` muda quando a conta é esvaziada ou volta de um backup.
  *   `by`: as etiquetas de quem fez as últimas revisões, a mais nova no fim.
- * remote.push({ key, text, rev, format, id }) → { ok, rev } ou { ok: false, row } (alguém gravou antes) ou { ok: false, reason }.
+ * remote.push({ key, text, rev, format, id, epoch }) → { ok, rev } ou { ok: false, row } (alguém gravou antes) ou { ok: false, reason }.
  * remote.asOf(dia) → [{ key, text, format }]: o caderno como estava quando o dia começou. Só `recover` usa.
  * lock(fn): roda uma rodada por vez entre as abas. Aqui não há navigator.locks: quem chama passa.
  * held(key): a página pede para não receber esta chave agora, por exemplo com o cursor num campo.
@@ -56,8 +57,7 @@ export function createSync({ storage, remote, clock = Date.now, patience = PATIE
    * tudo parecer apagado de propósito. Sem base, os dois lados se juntam como no primeiro encontro, e nada se perde.
    */
   const forget = (key) => note(key, (s) => {
-    Object.assign(s, { rev: 0, base: null });
-    delete s.sent;
+    Object.assign(s, { rev: 0, base: null, sent: [], forgot: false });
   });
   const answered = (promise) => {
     let timer;
@@ -71,21 +71,25 @@ export function createSync({ storage, remote, clock = Date.now, patience = PATIE
    * De onde os dois lados partiram, quando a conta mudou. A resposta de um envio pode se perder, e o próprio envio pode chegar
    * muito depois de se ter desistido dele. Por isso cada um leva uma etiqueta, e a conta diz de quem é cada revisão. Todos os
    * que estão sem resposta partiram da mesma revisão, então só um pode ter feito a seguinte: se foi um deles, é dali que se
-   * parte. Se a conta já não lembra tão longe, não se finge que se sabe: sem base, os dois lados se juntam e nada some.
+   * parte. Quando não dá para saber (a conta já não lembra tão longe, ou daqui se esqueceu um envio), não se finge que se sabe:
+   * só vale como base o que é igual em todas as possibilidades.
    */
-  function common(st, row) {
+  function common(key, st, row) {
     if (!st.sent?.length) return st.base;
     const next = row.by.at(st.rev - row.rev); // quem fez a revisão logo depois da que os dois tinham em comum
-    if (next === undefined) return null;
-    return st.sent.find((push) => push.id === next)?.text ?? st.base;
+    const mine = next !== undefined && st.sent.find((push) => push.id === next);
+    if (mine) return mine.text;
+    if (next !== undefined && !st.forgot) return st.base;
+    return st.base === null ? null : agreed(key, [st.base, ...st.sent.map((push) => push.text)]);
   }
 
-  async function settle(key, row, report) {
+  async function settle(key, rowOf, report) {
+    let row = rowOf(key);
     for (let i = 0; i < TRIES; i++) {
       if (row?.format > FORMAT) throw new OldVersion();
       const st = read().keys[key] ?? { rev: 0, base: null };
       if (row && row.rev <= st.rev) row = undefined; // outra aba já tratou esta versão, e talvez uma mais nova
-      const base = row ? common(st, row) : st.base;
+      const base = row ? common(key, st, row) : st.base;
       const theirs = row ? row.text : st.base;
       const local = storage.getItem(key);
       const mine = outgoing(key, local, { today: today() });
@@ -104,21 +108,27 @@ export function createSync({ storage, remote, clock = Date.now, patience = PATIE
       // Só agora a base anda. Se a página fechar antes desta linha, a mesma junção acontece de novo e dá o mesmo.
       const rev = row?.rev ?? st.rev;
       const done = result.text === theirs;
+      // O texto que perdeu a vez sobe antes da chave que o tirou do campo. Ao contrário, quem parasse no meio deixaria a conta e
+      // os outros aparelhos sem ele. Se ele não coube, segue: a tela já diz o que fazer, e segurar tudo não ajudaria.
+      if (!done && key !== OTHERS_KEY && !report.refused.some((x) => x.key === OTHERS_KEY)) await settle(OTHERS_KEY, rowOf, report);
       let id;
       note(key, (s) => {
         // Os envios sem resposta só deixam de importar quando a conta anda. Antes disso, um deles ainda pode chegar.
-        Object.assign(s, { base: theirs, rev, sent: row ? [] : s.sent ?? [] });
+        Object.assign(s, { base: theirs, rev, ...(row ? { sent: [], forgot: false } : { sent: s.sent ?? [] }) });
         if (done) return;
         id = s.sent.find((push) => push.text === result.text)?.id;
-        if (!id) s.sent = [...s.sent, { id: (id = tag()), text: result.text }].slice(-UNANSWERED);
+        if (id) return;
+        s.sent = [...s.sent, { id: (id = tag()), text: result.text }];
+        if (s.sent.length > UNANSWERED) Object.assign(s, { sent: s.sent.slice(-UNANSWERED), forgot: true });
       });
       if (done) return;
-      const reply = await answered(remote.push({ key, text: result.text, rev, format: FORMAT, id }));
+      const reply = await answered(remote.push({ key, text: result.text, rev, format: FORMAT, id, epoch: read().epoch }));
       if (reply.ok) {
         return note(key, (s) => {
-          if (reply.rev > s.rev) Object.assign(s, { base: result.text, rev: reply.rev, sent: [] });
+          if (reply.rev > s.rev) Object.assign(s, { base: result.text, rev: reply.rev, sent: [], forgot: false });
         });
       }
+      if (reply.reason === 'epoch') throw new Error('a conta foi esvaziada ou restaurada no meio da conversa');
       if (reply.reason) return void report.refused.push({ key, reason: reply.reason });
       row = reply.row; // sem linha, a chave sumiu da conta
       if ((row?.rev ?? 0) < rev) forget(key);
@@ -144,6 +154,12 @@ export function createSync({ storage, remote, clock = Date.now, patience = PATIE
     });
   }
 
+  /** Avisa as páginas do que mudou aqui. Uma versão que passou a esperar também é novidade, mesmo com o campo como estava. */
+  function tell(report) {
+    const keys = new Set([...report.applied, ...(report.aside.length ? [OTHERS_KEY] : [])]);
+    if (keys.size) applied([...keys]);
+  }
+
   async function round() {
     const report = { applied: [], waiting: [], refused: [], aside: [] };
     const { keys } = read();
@@ -157,11 +173,20 @@ export function createSync({ storage, remote, clock = Date.now, patience = PATIE
     skew = Date.parse(now) - clock();
     flush();
     pending();
-    try {
-      for (const key of SYNCED) await settle(key, rows.find((row) => row.key === key), report);
-    } finally {
-      if (report.applied.length) applied(report.applied);
+    const rowOf = (key) => rows.find((row) => row.key === key);
+    const failures = [];
+    for (const key of SYNCED) {
+      try {
+        await settle(key, rowOf, report);
+      } catch (error) {
+        failures.push(error);
+        // Uma parte que falha não segura as outras. Duas seguidas já são a rede, e insistir em vinte só gastaria tempo.
+        if (error instanceof OldVersion || failures.length > 1) break;
+      }
     }
+    tell(report);
+    if (failures.length) throw failures[0];
+    report.waiting = [...new Set(report.waiting)];
     return report;
   }
 
@@ -199,7 +224,7 @@ export function createSync({ storage, remote, clock = Date.now, patience = PATIE
       }
     } finally {
       pending(); // anota que foi agora que isto mudou: é o que desempata a folha e o modelo, que não se dividem
-      if (report.applied.length) applied(report.applied);
+      tell(report);
     }
     return report;
   }

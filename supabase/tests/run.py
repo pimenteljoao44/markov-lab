@@ -20,7 +20,7 @@ spec.loader.exec_module(pages)
 NAME = 'caderno-prova'
 WHO = '00000000-0000-4000-8000-000000000001'
 # Oito aparelhos da mesma conta, cada um lendo a revisão e gravando em cima, sem combinar nada.
-RACE = "select coalesce((public.pull() -> 'revs' ->> 'trilha:log')::bigint, 0) as rev \\gset\ninsert into won select (public.push('trilha:log', '{}', :rev, 1, 'e') ->> 'rev')::bigint;\n"
+RACE = "select coalesce((public.pull() -> 'revs' ->> 'trilha:log')::bigint, 0) as rev \\gset\ninsert into won select (public.push('trilha:log', '{}', :rev, 1, 'e', (public.pull() ->> 'epoch')::uuid) ->> 'rev')::bigint;\n"
 
 
 def docker(*args, text=None):
@@ -121,7 +121,7 @@ def main():
         if not fail:
             # Um aparelho com a rede caindo, e três ao mesmo tempo. Cada um com o seu navegador e a sua ligação ao banco.
             with concurrent.futures.ThreadPoolExecutor() as pool:
-                fail = next(filter(None, pool.map(draw, ['^um%20aparelho', *(f'^tr%C3%AAs%20aparelhos&de={n}' for n in (0, 200, 400))])), None)
+                fail = next(filter(None, pool.map(draw, ['^um%20aparelho%20s%C3%B3', *(f'^tr%C3%AAs%20aparelhos&de={n}' for n in (0, 200, 400))])), None)
     finally:
         docker('rm', '-f', NAME)
     if fail:

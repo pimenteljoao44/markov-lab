@@ -5,6 +5,7 @@ import { LABS } from './labs.js';
 import { TERMS } from './cards.js';
 import { WORK_KEY } from './work.js';
 import { envelopesDone } from '../envelopes/progress.js';
+import { markCleared } from './sync/account.js';
 import { REVIEW_KEY, LOG_KEY, buildDeck, ensureStates, loadReview, saveReview } from './review.js';
 
 export const TRAIL_KEY = 'trilha:v1';
@@ -170,8 +171,9 @@ const platformKeys = () => [...OWN_KEYS, ...Object.values(LABS).flatMap((lab) =>
 export const isProgressKey = (key) => key === null || key === TRAIL_UI_KEY || platformKeys().includes(key);
 
 /** Tira o caderno deste aparelho. Só depois de ele estar guardado em outro lugar: na conta ou num arquivo. */
-export function clearDevice(storage = localStorage) {
-  for (const key of [...platformKeys(), TRAIL_UI_KEY]) storage.removeItem(key);
+export function clearDevice() {
+  markCleared(); // antes: as outras abas param de gravar o que têm na memória
+  for (const key of [...platformKeys(), TRAIL_UI_KEY]) localStorage.removeItem(key);
 }
 
 /** Vazio de propósito: é um recado para a conta (veja `rollback`). Num arquivo, apagaria essa parte do caderno de quem o abrisse. */

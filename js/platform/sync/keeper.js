@@ -22,6 +22,8 @@ export const remote = createRemote(call);
 
 let touched = false;
 for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, () => (touched = true), { capture: true, once: true });
+/** Alguém já mexeu nesta página? O navegador lembra também do que veio antes de este arquivo chegar. */
+const used = () => touched || navigator.userActivation?.hasBeenActive || document.querySelector('dialog[open]') !== null;
 
 const oneAtATime = (fn) => (navigator.locks ? navigator.locks.request('conta:sync', fn) : fn());
 
@@ -34,10 +36,10 @@ export const sync = createSync({
     return fn();
   }),
   // O modelo em que a pessoa está mexendo não troca debaixo dela. Chega na próxima vez que a página abrir.
-  held: (key) => touched && key === 'markovlab:v3' && page() === LABS.markov.href,
+  held: (key) => used() && key === 'markovlab:v3' && page() === LABS.markov.href,
   flush: askToSave,
   applied: (keys) => {
-    if (!touched && stillKeys().some((key) => keys.includes(key))) return location.reload(); // acabou de abrir: abre de novo, já em dia
+    if (!used() && stillKeys().some((key) => keys.includes(key))) return location.reload(); // acabou de abrir: abre de novo, já em dia
     announce(keys);
   },
 });
@@ -53,9 +55,9 @@ function stateFor(error) {
 
 /**
  * state: 'busy', 'ok', 'offline', 'out' (é preciso entrar de novo), 'old' (o site daqui é velho), 'full' (o navegador está sem
- * espaço) ou 'refused' (uma parte não coube na conta: `refused`). `at`: quando os dois lados estiveram iguais pela última vez.
+ * espaço) ou 'refused' (uma parte não coube na conta: `refused`). `late`: faz tempo que algo daqui não consegue subir. `at`: quando os dois lados estiveram iguais pela última vez.
  */
-let status = { state: 'busy', at: null, refused: [] };
+let status = { state: 'busy', at: null, refused: [], late: false };
 const watchers = new Set();
 function tell(next) {
   status = { ...status, ...next };
@@ -93,12 +95,18 @@ async function turn() {
     // O que se escreveu enquanto a rede respondia ainda não subiu, e a olhada seguinte já o acharia igual.
     const settled = [...waiting, ...refused.map((r) => r.key)];
     if (sync.pending().some((key) => !settled.includes(key))) since = now();
-    tell({ state: refused.length ? 'refused' : 'ok', at: Date.now(), refused: refused.map((r) => r.key) });
+    tell({ late: false, state: refused.length ? 'refused' : 'ok', at: Date.now(), refused: refused.map((r) => r.key) });
   } catch (error) {
     fails++;
     const state = stateFor(error);
+    let late = false; // uma queda curta não é notícia; ficar sem guardar é
+    try {
+      late = fails > 2 && sync.pending().length > 0;
+    } catch {
+      late = true;
+    }
     if (state === 'out' && accountState() === 'in') localStorage.removeItem(SESSION_KEY); // a conta não aceita mais esta sessão: dizer isso em toda página
-    tell({ state });
+    tell({ state, late });
     if (state === 'out' || state === 'old') stop();
   } finally {
     last = now();

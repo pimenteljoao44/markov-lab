@@ -10,21 +10,23 @@
 .ac-error:empty { display: none; }
 .ac-error b { color: var(--pen-ink); }
 .review-sheet .tool-row { margin: 16px 0 0; }
+.ac-said { margin: 10px 0 0; font-size: 14px; font-weight: 700; color: var(--ok-ink); }
+.ac-said:empty { display: none; }
 .ac-note { margin: 16px 0 0; padding: 10px 14px; border-radius: 10px; background: var(--marker-soft); font-size: 14px; }
-.ac-status { margin: 10px 0 0; padding-left: 20px; position: relative; font-size: 15px; font-weight: 700; }
+.ac-status { margin: 10px 0 0; padding-left: 20px; position: relative; font-size: 15px; }
 .ac-status::before { content: ''; position: absolute; left: 0; top: .45em; width: 11px; height: 11px; border-radius: 50%; background: var(--ink-3); }
 .ac-status[data-state="ok"]::before { background: var(--ok); }
 .ac-status:is([data-state="refused"], [data-state="full"], [data-state="old"])::before { background: var(--pen); }
 #account .rv-stats b { font-family: inherit; }
-.ac-choices { display: grid; justify-items: start; margin-top: 18px; }
-.ac-choices p { margin: 6px 0 16px; font-size: 13.5px; color: var(--ink-2); }
+.ac-choices { display: grid; gap: 8px; justify-items: start; margin-top: 18px; }
+.ac-choices p { margin: 0 0 10px; font-size: 13.5px; color: var(--ink-2); }
 .ac-choices .btn { height: auto; min-height: 40px; padding-block: 6px; white-space: normal; text-align: left; }
 .ac-part { margin-top: 20px; padding-top: 16px; border-top: 1.5px solid var(--line-soft); scroll-margin-top: 12px; }
 .ac-part h3 { margin: 0; font-size: 15.5px; outline: none; }
 .ac-part > p { margin: 4px 0 10px; font-size: 14px; color: var(--ink-2); }
 .ac-done { font-size: 13.5px; color: var(--ok-ink); }
 .ac-days { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.ac-days small { font-size: 13px; color: var(--ink-2); }
+.ac-days small { display: block; margin-top: 2px; font-size: 13px; color: var(--ink-2); }
 .ac-days + p { margin: 12px 0 0; font-size: 14px; }
 .ac-more { margin-top: 18px; font-size: 14px; }
 .ac-more summary { font-weight: 700; cursor: pointer; }
@@ -34,5 +36,5 @@
 
 @media (max-width: 720px), (pointer: coarse) {
   .review-sheet:is(#account) .btn { min-height: 44px; min-width: 88px; }
-  .ac-more summary { padding-block: 11px; }
+  .ac-more summary { padding-block: 12px; }
 }

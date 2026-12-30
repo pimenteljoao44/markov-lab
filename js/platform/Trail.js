@@ -10,8 +10,8 @@ import {
   exportAll, importAll, rollback, notesMarkdown, syncReview, trailText, isProgressKey, MIN_EXPLAIN, TRAIL_KEY, TRAIL_UI_KEY,
 } from './progress.js';
 import { setAside, overwritten } from './sync/others.js';
-import { accountState, whenLeaving } from './sync/account.js';
-import { onVersions, versionsHtml } from './sync/versions.js';
+import { accountState, keptWhere, whenLeaving } from './sync/account.js';
+import { keepReplaced, onVersions, versionsHtml } from './sync/versions.js';
 import { todaySteps, studyLink } from './session.js';
 import { TERMS } from './cards.js';
 import { RUBRICS } from './rubrics.js';
@@ -260,7 +260,7 @@ export class Trail {
       const lost = length > 0 && this.refused && this.edits.notes.has(item.id);
       el.querySelector('[data-note-count]').textContent = lost
         ? 'Ainda não está guardado: o navegador recusou. Use “Guardar cópia” antes de fechar.'
-        : length >= MIN_EXPLAIN ? `Guardado aqui.${this.checkedText(item.id)}` : length ? `Mais ${MIN_EXPLAIN - length} caracteres para contar como explicado.` : `Pelo menos ${MIN_EXPLAIN} caracteres. Fica guardado só aqui.`;
+        : length >= MIN_EXPLAIN ? `Guardado aqui.${this.checkedText(item.id)}` : length ? `Mais ${MIN_EXPLAIN - length} caracteres para contar como explicado.` : `Pelo menos ${MIN_EXPLAIN} caracteres. Fica guardado ${keptWhere()}.`;
       if (RUBRICS[item.id]) this.renderRubric(item.id, el.querySelector('[data-rubric]'), length >= MIN_EXPLAIN);
     }
     if (TEMPLATES[item.id]) {
@@ -400,8 +400,10 @@ export class Trail {
       <section class="card" data-backup>
         <div class="card-head"><h2 tabindex="-1">Seu progresso é seu</h2></div>
         <p class="card-sub">${
-          accountState() !== 'out'
+          accountState() === 'in'
             ? 'O caderno está neste aparelho e na sua conta. Ela não é cópia de segurança: de vez em quando, guarde uma num arquivo.'
+            : accountState() !== 'out'
+            ? `O caderno está ${keptWhere()}. <a href="conta.html">Ir para a conta</a>`
             : apart()
             ? 'Tudo fica guardado só aqui, no caderno que abre pelo ícone. Guarde uma cópia de vez em quando: apagar o ícone pode apagar o caderno junto.'
             : 'Tudo fica guardado só neste navegador. Guarde uma cópia de vez em quando: limpar os dados do navegador apaga o caderno.'
@@ -530,11 +532,11 @@ export class Trail {
     let warn = false;
     if (!backupAt && touched) {
       text = 'Você ainda não guardou uma cópia.';
-      warn = accountState() === 'out'; // com a conta, o caderno já está em mais de um lugar
+      warn = accountState() !== 'in'; // com a conta, o caderno já está em mais de um lugar
     } else if (backupAt) {
       const days = Math.max(0, Math.floor((Date.now() - backupAt) / 86400000));
       text = `Última cópia guardada ${days === 0 ? 'hoje' : days === 1 ? 'ontem' : `há ${days} dias`}.`;
-      warn = days >= 14 && touched && accountState() === 'out';
+      warn = days >= 14 && touched && accountState() !== 'in';
     }
     return `<p class="backup-note ${warn ? 'warn' : ''}" role="status">${text}${warn ? ' Vale guardar agora.' : ''}</p>`;
   }
@@ -770,6 +772,7 @@ export class Trail {
       const before = exportAll();
       const held = { trail: this.trail, edits: this.edits, workEdits: this.workEdits };
       importAll(copy);
+      const aside = accountState() === 'out' ? 0 : keepReplaced(before.data);
       this.edits = noEdits(); // o que estava pendente era do caderno que saiu: não pode entrar no que chegou
       this.workEdits = [];
       this.refused = false;
@@ -777,7 +780,9 @@ export class Trail {
       // Abrir o arquivo errado apagaria semanas de estudo: o aviso fica mais tempo e deixa voltar.
       toast('Cópia aberta', {
         type: 'ok',
-        sub: 'O que veio no arquivo substituiu o que estava aqui. Se você tinha feito aqui algo que não está nele, toque em Desfazer.',
+        sub: accountState() === 'out'
+          ? 'O que veio no arquivo substituiu o que estava aqui. Se você tinha feito aqui algo que não está nele, toque em Desfazer.'
+          : `O que veio no arquivo vale também na conta e nos outros aparelhos. ${aside ? `${aside} ${aside === 1 ? 'texto que saiu espera' : 'textos que saíram esperam'} em Outras versões, na tela da conta.` : 'Nenhum texto saiu.'}`,
         timeout: 20000,
         action: { label: 'Desfazer', run: () => this.undoImport(before, held) },
       });

@@ -30,6 +30,9 @@
   input[type=range]::-moz-range-thumb { width: 17px; height: 17px; }
 }
 
+/* Escolher entre versões de um texto que só existe ali: dois botões colados pedem alvo grande. */
+@media (max-width: 720px), (pointer: coarse) { .other .btn { min-height: 44px; min-width: 88px; } .other summary, .other .text-btn { min-height: 44px; padding-block: 11px; } .other .tool-row { gap: 10px; } }
+
 /* Sem teclado, a lista de atalhos só ocupa lugar. */
 @media (pointer: coarse), (max-width: 720px) { #btn-shortcuts, .key-only { display: none; } }
 

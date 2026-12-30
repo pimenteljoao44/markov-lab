@@ -5,12 +5,12 @@ import { saveFile, apart } from '../homeScreen.js';
 import { clearDevice, exportAll, OTHERS_KEY } from '../progress.js';
 import { dayKey, daysBetween } from '../review.js';
 import { LLM_KEY } from '../../llm/state.js';
-import { accountState, announce, REQUEST_KEY, SYNC_KEY } from './account.js';
+import { accountState, announce, askEveryTab, REQUEST_KEY, SYNC_KEY } from './account.js';
 import { describe, partsOf } from './describe.js';
 import { hasProgress } from './engine.js';
 import { SignedOut } from './client.js';
 import { alone, remote, round, start, stop, sync, watch } from './keeper.js';
-import { AccountError, enter, leave, requestCode, whoIs } from './session.js';
+import { AccountError, dropSession, enter, requestCode, tellServer, whoIs } from './session.js';
 import { onVersions, versionHtml, waiting } from './versions.js';
 
 const CODE = 8; // algarismos
@@ -19,13 +19,21 @@ const AGAIN = 60000; // quanto o servidor faz esperar para mandar outro
 
 const WHY = {
   email: ['Esse e-mail parece incompleto.', 'Confira se tem o @ e o final, como em nome@exemplo.com.'],
-  unknown: ['Não há conta com esse e-mail.', 'A conta está em teste e ainda não aceita cadastro novo. O caderno funciona inteiro sem ela.'],
+  unknown: ['Não há conta com esse e-mail.', 'Confira se digitou certo. Por enquanto só entra quem já foi cadastrado, e o caderno funciona inteiro sem conta.'],
   often: ['Muitos pedidos em pouco tempo.', 'Espere um minuto e tente de novo.'],
   code: ['O código não confere ou já venceu.', 'Confira os números. Se não der, peça outro: só o último que chegou vale.'],
   offline: ['Sem conexão com a conta.', 'Confira a internet e tente de novo. Nada do seu caderno mudou.'],
   down: ['A conta não respondeu direito.', 'O problema é do outro lado. Tente daqui a pouco: o caderno continua funcionando.'],
+  ended: ['A sua sessão acabou.', 'Entre de novo com o seu e-mail. O caderno deste aparelho não mudou.'],
+  full: ['O navegador está sem espaço.', 'Nada se perdeu. Libere espaço neste aparelho e tente de novo.'],
+  erasing: ['Não deu para saber se a conta foi excluída.', 'A conexão caiu bem na hora. Quando ela voltar, tente excluir de novo: se já foi, a tela vai pedir para entrar.'],
 };
-const reasonOf = (error) => (error instanceof AccountError ? error.reason : error instanceof SignedOut ? 'code' : 'offline');
+function reasonOf(error) {
+  if (error instanceof AccountError) return error.reason;
+  if (error instanceof SignedOut) return 'ended';
+  return error.name === 'QuotaExceededError' ? 'full' : 'offline';
+}
+const FILE = 'caderno-de-ia.json';
 
 const readRequest = () => {
   try {
@@ -37,7 +45,7 @@ const readRequest = () => {
   localStorage.removeItem(REQUEST_KEY); // o e-mail de alguém não fica no aparelho à toa
   return null;
 };
-const here = () => describe((key) => localStorage.getItem(key));
+const here = () => escapeHtml(describe((key) => localStorage.getItem(key)));
 const dayName = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
 const nameOfDay = (day) => {
   const ago = daysBetween(day, dayKey(new Date()));
@@ -58,7 +66,7 @@ const pasted = () => {
 
 const WHAT = `<details class="ac-more"><summary>O que vai para a conta, e quem pode ler</summary>
   <p><b>Vai:</b> marcas, explicações, entregas, revisão, dias de estudo, o que você concluiu nos laboratórios, a folha da Mesa e os modelos de Markov.</p>
-  <p><b>Não vai:</b> o texto que você cola no laboratório de LLM. Ele fica só no aparelho.</p>
+  <p><b>Não vai:</b> o texto que você cola no laboratório de LLM. Ele fica só no aparelho, como o desfazer do Laboratório de Markov.</p>
   <p>Fica num banco em São Paulo, e só a sua sessão alcança o que é seu. Quem mantém o banco consegue ler: não escreva nome de cliente, senha nem dado interno. Você pode excluir tudo quando quiser.</p></details>`;
 
 export class AccountPage {
@@ -76,6 +84,8 @@ export class AccountPage {
     });
     el.addEventListener('input', (e) => e.target.name === 'code' && this.onCode(e.target));
     onVersions(el, { after: (what) => this.renderVersions(what === 'used' ? 'Trocadas. A que estava valendo agora espera aqui, se você mudar de ideia.' : 'Descartada.') });
+    window.addEventListener('online', () => this.showStatus());
+    window.addEventListener('offline', () => this.showStatus());
     watch((status) => {
       this.status = status;
       if (this.view === 'in') this.showStatus();
@@ -96,33 +106,35 @@ export class AccountPage {
   /** Escolhe a vista pelo que há no aparelho. */
   async open() {
     this.known = accountState();
+    const request = readRequest();
     if (this.known === 'in') {
       start();
-      this.show('in');
+      this.email = request?.email ?? this.email;
+      this.show(request?.erase ? 'erase' : 'in');
       whoIs().then((user) => {
         this.user = user;
         this.showStatus();
       }, () => {});
-    } else if (this.known === 'choose') await this.run(async () => this.decide(await whoIs()));
-    else this.show(readRequest() ? 'code' : 'email');
+    } else if (this.known === 'choose') {
+      this.show('wait', { text: 'Olhando a sua conta' });
+      await this.run(async () => this.decide(await whoIs()));
+    } else this.show(request && !request.erase ? 'code' : 'email');
   }
 
   // ── as vistas
   show(view, data = {}) {
     clearInterval(this.clock);
-    const moved = this.view !== undefined && this.view !== view;
+    const first = this.view === undefined;
     this.known = accountState();
     announce([SYNC_KEY]); // o menu desta página também precisa saber que se entrou ou se saiu
     this.view = view;
     this.data = data;
     this.el.innerHTML = this[`${view}Html`](data);
     if (view === 'code' || view === 'erase') this.countdown();
-    if (view === 'in') {
-      this.showStatus();
-      this.renderVersions();
-    }
-    // Trocar de vista sem dizer nada deixaria quem usa leitor de tela no lugar de um botão que sumiu.
-    if (moved) (this.el.querySelector('[data-first]') ?? this.el.querySelector('h2')).focus({ preventScroll: false });
+    this.showStatus();
+    this.renderVersions();
+    // Redesenhar sem mover o foco deixaria quem usa teclado ou leitor de tela no lugar de um botão que sumiu.
+    if (!first) (this.el.querySelector('[data-first]') ?? this.el.querySelector('h2')).focus();
   }
 
   emailHtml() {
@@ -143,16 +155,25 @@ export class AccountPage {
       </form>
       <p class="ac-error" role="alert" data-error></p>
       ${!again && mine ? `<p class="ac-note"><b>Ao entrar, isto vai para a conta:</b> ${mine}.</p>` : ''}
+      ${
+        again
+          ? `<section class="ac-part"><h3>Não vai entrar de novo?</h3>
+        <p>O caderno pode ficar neste aparelho, sem conta. Ou sair daqui, se o aparelho não é seu.</p>
+        <div class="tool-row"><button type="button" class="btn btn-sm" data-do="detach">Continuar sem conta</button>
+        <button type="button" class="btn btn-sm" data-do="remove">Tirar o caderno daqui</button></div></section>`
+          : ''
+      }
       ${WHAT}
       ${this.versionsBox()}`;
   }
 
-  codeHtml() {
+  codeHtml({ again }) {
     const { email } = readRequest() ?? { email: this.email ?? '' };
     this.email = email;
     return `
       <h2 class="rv-done" tabindex="-1">Digite o código</h2>
       <p class="rv-lead">Ele foi para <b>${escapeHtml(email)}</b> e vale por 10 minutos. Pode sair para ver o e-mail: esta tela espera por você.</p>
+      <p class="ac-said" role="status">${again ? 'Outro código foi enviado. O anterior não vale mais.' : ''}</p>
       <form class="ac-form" data-form="enter" novalidate>
         <label for="ac-code">Código de ${CODE} números</label>
         <div class="ac-row"><input class="field ac-code" id="ac-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="20" data-first>
@@ -167,24 +188,25 @@ export class AccountPage {
     return `<h2 class="rv-done" tabindex="-1">${escapeHtml(text)}</h2><p class="rv-lead" role="status">Só um momento.</p>`;
   }
 
-  /** A sessão existe, e a conta não respondeu quando se foi ver o que há nela. */
+  /** Alguém entrou, e ainda não deu para ver o que há na conta. */
   stuckHtml({ reason }) {
+    const ended = reason === 'ended';
     return `
       <h2 class="rv-done" tabindex="-1">${WHY[reason][0]}</h2>
       <p class="rv-lead">${WHY[reason][1]}</p>
-      <div class="tool-row"><button type="button" class="btn btn-primary btn-flat" data-do="retry" data-first>Tentar de novo</button>
-      <a class="btn" href="index.html">Voltar ao estudo</a></div>`;
+      <div class="tool-row"><button type="button" class="btn btn-primary btn-flat" data-do="${ended ? 'restart' : 'retry'}" data-first>${ended ? 'Entrar de novo' : 'Tentar de novo'}</button>
+      <button type="button" class="btn" data-do="back-out">Sair da conta</button></div>`;
   }
 
   askHtml({ there }) {
     return `
       <h2 class="rv-done" tabindex="-1">Há um caderno aqui e outro na conta</h2>
-      <ul class="rv-stats"><li><b>Neste aparelho:</b> ${here() || 'só o começo'}.</li><li><b>Na conta:</b> ${there || 'só o começo'}.</li></ul>
+      <ul class="rv-stats"><li><b>Neste aparelho:</b> ${here() || 'só o começo'}.</li><li><b>Na conta:</b> ${escapeHtml(there) || 'só o começo'}.</li></ul>
       <div class="ac-choices">
         <button type="button" class="btn btn-primary btn-flat" data-do="join" data-first>Juntar os dois</button>
         <p>Os dois são meus. Nada se perde: onde os textos forem diferentes, um fica no campo e o outro espera ao lado.</p>
         <button type="button" class="btn" data-do="take">Usar só o da conta</button>
-        <p>O deste aparelho não é meu, ou não quero levá-lo. Ele sai num arquivo antes de ser tirado daqui.</p>
+        <p>O deste aparelho não é meu, ou não quero levá-lo. Antes de tirá-lo daqui, você baixa uma cópia.</p>
         <button type="button" class="btn btn-quiet" data-do="back-out">Sair sem mudar nada</button>
       </div>
       <p class="ac-error" role="alert" data-error></p>`;
@@ -194,22 +216,22 @@ export class AccountPage {
     return `
       <h2 class="rv-done" tabindex="-1">Este aparelho guarda o caderno de outra conta</h2>
       <p class="rv-lead">Cadernos de contas diferentes nunca se misturam. Aqui há: ${here() || 'só o começo'}.</p>
-      ${unsent ? '<p class="ws-privacy"><b>Parte dele ainda não foi para a conta de quem o escreveu.</b> Se você o tirar daqui, essa parte fica só no arquivo que vai ser baixado.</p>' : ''}
+      ${unsent ? '<p class="ws-privacy"><b>Parte dele ainda não foi para a conta de quem o escreveu.</b> Se você o tirar daqui, essa parte fica só no arquivo que você vai baixar.</p>' : ''}
       <div class="ac-choices">
         <button type="button" class="btn btn-primary btn-flat" data-do="back-out" data-first>Sair e deixar como está</button>
         <p>Se a outra conta também é sua, entre com o e-mail dela.</p>
         <button type="button" class="btn" data-do="take">Tirar o caderno daqui e usar a minha conta</button>
-        <p>O que já estava na outra conta continua lá.${unsent ? '' : ' Nada se perde.'}</p>
+        <p>Antes, você baixa uma cópia dele. O que já foi para a outra conta não muda.</p>
       </div>
       <p class="ac-error" role="alert" data-error></p>`;
   }
 
   inHtml() {
     return `
-      <h2 class="rv-done" tabindex="-1">Seu caderno está na conta</h2>
+      <h2 class="rv-done" tabindex="-1" data-title>Seu caderno está na conta</h2>
       <p class="ac-status" role="status" data-status></p>
       <p class="rv-lead" data-news role="status"></p>
-      <div class="tool-row ac-main"><a class="btn btn-primary btn-flat" href="index.html">Voltar ao estudo</a><button type="button" class="btn" data-do="check" hidden>Tentar agora</button><button type="button" class="btn" data-do="reload" hidden>Recarregar</button></div>
+      <div class="tool-row ac-main"><a class="btn btn-primary btn-flat" href="index.html" data-back>Voltar ao estudo</a><button type="button" class="btn" data-do="check" hidden>Tentar agora</button><button type="button" class="btn" data-do="reload" hidden>Recarregar</button></div>
       <p class="ac-note"><b>No outro aparelho:</b> abra o caderno, toque em Entrar e use o mesmo e-mail.${apart() ? '' : ' No iPhone, o ícone da Tela de Início conta como outro aparelho.'}</p>
       ${this.versionsBox()}
       <section class="ac-part"><h3>Recuperar um dia</h3>
@@ -223,16 +245,17 @@ export class AccountPage {
         <button type="button" class="btn btn-sm" data-do="leave">Sair</button></section>
       ${WHAT}
       <details class="ac-more"><summary>Excluir a conta</summary>
-        <p>Apaga da conta tudo que é seu, em todos os aparelhos que entrarem depois, sem volta. O caderno deste aparelho continua aqui.</p>
+        <p>Apaga tudo que está na conta, sem volta. Cada aparelho em que você entrou continua com a cópia dele, este também.</p>
         <button type="button" class="btn btn-sm" data-do="erase">Quero excluir a conta</button></details>
       <p class="ac-error" role="alert" data-error></p>`;
   }
 
-  /** Não deu para guardar tudo antes de sair. Sair agora apagaria o que só existe aqui: a escolha é da pessoa. */
-  leavingHtml({ parts }) {
+  /** Há algo aqui que não está na conta. Sair agora apagaria o que só existe neste aparelho: a escolha é da pessoa. */
+  leavingHtml({ parts, again }) {
     return `
       <h2 class="rv-done" tabindex="-1">Ainda há coisas que não foram para a conta</h2>
-      <p class="rv-lead">${parts ? `Falta guardar: <b>${escapeHtml(parts)}</b>. ` : ''}Se você sair agora, isso existirá só no arquivo que vai ser baixado.</p>
+      <p class="rv-lead">${parts ? `Falta guardar: <b>${escapeHtml(parts)}</b>. ` : ''}Se você sair agora, isso existirá só no arquivo que você baixar.</p>
+      <p class="ac-said" role="status">${again ? 'Ainda não deu para guardar.' : ''}</p>
       <div class="ac-choices">
         <button type="button" class="btn btn-primary btn-flat" data-do="leave" data-first>Tentar guardar de novo</button>
         <button type="button" class="btn" data-do="leave-copy">Baixar uma cópia e sair</button>
@@ -245,18 +268,34 @@ export class AccountPage {
   pastedHtml() {
     return `
       <h2 class="rv-done" tabindex="-1">Um texto só existe aqui</h2>
-      <p class="rv-lead">O texto que você colou no laboratório de LLM não vai para a conta, e sai deste aparelho junto com o resto.</p>
+      <p class="rv-lead">Tudo que vai para a conta já está lá. O texto que você colou no laboratório de LLM não vai, e sai deste aparelho junto com o resto.</p>
       <div class="ac-choices">
-        <button type="button" class="btn btn-primary btn-flat" data-do="leave-copy" data-first>Baixar uma cópia e sair</button>
-        <button type="button" class="btn" data-do="leave-anyway">Sair sem ele</button>
+        <button type="button" class="btn btn-primary btn-flat" data-do="leave-anyway" data-first>Sair sem ele</button>
+        <button type="button" class="btn" data-do="leave-copy">Baixar uma cópia e sair</button>
         <button type="button" class="btn btn-quiet" data-do="stay">Continuar na conta</button>
-      </div>`;
+      </div>
+      <p class="ac-error" role="alert" data-error></p>`;
   }
 
-  eraseHtml() {
+  /** O navegador não conta se o arquivo saiu: pode ter sido bloqueado, ou a pessoa desistiu. Só ela sabe. */
+  savedHtml() {
+    return `
+      <h2 class="rv-done" tabindex="-1">Você tem o arquivo?</h2>
+      <p class="rv-lead">Procure por <b>${FILE}</b> na pasta de downloads, ou onde você escolheu guardar. No próximo passo o caderno sai deste aparelho, e não tem volta.</p>
+      <p class="ac-note"><b>Computador emprestado?</b> O arquivo ficou nele: leve com você e apague daqui.</p>
+      <div class="ac-choices">
+        <button type="button" class="btn btn-primary btn-flat" data-do="sure" data-first>Tenho o arquivo, pode tirar daqui</button>
+        <button type="button" class="btn" data-do="download">Baixar de novo</button>
+        <button type="button" class="btn btn-quiet" data-do="cancel">Desistir</button>
+      </div>
+      <p class="ac-error" role="alert" data-error></p>`;
+  }
+
+  eraseHtml({ again }) {
     return `
       <h2 class="rv-done" tabindex="-1">Excluir a conta</h2>
-      <p class="rv-lead">Para confirmar que é você, um código novo foi para <b>${escapeHtml(this.email ?? '')}</b>. Ao digitar, a conta e tudo que está nela são apagados, sem volta.</p>
+      <p class="rv-lead">Para confirmar que é você, um código novo foi para <b>${escapeHtml(this.email ?? '')}</b>. Digite e toque em Excluir: a conta e tudo que está nela são apagados, sem volta.</p>
+      <p class="ac-said" role="status">${again ? 'Outro código foi enviado. O anterior não vale mais.' : ''}</p>
       <form class="ac-form" data-form="erase-now" novalidate>
         <label for="ac-code">Código de ${CODE} números</label>
         <div class="ac-row"><input class="field ac-code" id="ac-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="20" data-first>
@@ -270,26 +309,42 @@ export class AccountPage {
     return `
       <h2 class="rv-done" tabindex="-1">${title}</h2>
       <p class="rv-lead">${text}</p>
-      <div class="tool-row"><a class="btn btn-primary btn-flat" href="index.html" data-first>Voltar ao caderno</a><button type="button" class="btn" data-do="enter-again">Entrar</button></div>`;
+      <div class="tool-row"><a class="btn btn-primary btn-flat" href="index.html" data-first>Voltar ao caderno</a><button type="button" class="btn" data-do="enter-again">Entrar</button></div>
+      ${this.versionsBox()}`;
   }
 
   // ── partes que mudam sozinhas
+  /** O que há aqui e não está na conta. null: não deu nem para conferir. */
+  left() {
+    try {
+      return sync.pending();
+    } catch {
+      return null;
+    }
+  }
+
   showStatus() {
     const el = this.el.querySelector('[data-status]');
     if (!el || !this.status) return;
     const { state, at, refused } = this.status;
     const text = {
-      busy: 'Guardando…',
-      ok: `Tudo guardado ${at ? ago(at) : ''}.`,
-      offline: 'Sem conexão com a conta agora. Pode continuar estudando: o que você fizer fica neste aparelho e sobe sozinho depois.',
-      refused: `Uma parte não coube na conta e está só neste aparelho: ${partsOf(refused)}. Baixe uma cópia, e descarte versões guardadas que já não servem.`,
-      full: 'O navegador está sem espaço, e o que há de novo na conta não coube aqui. Nada se perdeu: libere espaço neste aparelho e tente de novo.',
-      old: 'Este aparelho está com uma versão antiga do caderno. Recarregue a página para voltar a guardar.',
+      busy: ['Guardando…', ''],
+      ok: [`Tudo guardado ${at ? ago(at) : ''}.`, ''],
+      offline: ['Sem conexão com a conta agora.', 'O que você fizer fica neste aparelho e sobe sozinho depois. Sem internet, as outras páginas podem não abrir.'],
+      refused: [`Uma parte não coube na conta: ${partsOf(refused)}.`, 'Ela está só neste aparelho. Baixe uma cópia, e descarte versões guardadas que já não servem.'],
+      full: ['O navegador está sem espaço.', 'Pode haver algo escrito aqui que ainda não foi para a conta. Libere espaço neste aparelho e tente de novo.'],
+      old: ['Este aparelho está com uma versão antiga do caderno.', 'Recarregue a página para voltar a guardar.'],
     }[state];
     if (!text) return;
-    const who = this.user?.email ? ` Você entrou como ${this.user.email}.` : '';
-    if (el.textContent !== text + who) el.textContent = text + who;
+    const who = this.user?.email ? `Você entrou como ${this.user.email}.` : '';
+    const html = `<b>${escapeHtml(text[0])}</b> ${escapeHtml([text[1], who].filter(Boolean).join(' '))}`;
+    if (el.innerHTML !== html) el.innerHTML = html; // repetir o mesmo aviso faria o leitor de tela falar de novo
     el.dataset.state = state;
+    // O título é o que se lê de relance antes de trocar de aparelho: não pode afirmar o que ainda não aconteceu.
+    const title = state === 'ok' || this.left()?.length === 0 ? 'Seu caderno está na conta' : state === 'busy' ? 'Guardando o seu caderno' : 'Falta guardar na conta';
+    const heading = this.el.querySelector('[data-title]');
+    if (heading.textContent !== title) heading.textContent = title;
+    this.el.querySelector('[data-back]').classList.toggle('btn-primary', navigator.onLine !== false);
     this.el.querySelector('[data-do="check"]').hidden = !['offline', 'full'].includes(state);
     this.el.querySelector('[data-do="reload"]').hidden = state !== 'old';
   }
@@ -322,13 +377,18 @@ export class AccountPage {
   }
 
   // ── o que a pessoa faz
-  error(reason) {
+  /** O erro aparece junto do botão que se tocou: no fim da página, quem enxerga acharia que nada aconteceu. */
+  error(reason, near) {
     const el = this.el.querySelector('[data-error]');
-    if (el) el.innerHTML = reason ? `<b>${WHY[reason][0]}</b> ${WHY[reason][1]}` : '';
+    if (!el) return;
+    el.innerHTML = reason ? `<b>${WHY[reason][0]}</b> ${WHY[reason][1]}` : '';
+    if (!reason) return;
+    near?.closest?.('.ac-part, .ac-more')?.append(el);
+    el.scrollIntoView({ block: 'nearest' });
   }
 
   /** Uma ação por vez: um toque duplo não pode mandar dois códigos nem excluir duas vezes. */
-  async run(work) {
+  async run(work, near) {
     if (this.busy) return;
     this.busy = true;
     this.el.setAttribute('aria-busy', 'true');
@@ -339,10 +399,10 @@ export class AccountPage {
     try {
       await work();
     } catch (error) {
-      const undecided = accountState() === 'choose' && !['ask', 'other'].includes(this.view);
+      const undecided = accountState() === 'choose' && !['ask', 'other', 'saved'].includes(this.view);
       if (undecided) this.show('stuck', { reason: reasonOf(error) });
-      else if (this.view === 'wait') this.open();
-      else this.error(reasonOf(error));
+      else if (this.view === 'wait' || (this.view === 'in' && accountState() !== 'in')) this.open(); // a sessão acabou no caminho
+      else this.error(reasonOf(error), near);
     } finally {
       this.busy = false;
       this.el.removeAttribute('aria-busy');
@@ -364,26 +424,47 @@ export class AccountPage {
       },
       'enter-again': () => this.open(),
       retry: () => this.open(),
+      restart: () => {
+        dropSession();
+        this.open();
+      },
       join: () => this.join(),
-      take: () => this.take(),
-      'back-out': async () => {
-        await leave().catch(() => {});
+      take: () => this.download(() => this.take()),
+      'back-out': () => {
+        tellServer(dropSession());
         this.gone('Você saiu', 'O caderno deste aparelho está como estava.');
       },
-      check: () => round(),
+      detach: () => {
+        localStorage.removeItem(SYNC_KEY);
+        this.gone('Caderno sem conta', 'Ele continua aqui, inteiro, e agora fica só neste aparelho.');
+      },
+      remove: () => this.download(() => this.finishLeave()),
+      check: async () => {
+        await round();
+        if (this.view === 'in' && this.status.state === 'ok') this.el.querySelector('h2').focus();
+      },
       reload: () => location.reload(),
       days: () => this.days(),
       day: () => this.recover(button.dataset.day),
-      export: () => this.export((where) => (this.el.querySelector('[data-exported]').textContent = `Cópia guardada ${where}.`)),
+      export: () => this.export((where) => (this.el.querySelector('[data-exported]').textContent = `Arquivo ${FILE}, ${where}.`)),
       leave: () => this.leave(),
-      'leave-copy': () => this.export(() => this.wipe()),
-      'leave-anyway': () => this.wipe(),
-      stay: () => this.show('in'),
+      'leave-copy': () => this.download(() => this.finishLeave()),
+      'leave-anyway': () => this.finishLeave(),
+      sure: () => this.next(),
+      download: () => this.download(this.next),
+      cancel: () => {
+        this.copied = null;
+        this.open();
+      },
+      stay: () => {
+        localStorage.removeItem(REQUEST_KEY);
+        this.show('in');
+      },
       erase: () => this.askErase(),
       'erase-now': () => this.eraseNow(),
     };
-    if (name === 'retry' || name === 'enter-again') actions[name]();
-    else if (actions[name]) this.run(async () => actions[name]());
+    if (name === 'retry' || name === 'enter-again' || name === 'cancel' || name === 'restart') actions[name]();
+    else if (actions[name]) this.run(async () => actions[name](), button);
   }
 
   async send(email) {
@@ -396,14 +477,14 @@ export class AccountPage {
     this.email = email;
     this.sentAt = Date.now();
     localStorage.setItem(REQUEST_KEY, JSON.stringify({ email, at: this.sentAt }));
-    this.show('code');
+    this.show('code', { again: this.view === 'code' });
   }
 
-  /** Colou ou digitou o último algarismo: entra sem procurar o botão. */
+  /** Colou ou digitou o último algarismo: entra sem procurar o botão. Excluir espera o toque, porque não tem volta. */
   onCode(input) {
     const digits = input.value.replace(/\D/g, '');
     if (input.value !== digits) input.value = digits;
-    if (digits.length === CODE) this.act(input.form.dataset.form);
+    if (digits.length === CODE && input.form.dataset.form === 'enter') this.act('enter');
   }
   code() {
     const input = this.el.querySelector('[name="code"]');
@@ -460,29 +541,61 @@ export class AccountPage {
     await this.settle('Os dois cadernos viraram um só.');
   }
 
-  /** O caderno que está aqui sai num arquivo, e só depois é tirado: quem desistir de guardar o arquivo não perde nada. */
-  async take() {
-    this.export(async () => {
-      await alone(() => {
-        const before = Object.keys(exportAll().data);
-        clearDevice();
-        sync.own(this.user.id);
-        announce(before);
-      });
-      await this.settle('O caderno que estava aqui saiu num arquivo.');
+  /** `next` só roda se o arquivo saiu. No iPhone quem escolhe onde guardar pode desistir no meio, e aí nada mais acontece. */
+  export(next) {
+    const copy = exportAll();
+    saveFile(FILE, JSON.stringify(copy, null, 2), 'application/json', (where) => setTimeout(() => this.run(async () => next(where, copy))));
+  }
+
+  /** Baixa o caderno e pergunta se o arquivo chegou. `next` é o que vai tirá-lo do aparelho, e só o "sim" da pessoa o chama. */
+  download(next) {
+    this.export((where, copy) => {
+      this.copied = JSON.stringify(copy.data);
+      this.next = next;
+      this.show('saved');
     });
   }
 
-  /** `next` só roda se o arquivo saiu. No iPhone quem escolhe onde guardar pode desistir no meio, e aí nada mais acontece. */
-  export(next) {
-    saveFile('caderno-de-ia.json', JSON.stringify(exportAll(), null, 2), 'application/json', (where) => setTimeout(() => this.run(async () => next(where))));
+  /**
+   * O único caminho que tira o caderno do aparelho. Confere na hora, com a tranca, que tudo está na conta ou no arquivo que a
+   * pessoa disse ter: entre a pergunta e o toque, outra aba pode ter escrito mais. `clear` não espera nada, então fechar a
+   * página no meio não deixa metade para trás.
+   */
+  async wipe(clear) {
+    stop();
+    await askEveryTab();
+    const done = await alone(() => {
+      if (this.copied !== JSON.stringify(exportAll().data) && this.left()?.length !== 0) return false;
+      const before = Object.keys(exportAll().data);
+      clear();
+      announce(before);
+      return true;
+    });
+    this.copied = null;
+    if (done) return true;
+    if (accountState() !== 'in') {
+      setTimeout(() => this.open()); // a pergunta de antes, com o que há agora
+      return false;
+    }
+    start();
+    this.show('leaving', { parts: partsOf(this.left() ?? []) });
+    return false;
+  }
+
+  async take() {
+    const mine = this.user.id;
+    if (await this.wipe(() => {
+      clearDevice();
+      sync.own(mine);
+    })) await this.settle('O caderno que estava aqui saiu num arquivo.');
   }
 
   async days() {
     const days = await remote.days();
     this.el.querySelector('[data-days]').innerHTML = days.length
       ? `<ul class="ac-days">${days.map((d) => `<li><button type="button" class="btn btn-sm" data-do="day" data-day="${escapeHtml(d.day)}">${escapeHtml(nameOfDay(d.day))}</button> <small>Mudou naquele dia: ${escapeHtml(partsOf(d.keys))}.</small></li>`).join('')}</ul><p role="status" data-recovered></p>`
-      : '<p role="status">Ainda não há dias guardados. Eles aparecem quando você muda algo que já estava na conta.</p>';
+      : '<p role="status" tabindex="-1">Ainda não há dias guardados. Eles aparecem quando você muda algo que já estava na conta.</p>';
+    this.el.querySelector('[data-days] button, [data-days] p').focus();
   }
 
   async recover(day) {
@@ -498,24 +611,28 @@ export class AccountPage {
   }
 
   async leave() {
-    const { state } = await round();
-    const left = sync.pending();
-    if (state !== 'ok' || left.length) return this.show('leaving', { parts: partsOf(left) });
+    await askEveryTab();
+    await round();
+    const left = this.left();
+    // Sem internet, mas com tudo daqui já na conta, não há o que esperar.
+    if (left?.length !== 0) return this.show('leaving', { parts: partsOf(left ?? []), again: this.view === 'leaving' });
     if (pasted()) return this.show('pasted');
-    await this.wipe();
+    await this.finishLeave();
   }
 
-  /** Só chega aqui com tudo guardado na conta ou num arquivo. */
-  async wipe() {
-    stop();
-    await alone(async () => {
-      const before = Object.keys(exportAll().data);
-      await leave().catch(() => {});
+  async finishLeave() {
+    const unsent = this.left()?.length !== 0;
+    const copied = Boolean(this.copied);
+    const sure = accountState() === 'in' && !unsent; // só então se sabe que a conta tem tudo
+    let token;
+    const done = await this.wipe(() => {
+      token = dropSession();
       clearDevice();
       localStorage.removeItem(SYNC_KEY);
-      announce(before);
     });
-    this.gone('Você saiu', 'O caderno não está mais neste aparelho. Ele continua na sua conta, esperando por você.');
+    if (!done) return;
+    tellServer(token);
+    this.gone('Você saiu', `O caderno não está mais neste aparelho. ${sure ? `Ele continua na sua conta, esperando por você.${copied ? ` O arquivo ${FILE} tem uma cópia.` : ''}` : `O que não tinha ido para a conta está só no arquivo ${FILE}: guarde-o.`}`);
   }
 
   gone(title, text) {
@@ -527,19 +644,27 @@ export class AccountPage {
     this.email = (this.user ?? (await whoIs())).email;
     await requestCode(this.email);
     this.sentAt = Date.now();
-    this.show('erase');
+    localStorage.setItem(REQUEST_KEY, JSON.stringify({ email: this.email, at: this.sentAt, erase: true }));
+    this.show('erase', { again: this.view === 'erase' });
   }
 
   async eraseNow() {
     const code = this.code();
     if (!code) return;
     await this.check(code);
-    await remote.deleteAccount();
+    localStorage.removeItem(REQUEST_KEY);
+    try {
+      await remote.deleteAccount();
+    } catch (error) {
+      if (error instanceof SignedOut) throw error;
+      this.show('in');
+      return this.error('erasing');
+    }
     stop();
-    await alone(async () => {
-      await leave().catch(() => {});
+    await alone(() => {
+      dropSession();
       localStorage.removeItem(SYNC_KEY);
     });
-    this.gone('Conta excluída', 'Nada seu ficou nela. O caderno deste aparelho continua aqui, como era antes de haver conta.');
+    this.gone('Conta excluída', 'Nada seu ficou nela. O caderno deste aparelho continua aqui, como estava.');
   }
 }

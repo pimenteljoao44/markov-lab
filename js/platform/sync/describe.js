@@ -5,6 +5,7 @@ import { TRAIL_KEY, OTHERS_KEY } from '../progress.js';
 import { WORK_KEY } from '../work.js';
 
 const list = new Intl.ListFormat('pt-BR');
+const size = (v) => (Array.isArray(v) ? v.length : 0); // o que vem de fora pode ter qualquer coisa no lugar da lista
 const count = (n, one, many) => (n ? [`${n} ${n === 1 ? one : many}`] : []);
 const filled = (map) => Object.values(map ?? {}).filter((v) => typeof v === 'string' && v.trim()).length;
 
@@ -18,13 +19,13 @@ export function describe(textOf) {
     }
   };
   const trail = read(TRAIL_KEY);
-  const started = Object.values(LABS).filter((lab) => lab.progress?.some((p) => read(p.key)[p.field]?.length)).length;
+  const started = Object.values(LABS).filter((lab) => lab.progress?.some((p) => size(read(p.key)[p.field]))).length;
   return list.format([
-    ...count(trail.checks?.length, 'marca na trilha', 'marcas na trilha'),
+    ...count(size(trail.checks), 'marca na trilha', 'marcas na trilha'),
     ...count(filled(trail.notes), 'explicação escrita', 'explicações escritas'),
     ...count(Object.values(read(WORK_KEY).docs ?? {}).filter(filled).length, 'entrega começada', 'entregas começadas'),
     ...count(started, 'laboratório começado', 'laboratórios começados'),
-    ...count(read(LOG_KEY).days?.length, 'dia de estudo', 'dias de estudo'),
+    ...count(size(read(LOG_KEY).days), 'dia de estudo', 'dias de estudo'),
   ]);
 }
 
