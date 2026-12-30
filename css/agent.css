@@ -39,13 +39,14 @@
   @keyframes ag-in { from { opacity: 0; } }
 }
 @media (max-width: 720px) {
-  .ag-steps { display: block; } /* em grade, o aviso só ficaria preso dentro da própria célula */
+  .ag-steps { display: block; }
   .ag-steps li > * { min-height: 40px; font-size: 14.5px; }
   .ag-steps button { scroll-margin: 70px 0 120px; } /* quem anda com Tab não para atrás do placar nem do aviso */
   .ev-sheet .ag-gate { margin: 8px 0; }
   .ag-score p { gap: 6px; padding: 5px 7px; min-width: 0; font-size: 12.5px; }
   .ag-score small { display: block; }
-  /* Quem está no passo 12 precisa ver o que mudou sem descer até o 20. */
+  /* Quem está no passo 12 precisa ver o que mudou sem descer até o 20. O aviso é filho direto da lista: dentro da segunda
+     coluna, só ficaria preso enquanto ela estivesse na tela. */
   .ag-foot { position: sticky; bottom: 0; padding: 2px 0 6px; border-top: 1.5px solid var(--line); background: var(--card); }
   .ev-sheet .ag-says { min-height: 42px; margin-top: 6px; font-size: 14px; }
 }
