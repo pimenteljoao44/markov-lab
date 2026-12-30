@@ -1394,7 +1394,7 @@ const TESTS = [
     const rest = {
       ...basic,
       ...WARM,
-      [LLM_KEY]: { completed: LLM_CHALLENGES.map((c) => c.id) },
+      [AGENT_KEY]: { done: AGENT_PARTS }, [LLM_KEY]: { completed: LLM_CHALLENGES.map((c) => c.id) },
       [VEC_KEY]: { completed: VEC_CHALLENGES.map((c) => c.id) },
       [GRAD_KEY]: { completed: GRAD_CHALLENGES.map((c) => c.id) },
       [TRAIL_KEY]: { checks: items.map((i) => i.id), notes: Object.fromEntries(items.filter((i) => i.kind === 'explica').map((i) => [i.id, LONG])) },
