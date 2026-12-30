@@ -83,6 +83,7 @@ code { font-family: var(--mono); font-size: .92em; background: var(--line-soft);
 #particles { pointer-events: none; }
 
 .side {
+  position: relative; /* as fórmulas trazem um texto invisível, solto na página: preso aqui, ele não a estica */
   overflow-y: auto;
   display: flex;
   flex-direction: column;

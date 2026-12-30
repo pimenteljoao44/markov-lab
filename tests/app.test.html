@@ -1062,6 +1062,16 @@ const TESTS = [
     await boot();
     same(win().getComputedStyle($('.sim-main')).position, 'static', 'posição');
   }],
+  ['notebook: ir a um painel rola só a coluna dele, e a página fica no lugar', async () => {
+    for (const level of [1, 2, 3]) {
+      await boot({ width: 1366, height: 633, storage: { level } });
+      const page = doc().scrollingElement;
+      assert(page.scrollHeight <= page.clientHeight + 1, `nível ${level}: a página mede ${page.scrollHeight} em ${page.clientHeight}`);
+      $('[data-panel="panel-insights"]').click();
+      await sleep(700);
+      same(Math.round(win().scrollY), 0, `nível ${level}: a página rolou`);
+    }
+  }],
   ['celular: a tabela de destinos rola sozinha e não alarga a página, em todos os modelos', async () => {
     await boot({ width: 375, height: 812 });
     $('#btn-gallery').click();
