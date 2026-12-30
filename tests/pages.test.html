@@ -1568,7 +1568,7 @@ const TESTS = [
       const box = () => $(`[data-item="${id}"] [data-rubric]`);
       box().querySelector('[data-rubric-toggle]').click();
       same(box().querySelectorAll('[data-point]').length, points.length, id);
-      for (const more of box().querySelectorAll('li details')) {
+      for (const more of box().querySelectorAll('.rb li details')) {
         assert(more.querySelector('p b').textContent.endsWith('?') && more.querySelectorAll('p')[1].textContent.length > 60, `${id}: o cartão`);
         assert(/^(index\.html#item=|vectors\.html#conceito=|gradiente\.html#conceito=)/.test(more.querySelector('a').getAttribute('href')), `${id}: ${more.querySelector('a').getAttribute('href')}`);
       }
