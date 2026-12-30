@@ -43,8 +43,10 @@ function eachItem(base, mine, theirs, tie) {
 }
 
 /** Quem só mudou de um lado e sumiu do outro continua: entre apagar e editar, vale o que se editou. */
-const edited = (tie) => (m, t, b, id) => (m === undefined ? t : t === undefined ? m : tie(m, t, b, id));
-const theirs = edited((m, t) => t);
+const both = (tie) => (m, t, b, id) => (m === undefined ? t : t === undefined ? m : tie(m, t, b, id));
+/** O mesmo, para o que não tem como guardar ao lado: ao recuperar um dia (`ctx.past`), o que existe agora fica como está. */
+const edited = (ctx, tie) => both((m, t, b, id) => (ctx.past ? m : tie(m, t, b, id)));
+const theirs = (ctx) => edited(ctx, (m, t) => t);
 
 /** Conjunto em que tirar também conta, como as marcas da trilha. */
 function toggled(base, mine, them) {
@@ -59,7 +61,7 @@ function joinText(ctx, path, base = '', mine = '', them = '') {
   const v = pick(base, mine, them, (m, t) => {
     if (!m || !t) return m || t;
     if (m.includes(t)) return m;
-    if (t.includes(m)) return t;
+    if (t.includes(m) && !ctx.past) return t; // quem cortou um trecho de propósito não o quer de volta no campo sem aviso
     ctx.others.push({ path, text: t });
     return m;
   });
@@ -81,12 +83,12 @@ function sane(state, today) {
   return { ...state, due: state.due > late ? today : state.due, last: ahead(state.last, today) ? null : state.last ?? null };
 }
 /** A resposta mais recente; no mesmo dia, quem respondeu mais vezes; no empate, o que volta antes. */
-const latest = edited((m, t) => {
+const latest = (ctx) => edited(ctx, (m, t) => {
   const order = [(m.last ?? '').localeCompare(t.last ?? ''), (m.reps || 0) - (t.reps || 0), t.due.localeCompare(m.due)];
   return order.find((x) => x !== 0) > 0 ? m : t;
 });
 /** Contagem por casa. O maior valor, e não a soma: a mesma resposta pode chegar duas vezes. */
-const largest = edited((m, t) => m.map((v, i) => Math.max(v, t[i] ?? 0)));
+const largest = (ctx) => edited(ctx, (m, t) => m.map((v, i) => Math.max(v, t[i] ?? 0)));
 
 // ── o que cada chave guarda
 /** `read` diz o que da chave vai para a conta; o que ele deixa de fora fica só no aparelho. */
@@ -107,17 +109,17 @@ const story = {
   read: ({ at, ...raw }) => ({ ...raw, steps: Array.isArray(raw.steps) ? raw.steps : [], bets: map(raw.bets), done: strings(raw.done), round: Number.isInteger(raw.round) ? raw.round : 0 }),
   join(ctx, base, mine, them) {
     const done = union(null, mine.done, them.done);
-    if (mine.round !== them.round) return { ...(mine.round > them.round ? mine : them), done };
+    if (mine.round !== them.round) return { ...(ctx.past || mine.round > them.round ? mine : them), done };
     const { steps: a, bets: x, done: _, round, ...rest } = mine;
     const { steps: b, bets: y, done: __, round: ___, ...others } = them;
-    return { ...eachItem(base.round === round ? base : {}, rest, others, theirs), steps: a.length < b.length ? b.map((v, i) => Math.max(v, a[i] ?? 0)) : a.map((v, i) => Math.max(v, b[i] ?? 0)), bets: { ...x, ...y }, done, round };
+    return { ...eachItem(base.round === round ? base : {}, rest, others, theirs(ctx)), steps: a.length < b.length ? b.map((v, i) => Math.max(v, a[i] ?? 0)) : a.map((v, i) => Math.max(v, b[i] ?? 0)), bets: ctx.past ? { ...y, ...x } : { ...x, ...y }, done, round };
   },
   /** Só abrir a página já grava uma história em branco: ela não pode valer como começo de ninguém. */
   blank: (v) => v.round === 0 && !v.done.length && !Object.keys(v.bets).length && v.steps.every((x) => !x),
 };
 
 /** O que só faz sentido inteiro. Mudou nos dois lados: vale o mais novo, e o outro vai inteiro para as versões guardadas. */
-const whole = (ctx, path) => edited((m, t) => {
+const whole = (ctx, path) => both((m, t) => {
   const [win, lose] = ctx.newer === 'mine' ? [m, t] : [t, m];
   ctx.others.push({ path, text: canon(lose), whole: true });
   return win;
@@ -148,16 +150,16 @@ const RULES = {
       moves: mapValues(raw.moves, (x) => (Array.isArray(x) ? x : undefined)),
     }),
     join: (ctx, base, mine, them) => ({
-      cards: eachItem(base.cards, mine.cards, them.cards, latest),
+      cards: eachItem(base.cards, mine.cards, them.cards, latest(ctx)),
       intro: pick(base.intro, mine.intro, them.intro, (m, t) => (m.day === t.day ? (m.n > t.n ? m : t) : (m.day ?? '') > (t.day ?? '') ? m : t)),
-      moves: eachItem(base.moves, mine.moves, them.moves, largest),
+      moves: eachItem(base.moves, mine.moves, them.moves, largest(ctx)),
     }),
   },
   [LOG_KEY]: { read: (raw, { today }) => ({ days: strings(raw.days).filter((d) => isDay(d) && !ahead(d, today)) }), join: (ctx, base, mine, them) => ({ days: union(null, mine.days, them.days).slice(-400) }) },
   [WORK_KEY]: {
     read: (raw) => ({ rubric: mapValues(raw.rubric, (x) => (Array.isArray(x) ? strings(x) : undefined)), docs: mapValues(raw.docs, (doc) => (isMap(doc) ? mapValues(doc, (x) => (typeof x === 'string' && x ? x : undefined)) : undefined)) }),
     join: (ctx, base, mine, them) => ({
-      rubric: eachItem(base.rubric, mine.rubric, them.rubric, edited((m, t, b) => toggled(b ?? [], m, t))),
+      rubric: eachItem(base.rubric, mine.rubric, them.rubric, both((m, t, b) => toggled(b ?? [], m, t))),
       docs: Object.fromEntries([...new Set([...Object.keys(mine.docs), ...Object.keys(them.docs)])].map((id) => [id, texts(ctx, `docs/${id}`, map(base.docs[id]), map(mine.docs[id]), map(them.docs[id]))])),
     }),
   },
@@ -173,17 +175,17 @@ const RULES = {
     join: (ctx, base, mine, them) => ({
       completed: union(null, mine.completed, them.completed),
       // Sem base, o nível 1 de quem acabou de entrar não diz nada: vale o mais alto. Depois, o da conta.
-      level: eachItem(base.level, mine.level, them.level, edited((m, t) => (ctx.first ? Math.max(m, t) : t))),
-      days: eachItem(base.days, mine.days, them.days, edited((m, t) => (m.total > t.total || (m.total === t.total && m.right > t.right) ? m : t))),
-      skills: eachItem(base.skills, mine.skills, them.skills, latest),
-      guess: pick(base.guess, mine.guess, them.guess, (m, t) => t),
-      guesses: pick(base.guesses, mine.guesses, them.guesses, (m, t) => (m.length > t.length ? m : t)),
+      level: eachItem(base.level, mine.level, them.level, edited(ctx, (m, t) => (ctx.first ? Math.max(m, t) : t))),
+      days: eachItem(base.days, mine.days, them.days, edited(ctx, (m, t) => (m.total > t.total || (m.total === t.total && m.right > t.right) ? m : t))),
+      skills: eachItem(base.skills, mine.skills, them.skills, latest(ctx)),
+      guess: ctx.past ? mine.guess : pick(base.guess, mine.guess, them.guess, (m, t) => t),
+      guesses: pick(base.guesses, mine.guesses, them.guesses, (m, t) => (ctx.past || m.length > t.length ? m : t)),
     }),
   },
   'markovlab:v3': {
     // O nível aberto, o jeito de ver a matriz e a pilha de desfazer ficam no aparelho.
     read: (raw) => ({ completed: strings(raw.completed), chains: mapValues(raw.chains, (x) => (isMap(x) ? x : undefined)) }),
-    join: (ctx, base, mine, them) => ({ completed: union(null, mine.completed, them.completed), chains: eachItem(base.chains, mine.chains, them.chains, edited((m, t, b, id) => (ctx.first && readyMade(m) ? t : ctx.first && readyMade(t) ? m : whole(ctx, `chains/${id}`)(m, t)))) }),
+    join: (ctx, base, mine, them) => ({ completed: union(null, mine.completed, them.completed), chains: eachItem(base.chains, mine.chains, them.chains, both((m, t, b, id) => (ctx.first && readyMade(m) ? t : ctx.first && readyMade(t) ? m : whole(ctx, `chains/${id}`)(m, t)))) }),
   },
   'markovlab:course': list('done', toggled),
   'llmlab:caderno': list('seen', union),
@@ -201,7 +203,7 @@ const RULES = {
   // Um processo com os dias de um aparelho e as voltas do outro nunca existiu: a folha vale inteira.
   [SHEET_KEY]: { read: (raw) => raw, join: (ctx, base, mine, them) => pick(ctx.first ? undefined : base, mine, them, whole(ctx, 'folha')), blank: (v) => v.touched === false || !Array.isArray(v.steps) },
   // Textos que perderam a vez no campo e esperam a pessoa decidir: { id: { path, text } }.
-  [OTHERS_KEY]: { read: readOthers, join: (ctx, base, mine, them) => eachItem(base, mine, them, theirs) },
+  [OTHERS_KEY]: { read: readOthers, join: (ctx, base, mine, them) => eachItem(base, mine, them, theirs(ctx)) },
 };
 
 /** As chaves que vão para a conta. A das versões guardadas vem por último: juntar as outras pode acrescentar a ela. */
@@ -247,10 +249,13 @@ export function incoming(key, merged, local) {
 /**
  * Junta. `base`, `mine` e `theirs` são textos de `outgoing`, ou null. Devolve:
  * `text`: o resultado; `others`: o que mudou nos dois lados e perdeu a vez, para ser guardado antes de gravar o resultado.
- * ctx.newer ('mine' ou 'theirs') só desempata o que não se divide; ctx.today é o dia, segundo o relógio da conta.
+ * newer ('mine' ou 'theirs') só desempata o que não se divide; today é o dia, segundo o relógio da conta.
+ *
+ * Sem base e com newer 'mine', o outro lado é um dia passado deste mesmo caderno (`recover`, em engine.js): ele só preenche o
+ * que hoje falta. O que existe agora fica como está, e o texto ou modelo diferente vai para `others`.
  */
 export function merge(key, { base = null, mine = null, theirs: them = null }, { newer = 'theirs', today } = {}) {
-  const ctx = { newer, today, others: [], first: base === null };
+  const ctx = { newer, today, others: [], first: base === null, past: base === null && newer === 'mine' };
   const done = (text) => ({ text, others: ctx.others.map((o) => ({ ...o, path: `${key}/${o.path}` })) });
   if (mine === null || them === null || mine === them) return done(mine ?? them);
   const [m, t] = [parse(key, mine, ctx), parse(key, them, ctx)];

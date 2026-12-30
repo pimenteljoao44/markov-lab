@@ -46,8 +46,11 @@ def find_browser():
     return None
 
 
-def serve(reports):
-    """Serve o projeto e recebe o resultado que cada página de teste envia ao terminar."""
+def serve(reports, rpc=None):
+    """Serve o projeto e recebe o resultado que cada página de teste envia ao terminar.
+
+    `rpc(função, pedido)`: leva um pedido da página ao banco de prova. Só supabase/tests/run.py usa.
+    """
 
     class Handler(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *args):
@@ -73,7 +76,15 @@ def serve(reports):
 
         def do_POST(self):
             size = int(self.headers.get("Content-Length", 0))
-            reports.put(json.loads(self.rfile.read(size)))
+            body = json.loads(self.rfile.read(size))
+            if rpc and self.path.startswith("/__rpc/"):
+                reply = json.dumps(rpc(self.path[len("/__rpc/"):], body)).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(reply)))
+                self.end_headers()
+                self.wfile.write(reply)
+                return
+            reports.put(body)
             self.send_response(204)
             self.end_headers()
 
@@ -84,7 +95,7 @@ def serve(reports):
 
 
 def run_page(browser, base, page, reports):
-    url = f"{base}/{page}?report=1"
+    url = f"{base}/{page}{'&' if '?' in page else '?'}report=1"
     profile = tempfile.mkdtemp(prefix="markov-lab-tests-")
     flags = [
         "--headless=new",

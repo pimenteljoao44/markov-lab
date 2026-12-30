@@ -56,7 +56,8 @@ entrega.html        Folha para preencher uma entrega
 manifest.webmanifest, icons/  nome e ícone de quem põe o caderno na tela de início
 js/platform/        o que é comum: trilha, progresso, registro de laboratórios, store, caderno e dock
 js/llm/, js/vectors/, js/gradient/ um laboratório cada: motor, estado, desafios, caderno, componentes
-js/platform/sync/   a conta: merge.js junta, engine.js conversa com o banco, others.js guarda o texto que perdeu a vez
+js/platform/sync/   a conta: merge.js junta, engine.js sincroniza, client.js faz os pedidos, others.js guarda o texto que perdeu a vez
+supabase/           o banco da conta: migrations/ é o que está no ar, tests/run.py o prova num Postgres descartável (Docker)
 js/math, js/models, js/coach, js/components, js/levels, js/challenges, js/learn
                     o Laboratório de Markov (anterior à plataforma; mantém a estrutura original)
 css/tokens.css      cores, fontes e raios; nenhum outro arquivo define cor solta sem motivo
@@ -206,6 +207,16 @@ Vale já para duas abas, e a conta torna rotina. O que está gravado é a verdad
 - **Chave nova** entra em `RULES` ou em `LOCAL_ONLY`, em `merge.js`. Há teste. O texto colado no laboratório de LLM não sobe nunca: a tela promete.
 - Mudou o formato de algo gravado, aumente `FORMAT`: um aparelho com o site velho não pode apagar da conta o que não conhece.
 - `tests/sync.test.html` sorteia três aparelhos em qualquer ordem e um sozinho com a rede perdendo respostas. Regra nova entra no sorteio (`act`), senão ele fica verde sem provar nada.
+
+### O banco
+
+- **O navegador só alcança funções, nunca tabelas.** As tabelas ficam no esquema `caderno`, que a API não enxerga. A pessoa é sempre a da sessão (`caderno.me()`), e nunca um argumento.
+- **Função nova em `public` nasce fechada.** Dê `grant execute` só a `authenticated`. O teste chama toda função de `public` sem conta e cobra a recusa.
+- **Uma gravação por vez em cada caderno** (a trava em `push`). Sem ela, oito aparelhos juntos tiveram 314 gravações aceitas em 40 revisões: o resto sumiu sem aviso.
+- **Migração aplicada não se edita**: mudança é arquivo novo em `supabase/migrations/`. Antes de aplicar, `python supabase/tests/run.py`, que também roda o sorteio dos aparelhos contra o SQL de verdade.
+- **O passado só se lê.** `as_of` devolve o caderno como estava num dia, e quem o traz de volta é o aparelho (`recover`, em `engine.js`), juntando-o com o de agora sem tirar nada. Sincroniza antes, na mesma trava: recuperar por cima de um aparelho atrasado não acha o que falta, e a rodada seguinte o apaga. O primeiro desenho gravava por cima no banco, com um "desfazer": repetir o pedido apagava o único exemplar do texto, e desfazer apagava o que outro aparelho tinha escrito nesse meio-tempo.
+- Recuperar um dia não é backup: as versões estão no mesmo banco. Ao restaurar um backup de verdade, troque `epoch`, senão os aparelhos tomam o que falta por apagado.
+- **Antes de abrir o cadastro:** limite de ritmo de gravação por conta. Os tetos seguram o tamanho (uma conta cheia ocupa uns 7 MB), mas não quantas vezes se grava, e cada gravação deixa espaço para o Postgres limpar depois.
 
 ## Na tela de início do iPhone
 

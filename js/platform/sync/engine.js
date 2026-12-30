@@ -23,6 +23,7 @@ export const hasProgress = (storage) => SYNCED.some((key) => !isBlank(key, outgo
  * remote.pull(revs) → { now, epoch, revs, rows: [{ key, text, rev, format, at }] }. `revs` traz a revisão de todas as chaves;
  *   `rows`, só as que não estão na revisão dada. `epoch` muda quando a conta é esvaziada ou volta de um backup.
  * remote.push({ key, text, rev, format }) → { ok, rev } ou { ok: false, row } (alguém gravou antes) ou { ok: false, reason }.
+ * remote.asOf(dia) → [{ key, text, format }]: o caderno como estava quando o dia começou. Só `recover` usa.
  * lock(fn): roda uma rodada por vez entre as abas. Aqui não há navigator.locks: quem chama passa.
  * held(key): a página pede para não receber esta chave agora, por exemplo com o cursor num campo.
  * flush(): pede às páginas que gravem o que ainda está só na tela. applied(keys): o que chegou de fora.
@@ -60,13 +61,23 @@ export function createSync({ storage, remote, clock = Date.now, patience = PATIE
   let skew = 0; // quanto o relógio da conta está à frente do daqui
   const today = () => dayKey(new Date(clock() + skew));
 
+  /**
+   * De onde os dois lados partiram, quando a conta mudou. Se ela tem exatamente o que se enviou da outra vez, o envio chegou, e
+   * foi a resposta que se perdeu. Se só andou uma revisão e tem outra coisa, alguém passou na frente, e o envio não chegou.
+   * No resto não dá para saber: andou mais que isso depois de um envio sem resposta, ou mudou e voltou ao que era. Então não
+   * se finge que se sabe: sem base, os dois lados se juntam. O preço é um apagar que às vezes volta, e nunca um texto que some.
+   */
+  function common(st, row) {
+    if (row.text === st.sent) return st.sent;
+    return row.text === st.base || (st.sent !== undefined && row.rev > st.rev + 1) ? null : st.base;
+  }
+
   async function settle(key, row, report) {
     for (let i = 0; i < TRIES; i++) {
       if (row?.format > FORMAT) throw new OldVersion();
       const st = read().keys[key] ?? { rev: 0, base: null };
       if (row && row.rev <= st.rev) row = undefined; // outra aba já tratou esta versão, e talvez uma mais nova
-      // A conta tem exatamente o que se enviou da outra vez: chegou lá, e foi a resposta que se perdeu no caminho.
-      const base = row && row.text === st.sent ? st.sent : st.base;
+      const base = row ? common(st, row) : st.base;
       const theirs = row ? row.text : st.base;
       const local = storage.getItem(key);
       const mine = outgoing(key, local, { today: today() });
@@ -144,6 +155,38 @@ export function createSync({ storage, remote, clock = Date.now, patience = PATIE
     return report;
   }
 
+  /**
+   * Traz de volta o que havia num dia, sem tirar nada do que há agora: o que estava vazio volta, a marca que sumiu volta, e o
+   * texto diferente vai para as versões guardadas. Repetir não muda mais nada. Para a conta, foi a pessoa que escreveu.
+   *
+   * Antes, uma rodada. Sem ela, o texto apagado em outro aparelho ainda estaria aqui, não haveria o que recuperar, e ele
+   * sumiria em seguida. É ela também que acerta o relógio: atrasado, faria o que é de hoje parecer do futuro. Se a rodada
+   * falha, não se recupera nada.
+   */
+  async function bringBack(day) {
+    const report = { applied: [], aside: [], waiting: (await round()).waiting };
+    const rows = await answered(remote.asOf(day));
+    if (rows.some((row) => row.format > FORMAT)) throw new OldVersion();
+    flush();
+    try {
+      for (const key of SYNCED) {
+        const row = rows.find((x) => x.key === key);
+        if (!row || report.waiting.includes(key)) continue;
+        const local = storage.getItem(key);
+        const mine = outgoing(key, local, { today: today() });
+        const result = merge(key, { mine, theirs: row.text }, { newer: 'mine', today: today() });
+        setAside(result.others, storage); // antes de gravar por cima
+        report.aside.push(...result.others.map(otherId));
+        if (result.text === null || result.text === mine) continue;
+        storage.setItem(key, incoming(key, result.text, local));
+        report.applied.push(key);
+      }
+    } finally {
+      if (report.applied.length) applied(report.applied);
+    }
+    return report;
+  }
+
   const own = (user) => storage.setItem(SYNC_KEY, JSON.stringify({ owner: user, keys: {} }));
 
   return {
@@ -152,6 +195,8 @@ export function createSync({ storage, remote, clock = Date.now, patience = PATIE
     pending,
     /** Uma rodada: busca o que há de novo, junta e sobe. Falha de rede sai como exceção, e nada se perde. */
     run: () => lock(round),
+    /** Recupera um dia (AAAA-MM-DD). O que voltou sobe na próxima rodada. */
+    recover: (day) => lock(() => bringBack(day)),
 
     /**
      * Alguém entrou. 'ready': pode sincronizar. 'other': os dados daqui são de outra conta, e nunca se juntam.

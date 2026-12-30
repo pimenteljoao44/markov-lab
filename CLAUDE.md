@@ -27,6 +27,7 @@ Este repositório é um caderno de estudo de IA: uma trilha em cinco fases e lab
 ```bash
 python -m http.server 5173     # abrir em http://localhost:5173
 python tests/run.py            # roda as cinco páginas de teste num navegador sem janela
+python supabase/tests/run.py   # prova o banco da conta num Postgres descartável; rode ao mexer em supabase/ ou em js/platform/sync/
 ```
 
 ## Próximos laboratórios
