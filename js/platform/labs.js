@@ -12,6 +12,7 @@ import { GRAD_IDS, GRAD_KEY } from '../gradient/progress.js';
 import { CALC_KEY, GOALS } from '../calc/state.js';
 import { ENV_KEY } from '../envelopes/progress.js';
 import { AGENT_KEY, AGENT_PARTS } from '../agent/progress.js';
+import { DESK_KEY, DESK_PARTS, SHEET_KEY } from '../desk/progress.js';
 
 export const LABS = {
   raciocinio: {
@@ -62,6 +63,16 @@ export const LABS = {
     storage: [GRAD_KEY, 'gradlab:caderno'],
     counts: 'desafios concluídos',
     progress: [{ key: GRAD_KEY, field: 'completed', ids: GRAD_IDS, essential: ['na-mao', 'sinal', 'em-25', 'explode', 'quem-ajusta'] }],
+  },
+  mesa: {
+    title: 'Mesa de decisão',
+    href: 'mesa.html',
+    blurb: 'Uma etapa fica 77% mais rápida. Quanto o processo inteiro encolhe? Compare mudanças e monte a mesa do seu processo.',
+    tags: 'fornecedor, promessa, gargalo, tempo de ciclo, lead time, retrabalho, média, régua, processo, custo, comparação',
+    storage: [DESK_KEY, SHEET_KEY],
+    opensCards: false, // como no agente: apostar não é ter estudado o módulo
+    counts: 'partes concluídas',
+    progress: [{ key: DESK_KEY, field: 'done', ids: DESK_PARTS, essential: DESK_PARTS.slice(0, 2) }],
   },
   recuperacao: { title: 'Recuperação de brinquedo', blurb: 'Cortar um documento em trechos, buscar os mais parecidos e ver onde o RAG erra.' },
   agente: {

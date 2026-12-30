@@ -23,6 +23,7 @@
 <script type="module">
 import { ENV_KEY, ENVELOPES } from '../js/envelopes/progress.js';
 import { AGENT_KEY, AGENT_PARTS } from '../js/agent/progress.js';
+import { DESK_KEY, DESK_PARTS, SHEET_KEY } from '../js/desk/progress.js';
 import { encodeShare } from '../js/models/share.js';
 import { externalRequests } from './hooks/external.js';
 import { TRAIL_KEY, TRAIL_UI_KEY, MIN_EXPLAIN } from '../js/platform/progress.js';
@@ -50,7 +51,7 @@ import { COURSE } from '../js/learn/course.js';
 
 const NOTEBOOK = 'llmlab:caderno';
 const VEC_NOTEBOOK = 'vectorlab:caderno';
-const KEYS = [TRAIL_KEY, TRAIL_UI_KEY, REVIEW_KEY, LOG_KEY, WORK_KEY, CALC_KEY, LLM_KEY, NOTEBOOK, VEC_KEY, VEC_NOTEBOOK, GRAD_KEY, 'gradlab:caderno', ENV_KEY, AGENT_KEY, 'markovlab:v3', 'markovlab:course', 'markovlab:coach'];
+const KEYS = [TRAIL_KEY, TRAIL_UI_KEY, REVIEW_KEY, LOG_KEY, WORK_KEY, CALC_KEY, LLM_KEY, NOTEBOOK, VEC_KEY, VEC_NOTEBOOK, GRAD_KEY, 'gradlab:caderno', ENV_KEY, AGENT_KEY, DESK_KEY, SHEET_KEY, 'markovlab:v3', 'markovlab:course', 'markovlab:coach'];
 const BASE = new URL('../', location.href).href;
 const out = document.getElementById('out');
 const backup = Object.fromEntries(KEYS.map((k) => [k, localStorage.getItem(k)]));
@@ -122,6 +123,8 @@ async function answerAll(n, k = '3') {
   }
 }
 /** Os quatro cartões de "promessas" cabem na cota do dia: ninguém fica esperando. */
+/** Todas as páginas do caderno: menu, política de segurança e topo são conferidos em cada uma. */
+const PAGES = ['index.html', 'revisar.html', 'entrega.html', 'raciocinio.html', 'markov.html', 'llm.html', 'vectors.html', 'gradiente.html', 'envelopes.html', 'agente.html', 'mesa.html'];
 const SMALL = { [TRAIL_KEY]: { checks: ['entrega-ficha'], notes: {} } };
 /** Faz o relógio da página andar, como numa aba deixada aberta de um dia para o outro. */
 function travel(days) {
@@ -214,7 +217,7 @@ function captureDownloads() {
 const TESTS = [
   // ── 0. Só o que é da página
   ['as páginas trazem a política que barra conteúdo de fora', async () => {
-    for (const page of ['index.html', 'markov.html', 'llm.html', 'vectors.html', 'gradiente.html', 'revisar.html', 'entrega.html', 'raciocinio.html', 'envelopes.html', 'agente.html']) {
+    for (const page of PAGES) {
       const source = await (await fetch(`${BASE}${page}`)).text();
       const policy = source.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1] || '';
       assert(/default-src 'self'/.test(policy), `${page}: sem política`);
@@ -1316,7 +1319,7 @@ const TESTS = [
     assert($('[data-check="lgpd"]').checked, 'o progresso continua');
   }],
   ['topo: nenhum link fica escondido atrás de outra peça, em nenhuma largura de computador', async () => {
-    for (const page of ['index.html', 'markov.html', 'llm.html', 'vectors.html', 'gradiente.html', 'revisar.html', 'entrega.html', 'raciocinio.html', 'envelopes.html', 'agente.html']) {
+    for (const page of PAGES) {
       await boot(page);
       await ready();
       await doc().fonts.ready;
@@ -1344,7 +1347,7 @@ const TESTS = [
 
   // ── A jornada: uma tela leva à outra, sem beco e sem procurar
   ['menu: é o mesmo em todas as páginas, diz onde a pessoa está e fecha como um menu', async () => {
-    const pages = ['index.html', 'revisar.html', 'entrega.html', 'raciocinio.html', 'markov.html', 'llm.html', 'vectors.html', 'gradiente.html', 'envelopes.html', 'agente.html'];
+    const pages = PAGES;
     const navs = [];
     for (const page of pages) navs.push((await (await fetch(`${BASE.replace(location.origin, `${location.origin}/__raw`)}${page}`)).text()).match(/<nav class="site-nav"[\s\S]*?<\/nav>/)?.[0].replace(/\r/g, ''));
     for (const [i, nav] of navs.entries()) same(nav, navs[0], `menu de ${pages[i]}`);
@@ -2872,6 +2875,90 @@ const TESTS = [
     await boot('agente.html', { storage: { [AGENT_KEY]: '{quebrado' } });
     await ready();
     assert(!$('#boot-error') && $('[data-answer="alone"]'), 'salvamento quebrado começa do começo');
+  }],
+  // ── Mesa de decisão
+  ['Mesa: as duas histórias, a folha própria e o texto que sai dela', async () => {
+    await boot('mesa.html');
+    await ready();
+    await noExternalRequests('mesa.html');
+    namedControls();
+    const press = (sel) => {
+      const el = $(sel);
+      assert(el && !el.disabled && el.getClientRects().length, `falta ${sel}`);
+      el.focus();
+      el.click();
+    };
+    assert(!/12%|8,4|8,5/.test(text('#mesa')), 'nada entrega a resposta antes da aposta');
+    press('[data-answer="total"][data-choice="0"]');
+    assert(/Você disse 75%\. Cai 12%: de 9,6 para 8,4 dias\./.test(text('[data-block="total"]')), text('[data-block="total"]'));
+    press('[data-answer="back"][data-choice="-1"]');
+    assert(/^Os mesmos 9,6 dias/.test(text('[data-block="back"]').trim()));
+    press('.btn[data-part="1"]');
+    assert(!/43|13,8/.test(text('#mesa')), 'o quadro só vem depois');
+    press('[data-answer="fast"][data-choice="0"]');
+    assert(/A entrega 34 de cada 100, e B entrega 43/.test(text('[data-block="fast"]')) && !/13,8/.test(text('#mesa')));
+    press('[data-answer="slow"][data-choice="0"]');
+    same($$('.ev-table tbody tr').length, 3);
+    press('.btn[data-part="2"]');
+    const score = () => $$('.dk-score b').map((b) => b.textContent).join();
+    same(score(), '9,6,8,4,7,1', 'hoje, e as duas mudanças do exemplo');
+    const put = (sel, v) => {
+      const el = $(sel);
+      el.focus();
+      el.value = v;
+      el.dispatchEvent(new (win().Event)(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
+    };
+    put('[data-step-id="3"] [data-name="days"]', '2,');
+    same(doc().activeElement.value, '2,', 'a vírgula no meio do número não some');
+    put('[data-step-id="3"] [data-name="days"]', '2,5');
+    same(score().slice(0, 3), '7,1');
+    put('[data-step-id="1"] [data-name="days"]', '');
+    assert(/^–,–,–$/.test(score()) && /de 0 a 250/.test(text('[data-step-id="1"] [data-err]')), `${score()} ${text('[data-step-id="1"] [data-err]')}`);
+    put('[data-step-id="1"] [data-name="days"]', '1');
+    put('[data-step-id="2"] [data-name="back"]', '100');
+    assert(/volta para sempre/.test(text('[data-step-id="2"] [data-err]')), 'diz qual etapa prende o pedido');
+    put('[data-step-id="2"] [data-name="back"]', '35');
+    put('[data-step-id="1"] [data-name="name"]', '<b>Entrada</b> & "cia"');
+    same($('[data-step-id="2"] [data-name="to"] option[value="1"]').textContent, '<b>Entrada</b> & "cia"', 'o nome novo aparece nas listas, como texto');
+    assert(!$('.dk li b'), 'e nunca vira marcação');
+    assert(/^RASCUNHO PARA CONVERSA/.test($('[data-memo]').textContent) && /voltam para <b>Entrada<\/b>/.test($('[data-memo]').textContent), $('[data-memo]').textContent);
+    press('[data-add-change]');
+    same($$('[data-change-id]').length, 3);
+    assert(!$('[data-add-change]'), 'três é o limite');
+    press('[data-remove-step="1"]');
+    assert(/mudou de destino/.test(lastToast().textContent), 'avisa quem voltava para lá');
+    lastToast().querySelector('button').click();
+    same($$('[data-step-id]').length, 4, 'desfazer devolve a etapa');
+    await until(() => saved(SHEET_KEY)?.steps?.length === 4, 'guardado');
+    press('#mesa > section > [data-advance], [data-block="desk"] [data-advance]');
+    same($('[data-exit]').getAttribute('href'), 'entrega.html#entrega-ficha', 'primeiro a ficha, que diz se dá para acreditar no número');
+    same(saved(DESK_KEY).done.join(), DESK_PARTS.join());
+    const mine = $('[data-step-id="1"] [data-name="name"]').value;
+    press('[data-restart]');
+    same(text('.rv-count'), 'Parte 1 de 3');
+    await reload();
+    same(saved(SHEET_KEY).steps[0].name, mine, 'rever a história não apaga a mesa');
+  }],
+  ['Mesa: outra aba não tira o cursor, folha quebrada não some, e cabe no celular', async () => {
+    const at = { at: 2, steps: [2, 2, 0], bets: { total: 0, back: 1, fast: 1, slow: 0 }, done: ['promessa', 'regua'], round: 0 };
+    await boot('mesa.html', { storage: { [DESK_KEY]: at, [SHEET_KEY]: { steps: [{ id: 1, name: 'Só minha', days: '4', back: 'x', to: 9 }], changes: 'lixo' } } });
+    await ready();
+    same([$$('[data-step-id]').length, $('[data-name="name"]').value].join(), '1,Só minha', 'o que presta fica');
+    const name = $('[data-name="name"]');
+    name.focus();
+    localStorage.setItem(SHEET_KEY, JSON.stringify({ steps: [{ id: 1, name: 'Da outra aba', days: '1', back: '0' }], changes: [] }));
+    win().dispatchEvent(new (win().StorageEvent)('storage', { key: SHEET_KEY }));
+    assert(doc().activeElement === name && name.value === 'Só minha', 'quem está escrevendo não perde o lugar');
+    name.blur();
+    win().dispatchEvent(new (win().StorageEvent)('storage', { key: SHEET_KEY }));
+    same($('[data-name="name"]').value, 'Da outra aba', 'fora do campo, acompanha');
+    for (const [width, height] of [[1366, 633], [375, 667], [335, 640]]) for (const part of [0, 1, 2]) {
+      await boot('mesa.html', { width, height, storage: { [DESK_KEY]: { ...at, at: part, steps: [2, 2, 1] } } });
+      await ready();
+      noOverflow();
+      if (width > 720) assert(doc().scrollingElement.scrollHeight <= height + 1, 'só a folha rola');
+      else for (const el of $$('.dk .field, .dk .btn, .dk-list .text-btn')) if (el.getClientRects().length) assert(el.getBoundingClientRect().height >= 30, `${el.id || el.textContent}: ${el.getBoundingClientRect().height}px`);
+    }
   }],
   ['página que juntou versões: busca tudo de novo e abre sozinha; se o defeito é outro, avisa', async () => {
     const forget = () => Object.keys(sessionStorage).filter((k) => k.startsWith('caderno:renovado')).forEach((k) => sessionStorage.removeItem(k));

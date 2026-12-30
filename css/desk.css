@@ -1,0 +1,44 @@
+/* Mesa de decisão: a folha é a das histórias; aqui ficam as barras do processo e a ferramenta. */
+
+.dk-bars { margin-top: 14px; }
+.dk-bar + .dk-bar { margin-top: 10px; }
+.ev-sheet .dk-bars .ev-label { margin-left: 0; }
+.dk-track { display: flex; height: 22px; border-radius: 5px; overflow: hidden; background: var(--stage); }
+.dk-track i { background: var(--ink-3); border-right: 2px solid var(--card); }
+.dk-track i.hot { background: var(--blue); }
+.dk-key { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 10px 0 0; padding: 0; list-style: none; font-size: 13.5px; color: var(--ink-2); }
+.dk-key li::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 3px; background: var(--ink-3); }
+.dk-key li.hot { color: var(--ink); font-weight: 700; }
+.dk-key li.hot::before { background: var(--blue); }
+
+.dk h3 { margin-top: 22px; }
+.dk-score { position: sticky; top: 0; z-index: 2; display: flex; gap: 8px; margin-top: 12px; padding: 6px 0; background: var(--card); }
+.ev-sheet .dk-score p { display: flex; flex: 1; align-items: baseline; gap: 7px; min-width: 0; margin: 0; padding: 6px 10px; border: 1.5px solid var(--line); border-radius: 10px; font-size: 13px; line-height: 1.2; }
+.dk-score b { font-family: var(--mono); font-size: 20px; }
+.dk-score .ok { border-color: var(--ok-ink); background: var(--ok-soft); }
+.dk-list { margin: 10px 0 0; padding: 0; list-style: none; }
+.dk-list li { display: grid; grid-template-columns: minmax(0, 1.7fr) 62px 98px minmax(0, 1fr) 118px auto; align-items: end; gap: 8px; padding: 10px 0; border-top: 1.5px solid var(--line-soft); }
+.dk-list li[data-change-id] { grid-template-columns: repeat(2, minmax(0, 1fr)) 96px 108px; }
+.dk-f { display: grid; gap: 3px; min-width: 0; font-size: 12.5px; font-weight: 700; color: var(--ink-2); }
+.dk-f .field { width: 100%; min-height: 36px; font-size: 14.5px; }
+.noback .to { visibility: hidden; }
+.dk-f.num .field { font-family: var(--mono); text-align: right; }
+.dk .field[aria-invalid="true"] { border-color: var(--pen-ink); }
+.dk-list .text-btn { min-height: 36px; }
+.ev-sheet .dk-err, .ev-sheet .dk-res { grid-column: 1 / -1; margin: 0; font-size: 14px; }
+.ev-sheet .dk-err { font-weight: 700; color: var(--pen-ink); }
+.dk-err:empty { display: none; }
+.dk-res { font-weight: 700; }
+.dk-help summary { min-height: 24px; margin-top: 10px; font-size: 13.5px; font-weight: 700; cursor: pointer; }
+.dk-help pre { margin: 8px 0 0; padding: 12px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--stage); font-family: var(--mono); font-size: 12.5px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dk-go { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+
+@media (max-width: 720px) {
+  .dk-list li, .dk-list li[data-change-id] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dk-f.wide { grid-column: 1 / -1; }
+  .noback .to { display: none; }
+  .dk-f .field, .dk-list .text-btn { min-height: 44px; }
+  .ev-sheet .dk-score { gap: 6px; }
+  .ev-sheet .dk-score p { flex-direction: column; align-items: flex-start; gap: 1px; padding: 5px 7px; font-size: 12px; }
+  .dk-f .field { scroll-margin-top: 80px; }
+}

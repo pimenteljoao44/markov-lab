@@ -113,7 +113,7 @@ export function isEnough(item, trail, storage = localStorage) {
 function firstOpen(isDone) {
   for (const phase of allPhases()) {
     for (const module of phase.modules) {
-      for (const item of module.items) if (countable(item) && !isDone(item)) return { phase, module, item };
+      for (const item of module.items) if (countable(item) && !isDone(item, module)) return { phase, module, item };
     }
   }
   return null;
@@ -123,9 +123,12 @@ function firstOpen(isDone) {
  * O primeiro item ainda aberto, na ordem da trilha: é a resposta para "o que eu faço agora?".
  * Primeiro o essencial de tudo; só depois volta para o que ficou por aprofundar (`deepen`). Sem isso, um
  * laboratório comprido prende a pessoa no mesmo lugar por semanas, mesmo com o resto da fase feito.
+ * Laboratório de um módulo que a pessoa já explicou também é aprofundar: um laboratório novo não pode puxar para trás
+ * quem já passou por ali.
  */
 export function nextStep(trail, storage = localStorage) {
-  const open = firstOpen((item) => isEnough(item, trail, storage));
+  const told = (module) => module.items.some((i) => i.kind === 'explica' && itemProgress(i, trail, storage) === 1);
+  const open = firstOpen((item, module) => isEnough(item, trail, storage) || (item.kind === 'lab' && told(module)));
   if (open) return { ...open, deepen: false };
   const rest = firstOpen((item) => itemProgress(item, trail, storage) === 1);
   return rest && { ...rest, deepen: true };

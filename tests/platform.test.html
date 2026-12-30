@@ -57,6 +57,9 @@ import { share, sharePair } from '../js/util.js';
 import { TIPS } from '../js/coach/tips.js';
 import { percentHints } from '../js/calc/hints.js';
 import { detour, edgeGeometry, bezierPoint, placeLabels, NODE_R } from '../js/components/geometry.js';
+import { average, evenBack, measure } from '../js/desk/engine.js';
+import * as DK from '../js/desk/story.js';
+import { SHEET_KEY, MAX_STEPS, example, parse, readSheet, loadSheet, saveSheet, results, removeStep, memo } from '../js/desk/sheet.js';
 import { GATE, STEPS, runPlan, solves, moveCheck } from '../js/agent/engine.js';
 import * as AG from '../js/agent/story.js';
 import { AGENT_KEY, AGENT_PARTS, EVEN, LAST_STEP as AG_LAST, createAgentStore, story as agentStory } from '../js/agent/state.js';
@@ -634,7 +637,7 @@ t('trilha: nenhum texto cita empresa', () => {
 });
 t('laboratórios: os prontos dizem onde guardam o progresso; os planejados não têm endereço', () => {
   const ready = Object.entries(LABS).filter(([, lab]) => lab.href);
-  same(ready.map(([id]) => id).join(), 'raciocinio,markov,llm,vetores,gradiente,agente');
+  same(ready.map(([id]) => id).join(), 'raciocinio,markov,llm,vetores,gradiente,mesa,agente');
   for (const [id, lab] of Object.entries(LABS)) {
     assert(lab.title && lab.blurb, `${id}: texto`);
     if (!lab.href) { assert(!lab.progress, `${id}: planejado não tem progresso`); continue; }
@@ -1435,6 +1438,98 @@ t('agente: fazer as três partes não joga na revisão os cartões de um módulo
   assert(!startedModules(none, m).has('agentes'), 'só apostar');
   assert(startedModules({ ...none, notes: { 'explica-agentes': 'porque' } }, m).has('agentes'), 'começar a explicar já é estudar');
 });
+// ── Mesa de decisão
+/** Pedidos andando um a um pelo processo: não conhece matriz nem fórmula. Devolve os dias de cada um. */
+function walkOrders(steps, n, r, hours = false) {
+  const out = [];
+  for (let k = 0; k < n; k++) {
+    let [i, days] = [0, 0];
+    while (i < steps.length) {
+      const s = steps[i];
+      if (hours && r() < (s.skip || 0)) { i++; continue; }
+      if (hours) do days += 1 / 8; while (r() >= 1 / (s.days * 8));
+      else days += s.days;
+      i = r() < s.back ? s.to : i + 1;
+    }
+    out.push(days);
+  }
+  return out;
+}
+const meanOf = (list) => list.reduce((a, b) => a + b, 0) / list.length;
+t('mesa: a média é a de pedidos andando um a um, e as três réguas também', () => {
+  const r = mulberry32(77);
+  const other = [{ days: 0.5, back: 0, to: 0 }, { days: 3, back: 0.2, to: 1 }, { days: 2, back: 0.1, to: 0 }, { days: 0, back: 0, to: 0 }, { days: 15, back: 0, to: 0 }];
+  for (const steps of [DK.PROCESS, other]) assert(Math.abs(meanOf(walkOrders(steps, 60000, r)) - average(steps).mean) < 0.12, 'média');
+  const half = DK.PROCESS.map((s, i) => (i === DK.WAIT ? { ...s, days: 2.5 } : s));
+  const skip = DK.PROCESS.map((s, i) => (i === DK.WAIT ? { ...s, skip: 0.5 } : s));
+  for (const steps of [DK.PROCESS, half, skip]) {
+    const list = walkOrders(steps, 24000, r, true).sort((a, b) => a - b);
+    const m = measure(steps, 5);
+    assert(Math.abs(meanOf(list) - m.mean) < 0.15, `média ${meanOf(list)} e ${m.mean}`);
+    assert(Math.abs(list.filter((d) => d <= 5 + 1e-9).length / list.length - m.within) < 0.012, 'até 5 dias');
+    assert(Math.abs(list[Math.floor(0.9 * list.length)] - m.slow) < 0.4, `os 10 mais lentos: ${list[Math.floor(0.9 * list.length)]} e ${m.slow}`);
+  }
+  assert(Math.abs(average(DK.PROCESS).mean - measure(DK.PROCESS, 5).mean) < 1e-9, 'as duas contas da média são a mesma');
+  same(average([{ days: 1, back: 1, to: 0 }]), null, 'volta para sempre: não há média');
+  same(average([{ days: 0, back: 0, to: 0 }]).mean, 0);
+});
+t('mesa: o que a história afirma, com a conta refeita por fora', () => {
+  const plain = (html) => html.replace(/<[^>]+>/g, '');
+  const today = 2 / 0.65 + 6.5;
+  same(plain(DK.totalSays), 'Cai 12%: de 9,6 para 8,4 dias.');
+  assert(Math.round(100 * (1 - (1.23 / 0.65 + 6.5) / today)) === 12 && Math.round((100 * (1 / 0.65)) / today) === 16, '12% e 16% do caminho');
+  assert(Math.abs(1.23 / (1 - 0.6) + 6.5 - today) < 0.05, 'com 60 voltando, empata');
+  assert(/9,6 dias/.test(plain(DK.backSays)) && /somam 8,5\..*dá 9,6/.test(DK.whySum));
+  const even = evenBack(DK.PROCESS, DK.CHECK, 0.23);
+  assert(Math.abs(even - (1 - (1.23 * 0.65) / 2)) < 1e-6, `empate em ${even}`);
+  // Uma etapa economiza no máximo o tempo que se passa nela, enquanto a volta não muda. Mudou, a frase não vale: por isso ela traz a condição.
+  const base = average(DK.PROCESS);
+  DK.PROCESS.forEach((s, i) => {
+    const gone = average(DK.PROCESS.map((x, k) => (k === i ? { ...x, days: 0 } : x)));
+    assert(base.mean - gone.mean <= base.perStep[i] + 1e-9, s.name);
+  });
+  const fewer = average(DK.PROCESS.map((x, k) => (k === DK.CHECK ? { ...x, days: 0, back: 0 } : x)));
+  assert(base.mean - fewer.mean > base.perStep[DK.CHECK] + 0.3, 'fora da condição, falha');
+  assert(/nada mais muda.*altera quantos voltam/.test(DK.sliceWhen));
+  same(DK.PLAN_ROWS.map((x) => x.slice(1).join('/')).join(' '), '9,6/21/17,0 7,1/34/12,1 7,1/43/13,8');
+  assert(DK.plans.skip.within > DK.plans.half.within && DK.plans.half.slow < DK.plans.skip.slow && DK.plans.halfFar.within > DK.plans.skipFar.within, 'o vencedor muda com a régua e com o prazo');
+  assert(/em até 5 dias ganha B; em até 10, ganha A, com 81 contra 79/.test(DK.deadline) && /4,6 dias/.test(DK.whoWins));
+  for (const options of [DK.TOTAL, DK.BACK, DK.FAST, DK.SLOW]) assert(options.filter((o) => o.right).length === 1 && options.every((o) => o.reply.length > 4), 'uma certa, e todas com retorno');
+});
+t('mesa/folha: vírgula, limites, folha corrompida e etapa tirada', () => {
+  same([parse('1,5', 250), parse(' .5 ', 250), parse('0', 100), parse('', 9), parse('-1', 9), parse('1e3', 9999), parse('251', 250), parse('abc', 9)].join(), '1.5,0.5,0,NaN,NaN,NaN,NaN,NaN');
+  const ex = example();
+  const r = results(ex);
+  assert(Math.abs(r.today - 9.577) < 0.001 && Math.abs(r.changes[0].mean - 8.392) < 0.001 && r.changes[0].even === 60, JSON.stringify(r.changes));
+  for (const raw of [null, 7, [], {}, { steps: [] }, { steps: 'x' }]) same(readSheet(raw).steps.length, 4, `volta ao exemplo: ${JSON.stringify(raw)}`);
+  const mended = readSheet({ steps: [{ id: 1, name: 'Minha etapa', days: '2', back: '10', to: 99, source: 'sei' }, { id: 1, name: 7, days: 3, back: '0', to: 1, source: 'medi' }, 'lixo'], changes: [{ id: 1, step: 44, days: '1', back: '0', what: 'x' }] });
+  same([mended.steps.length, mended.steps[0].name, mended.steps[0].to, mended.steps[0].source, mended.steps[1].id, mended.steps[1].days, mended.steps[1].source, mended.changes[0].step].join(), '2,Minha etapa,0,chutei,2,,medi,1', 'o pedaço ruim é consertado, o resto fica');
+  same(readSheet({ steps: Array.from({ length: 20 }, (_, i) => ({ id: i + 1, name: 'e', days: '1', back: '0' })) }).steps.length, MAX_STEPS);
+  assert(results({ ...ex, steps: ex.steps.map((s) => ({ ...s, back: '100' })) }).loop, 'todos voltando sempre');
+  same(results({ ...ex, steps: ex.steps.map((s, i) => (i ? s : { ...s, days: '' })) }).today, null, 'falta número: traço, e não o último bom');
+  const { sheet, moved } = removeStep(ex, 1);
+  same([sheet.steps.length, sheet.steps[0].to, moved.join()].join(), '3,2,Análise de crédito', 'quem voltava para a etapa tirada muda de destino, e a tela avisa');
+  same(removeStep(ex, 2).sheet.changes.length, 1, 'a mudança naquela etapa sai junto');
+  const store = memory();
+  assert(saveSheet(ex, store) && loadSheet(store).steps.length === 4 && !saveSheet(ex, { setItem() { throw new Error('cheio'); } }));
+  store.setItem(SHEET_KEY, '{quebrado');
+  same(loadSheet(store).steps.length, 4);
+});
+t('mesa/texto: diz que é rascunho, de onde saiu cada número, e não esconde o que falta', () => {
+  const ex = example();
+  const text = memo(ex, '2026-12-30');
+  assert(text.startsWith('EXEMPLO INVENTADO, não é o nosso processo, 30/12/2026'), text.slice(0, 60));
+  const mine = { ...ex, touched: true };
+  const lines = memo(mine, '2026-12-30');
+  assert(lines.startsWith('RASCUNHO PARA CONVERSA') && /perto de 10 dias/.test(lines) && !/9,6/.test(lines), 'com chute, dias inteiros');
+  assert(/perto de 8 dias, se os que voltam não aumentarem\. Com 60 de cada 100 voltando, o ganho some/.test(lines), lines);
+  same((lines.match(/Custo: falta pedir\. Quem faz: falta definir\./g) || []).length, 2, 'campo vazio aparece como falta');
+  const sure = { ...mine, steps: ex.steps.map((s) => ({ ...s, source: 'medi' })) };
+  assert(/inteiro, contando as voltas: 9,6 dias/.test(memo(sure, '2026-12-30')) && /\(medi\)/.test(memo(sure, '2026-12-30')));
+  const tiny = { ...mine, changes: [{ ...ex.changes[0], days: '0,9' }] };
+  assert(/Diferença pequena demais para estes números/.test(memo(tiny, '2026-12-30')), memo(tiny, '2026-12-30'));
+  assert(/voltaria para sempre/.test(memo({ ...mine, steps: ex.steps.map((s) => ({ ...s, back: '100' })) }, '2026-12-30')));
+});
 t('envelopes/estado: não se pula adiante, a aposta não muda depois, e salvamento estranho não quebra', () => {
   const storage = memory();
   const s = createEnvelopeStore(storage, 5);
@@ -2006,6 +2101,17 @@ t('sessão/próximo passo: anda com o essencial e volta para aprofundar no fim, 
   const last = nextStep(loadTrail(all), all);
   same(`${last.item.id} ${last.deepen}`, 'lab-markov true', 'o que ficou por aprofundar volta no fim');
 });
+t('sessão/próximo passo: laboratório novo num módulo já explicado não puxa a pessoa para trás', () => {
+  // Quem fez as fases 0 e 1 antes de existir a mesa: tudo marcado e explicado, menos os laboratórios.
+  const before = allPhases().slice(0, 2).flatMap((p) => p.modules.flatMap((m) => m.items));
+  const notes = Object.fromEntries(before.filter((i) => i.kind === 'explica').map((i) => [i.id, DONE_NOTE]));
+  const storage = memory({ [TRAIL_KEY]: { checks: before.map((i) => i.id), notes } });
+  const next = nextStep(loadTrail(storage), storage);
+  same([next.phase.num, next.deepen].join(), '2,false', `foi para ${next.item.id}`);
+  delete notes['explica-promessas'];
+  const open = memory({ [TRAIL_KEY]: { checks: before.map((i) => i.id), notes } });
+  same(nextStep(loadTrail(open), open).item.id, 'lab-mesa', 'sem ter explicado, o laboratório é o próximo');
+});
 t('sessão/plano: revisar, próximo passo e explicar, com um só passo de agora', () => {
   const storage = memory();
   const trail = loadTrail(storage);
@@ -2024,7 +2130,7 @@ t('sessão/plano: revisar, próximo passo e explicar, com um só passo de agora'
 t('sessão/saídas: o laboratório leva a explicar; depois de explicado, ao próximo passo, nunca a ele mesmo', () => {
   same(afterLab('vetores', memory()).href, 'index.html#item=explica-vetores');
   const told = memory({ [TRAIL_KEY]: { checks: [], notes: { 'explica-processos': DONE_NOTE } } });
-  same(afterLab('markov', told).href, 'index.html', 'o próximo passo seria ele mesmo: volta à trilha');
+  same(afterLab('markov', told).href, 'index.html#item=khan-estatistica', 'já explicou: segue adiante, sem voltar ao laboratório');
   same(onward(memory()).href, 'markov.html');
   const module = allPhases().flatMap((p) => p.modules);
   for (const id of Object.keys(LABS).filter((id) => LABS[id].href)) assert(module.some((m) => m.items.some((i) => i.lab === id)), `${id} está na trilha`);

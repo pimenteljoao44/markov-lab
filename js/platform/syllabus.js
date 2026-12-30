@@ -122,6 +122,7 @@ export const PHASES = [
         problem: 'Um fornecedor anuncia "redução de 77% no tempo de análise". O que você pergunta antes de repetir esse número para a diretoria?',
         use: 'chegar à reunião com o fornecedor sabendo separar medição de propaganda.',
         items: [
+          lab('mesa'),
           entrega('entrega-ficha', 'Ficha de avaliação de uma métrica anunciada', 'Para um número real que você recebeu: quem mediu, em quantos casos, contra qual linha de base, em cliente identificável ou não, e o que acontece quando o modelo erra.'),
           explica('explica-promessas', 'O que separa um resultado medido de uma estimativa do próprio fornecedor, e por que essa diferença muda a decisão de compra?'),
         ],
