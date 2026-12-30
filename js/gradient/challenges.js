@@ -96,10 +96,10 @@ export const GRAD_CHALLENGES = [
     id: 'explode',
     title: 'Faça o treino explodir',
     desc: `Longe do fundo, aumente a taxa até o erro subir ${CLIMBS} passos seguidos.`,
-    hints: ['Se cada pulo cai mais longe do fundo que o anterior, o erro só cresce.', 'Passe de 0,2. Se a bola já estiver parada no fundo, aperte Recomeçar: lá a inclinação é zero, e taxa nenhuma a move.'],
+    hints: ['Se cada pulo cai mais longe do fundo que o anterior, o erro acaba crescendo.', 'Passe de 0,2. Se a bola já estiver no fundo, aperte Recomeçar: ali a inclinação é quase zero, e o erro sobe devagar ou nem sobe. De longe se vê logo.'],
     check: (ctx) => {
       const n = climbs(ctx);
-      return { done: n >= CLIMBS || ctx.d.blown, progress: Math.max(0.05, Math.min(1, n / CLIMBS)), live: n ? `o erro subiu ${n} ${n === 1 ? 'vez seguida' : 'vezes seguidas'}` : ctx.d.arrived ? 'a bola está parada no fundo: aperte Recomeçar' : 'o erro ainda não está subindo' };
+      return { done: n >= CLIMBS || ctx.d.blown, progress: Math.max(0.05, Math.min(1, n / CLIMBS)), live: n ? `o erro subiu ${n} ${n === 1 ? 'vez seguida' : 'vezes seguidas'}` : ctx.d.arrived ? 'a bola já está no fundo, e dali o erro quase não sobe: aperte Recomeçar' : 'o erro ainda não está subindo' };
     },
     success: 'O modelo não ficou “burro” e os dados não mudaram: o passo é que ficou maior que a ladeira. Quando alguém disser que o treino divergiu, a primeira pergunta é qual foi a taxa.',
   },

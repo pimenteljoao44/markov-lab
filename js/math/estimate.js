@@ -323,17 +323,18 @@ function unifySpellings(sequences) {
 }
 
 /** Conta transições e estima P̂ᵢⱼ = nᵢⱼ / Σₖ nᵢₖ (máxima verossimilhança). */
-export function estimateChain(rawSequences, { maxStates = MAX_STATES } = {}) {
+export function estimateChain(rawSequences, { maxStates = MAX_STATES, always = [] } = {}) {
   const { sequences, respelled } = unifySpellings(rawSequences);
   const freq = new Map();
   for (const seq of sequences) for (const t of seq) freq.set(t, (freq.get(t) || 0) + 1);
 
-  // Estados demais: mantém os mais frequentes e junta o resto em "Outros".
+  // Estados demais: mantém os mais frequentes, e os de `always`, e junta o resto em "Outros".
   let merged = [];
   const keep = new Set(freq.keys());
   if (freq.size > maxStates) {
-    const sorted = [...freq.entries()].sort((a, b) => b[1] - a[1]);
-    merged = sorted.slice(maxStates - 1).map(([t]) => t);
+    const sure = always.filter((t) => freq.has(t));
+    const sorted = [...freq.entries()].filter(([t]) => !sure.includes(t)).sort((a, b) => b[1] - a[1]);
+    merged = sorted.slice(maxStates - 1 - sure.length).map(([t]) => t);
     merged.forEach((t) => keep.delete(t));
   }
   const nameOf = (t) => (keep.has(t) ? t : 'Outros');

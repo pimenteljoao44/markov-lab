@@ -1,5 +1,5 @@
 // Ponto de entrada do laboratório "Do Markov ao LLM": estado, componentes, ações e salvamento.
-import { createLlmStore, corpusOf, writtenTokens, sanitizeSettings, randomSeed, MAX_GENERATED } from './state.js';
+import { createLlmStore, corpusOf, keepRun, writtenTokens, sanitizeSettings, randomSeed, MAX_GENERATED } from './state.js';
 import { step, generate, distribution } from './sampling.js';
 import { nextCounts } from './ngram.js';
 import { CORPORA, CUSTOM_CORPUS } from './corpus.js';
@@ -61,11 +61,8 @@ function runSentence() {
   const s = store.get();
   store.rewind();
   const steps = generate(s.derived.model, s.derived.prompt, s.settings, store.rand, MAX_GENERATED);
-  update((st) => {
-    st.steps = steps;
-    if (st.settings.temperature === 0) st.flags.coldRuns++;
-    if (st.settings.temperature >= 1.5) st.flags.hotRuns++;
-  }, 'text');
+  update((st) => (st.steps = steps), 'text');
+  update(keepRun, 'runs'); // depois da conta: a medida de cópia já é a desta frase
 }
 
 /** A pessoa faz o papel do sorteio: escolhe um token entre os que estão valendo. */

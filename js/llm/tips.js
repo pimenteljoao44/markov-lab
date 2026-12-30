@@ -75,7 +75,7 @@ export const LLM_TIPS = {
     topic: 'O sorteio',
     title: 'Temperatura zero',
     body: () => `<p>Com temperatura 0 não há sorteio: vence sempre o token mais provável. A mesma entrada produz sempre a mesma saída, e a semente deixa de importar.</p>
-      <p>O preço é a repetição: o modelo passa a escrever sempre a frase mais comum, mesmo quando ela não é a melhor.</p>`,
+      <p>O preço é a repetição: a cada passo vence o token mais provável, e a saída é sempre a mesma. O melhor passo a passo não garante a melhor frase: às vezes o modelo anda em círculo.</p>`,
   },
   topk: {
     topic: 'O sorteio',
@@ -87,7 +87,7 @@ export const LLM_TIPS = {
     topic: 'O sorteio',
     title: 'Top-p (núcleo)',
     body: ({ s, d }) => `<p>O <mark>top-p</mark> mantém o menor grupo de tokens cuja chance somada chega a p. ${s.settings.topP < 1 ? `Com p = ${num(s.settings.topP, 2)}, ficaram ${d.kept} de ${d.dist.length} tokens.` : 'Em 1, nada é cortado.'}</p>
-      <p>O corte se adapta: quando o modelo tem certeza, sobram um ou dois tokens; quando está em dúvida, sobram muitos. Ele tira a cauda de opções improváveis, que é de onde vêm os absurdos.</p>`,
+      <p>O corte se adapta: quando o modelo tem certeza, sobram um ou dois tokens; quando está em dúvida, sobram muitos. Ele tira a cauda de opções improváveis, de onde vem parte dos absurdos. Outra parte vem da janela curta ou de um contexto nunca visto, e essa o top-p não conserta.</p>`,
   },
   semente: {
     topic: 'O sorteio',
@@ -119,7 +119,7 @@ export const LLM_TIPS = {
   recitar: {
     topic: 'Onde o modelo falha',
     title: 'Recitar ou generalizar',
-    body: ({ s, d }) => `<p>Com janela pequena, o modelo mistura pedaços de frases diferentes: generaliza, e às vezes erra. Com janela grande e pouco texto, só resta um caminho em cada ponto: ele <mark>recita</mark> o que leu.</p>
+    body: ({ s, d }) => `<p>Com janela pequena, o modelo mistura pedaços de frases diferentes: generaliza, e às vezes erra. Com janela grande e pouco texto, em muitos pontos resta um caminho só, e ele <mark>recita</mark> trechos do que leu. Onde ainda há bifurcação, ele emenda pedaços de frases diferentes.</p>
       <p>${d.copied === null ? 'Gere uma frase para medir.' : `No texto gerado agora, ${pct(d.copied, 0)} das janelas de 4 tokens são cópia do original (contexto de ${s.settings.order}).`}</p>`,
   },
   explosao: {

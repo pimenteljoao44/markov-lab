@@ -229,7 +229,7 @@ export class Trail {
         const card = TERMS.find((c) => c.id === p.card);
         const study = studyLink(card);
         return `<li><label><input type="checkbox" data-point="${p.id}" ${on ? 'checked' : ''}><span>${escapeHtml(p.text)}</span></label>
-          ${on ? '' : `<details><summary>Rever este ponto</summary><p>${escapeHtml(card.a)}</p><a href="${escapeHtml(study.href)}">Estudar isto</a></details>`}</li>`;
+          ${on ? '' : `<details><summary>Rever este ponto</summary><p><b>${escapeHtml(card.q)}</b></p><p>${escapeHtml(card.a)}</p><a href="${escapeHtml(study.href)}">Estudar isto</a></details>`}</li>`;
       })
       .join('');
     const verdict = n === points.length ? 'Todos os pontos estão aí. Esta você já sabe explicar.' : `${n} de ${points.length} pontos. Acrescente na resposta o que faltou, com as suas palavras.`;

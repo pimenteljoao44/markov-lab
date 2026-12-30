@@ -1,6 +1,7 @@
 // Construção e validação de cadeias. Tudo que entra por arquivo, link ou colagem passa por aqui.
 import { PALETTE, MAX_STATES, autoLayout } from '../util.js';
 import { sanitizeMeta } from '../vocab.js';
+import { sanitizeOrigin } from './origin.js';
 
 let seq = 0;
 
@@ -47,5 +48,6 @@ export function sanitizeChain(obj) {
     };
   });
   const matrix = obj.matrix.map((r) => r.map((v) => (Number.isFinite(+v) && +v >= 0 ? +v : 0)));
-  return { meta: sanitizeMeta(obj.meta), states, matrix };
+  const origin = sanitizeOrigin(obj.origin);
+  return { meta: sanitizeMeta(obj.meta), states, matrix, ...(origin && { origin }) };
 }

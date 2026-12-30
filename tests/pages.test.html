@@ -680,9 +680,24 @@ const TESTS = [
     assert(/Mesma entrada/.test(text('.ch-title h3')), text('.ch-title h3'));
     slide('temperature', 0);
     $('[data-run]').click();
-    assert(/1 frase gerada de 2/.test(text('[data-live]')), text('[data-live]'));
+    assert(/1 de 2: agora troque a semente/.test(text('[data-live]')), text('[data-live]'));
+    $('[data-run]').click();
+    assert(!$('.ch-num.done'), 'gerar de novo sem trocar a semente não conclui');
     $('[data-seed]').click();
     await until(() => $('.ch-num.done'), 'o desafio ficar concluído');
+  }],
+  ['LLM: a ficha diz o que contou: começo de frase não é "a palavra apareceu"', async () => {
+    await boot('llm.html');
+    await ready();
+    const type = (value) => {
+      $('#gen-text input').value = value;
+      $('#gen-text input').dispatchEvent(new (win().Event)('input', { bubbles: true }));
+    };
+    $$('[data-order], [data-setting="order"] button').find((b) => b.textContent.trim() === '2').click();
+    type('o');
+    await until(() => /depois o\./.test(text('#panel-context')), 'a ficha');
+    assert(/começo de frase, depois o\. Ele apareceu 24 vezes/.test(text('#panel-context')), text('#panel-context'));
+    assert(/“Outros”, que aqui são \d+% do texto|Volte para contexto de 1/.test(text('#panel-bridge')), text('#panel-bridge'));
   }],
   ['LLM: a ponte abre o modelo como cadeia no Laboratório de Markov', async () => {
     await boot('llm.html');

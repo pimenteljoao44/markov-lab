@@ -4,6 +4,7 @@ import { escapeHtml, renderTex, pct, num, keepFocus } from '../util.js';
 import { htmlVocab } from '../vocab.js';
 import { helpDot } from '../coach/api.js';
 import { LEVELS } from '../levels/index.js';
+import { comebackText } from '../models/answers.js';
 import { isPiHidden, activeChallenge } from '../challenges/definitions.js';
 
 const dot = (st) => `<i class="dot" style="background:${st.color}"></i>`;
@@ -56,7 +57,7 @@ export class InsightPanel {
     parts.push(`<header class="card-head"><h2>Diagnóstico</h2></header><p class="card-sub">Abra cada item para ver o porquê.</p>`);
     if (!d.allRowsOk) {
       const bad = d.rowStatus.map((st, i) => (st !== 'ok' ? escapeHtml(S[i].label) : null)).filter(Boolean);
-      parts.push(`<div class="note-warn">${bad.join(', ')}: a linha não soma 1. O diagnóstico abaixo usa os valores divididos pela soma da linha.</div>`);
+      parts.push(`<div class="note-warn">${bad.join(', ')}: a linha não soma 1. O diagnóstico abaixo usa os valores divididos pela soma da linha.${d.deadEnds.length ? ' Linha vazia conta como estado sem saída: quem está nele fica parado.' : ''}</div>`);
     }
 
     // Irredutibilidade
@@ -87,7 +88,7 @@ export class InsightPanel {
       perWhy =
         p === 1
           ? `<p>Os retornos a um estado acontecem em tamanhos de passo sem divisor comum (um único self-loop já garante isso). Sem ritmo fixo, a distribuição “assenta”.</p>`
-          : `<p>Os retornos só acontecem em múltiplos de <b>${p}</b> ${v.steps}. Os potes andam em ondas e μ₀Pᵗ fica girando sem convergir, embora π exista como média no tempo.</p>
+          : `<p>Os retornos só acontecem em múltiplos de <b>${p}</b> ${v.steps}. Começando num estado só, os potes andam em ondas e μ₀Pᵗ fica girando sem convergir. π existe como média no tempo.</p>
              <p>Dica: qualquer P(i,i) > 0 quebra o ritmo.</p>`;
     } else {
       const closed = d.classes.filter((c) => c.closed);
@@ -119,16 +120,17 @@ export class InsightPanel {
     const hidden = isPiHidden(s);
     if (d.stationary) {
       // Com π escondida por um desafio, nada na ficha pode entregá-la: nem a dica do mouse, nem o tamanho da barra.
-      const back = (i) => (d.stationary[i] > 1e-9 ? `${num(1 / d.stationary[i], 2)} ${v.steps}` : 'pode nunca voltar');
+      const plain = { ...v, b: v.lab };
+      const back = (i) => comebackText(plain, d.effective, i).replace(/<\/?mark>/g, '');
       const bars = S.map(
-        (st, i) => `<div class="pi-row" ${hidden ? '' : `title="Tempo médio para voltar a ${escapeHtml(st.label)}: ${back(i)}"`}>
+        (st, i) => `<div class="pi-row" ${hidden ? '' : `title="${back(i)}"`}>
           <span class="lab">${dot(st)}${escapeHtml(st.label)}</span>
           <div class="pi-bar"><div class="pi-fill" style="width:${hidden ? 0 : (d.stationary[i] * 100).toFixed(2)}%;background:${st.color}"></div></div>
           <span class="pi-val">${hidden ? '?' : num(d.stationary[i], 3)}</span></div>`
       ).join('');
       parts.push(`<div class="block-title"><h3>Equilíbrio π ${helpDot('pi', 'Explicar o equilíbrio')}</h3><span class="tex" data-tex="\\pi P = \\pi,\\ \\textstyle\\sum_i \\pi_i = 1"></span></div>
         <div class="pi-bars ${hidden ? 'pi-hidden' : ''}">${bars}${hidden ? `<div class="reveal-wrap"><button class="btn btn-sm" data-reveal>Mostrar π mesmo assim</button></div>` : ''}</div>
-        <p class="note">Em π, o que entra em cada estado é igual ao que sai. ${d.isErgodic ? '' : d.isIrreducible ? 'Como a cadeia é periódica, π é a fração média de tempo, não um limite.' : 'Única porque só há uma classe fechada; transitórios recebem 0.'} ${hidden ? '' : `Passe o mouse numa barra para ver o tempo médio de volta ${helpDot('return-time', 'Explicar o tempo de volta')}.`}</p>`);
+        <p class="note">Em π, o que entra em cada estado é igual ao que sai. ${d.isErgodic ? '' : d.isIrreducible ? 'Como a cadeia é periódica, π é a fração média de tempo, não um limite.' : 'Única porque só há uma classe fechada; transitórios recebem 0.'} ${hidden ? '' : `Passe o mouse numa barra para ver quanto demora a volta ${helpDot('return-time', 'Explicar o tempo de volta')}.`}</p>`);
     } else if (d.closedStationary.length > 1) {
       const blocks = d.closedStationary
         .map((cs) => {

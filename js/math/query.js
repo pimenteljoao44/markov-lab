@@ -51,3 +51,28 @@ export function hittingStats(P, target) {
   }
   return { prob, mean, returnProb: Math.min(1, returnProb), returnMean };
 }
+
+/**
+ * A volta de quem de fato saiu. `hittingStats` conta também quem ficou parado, que "volta" em 1 passo sem ter ido a lugar
+ * nenhum; aqui só entra quem foi para outro estado.
+ * prob: chance de voltar um dia; mean: passos até voltar, contados do último passo no estado; stay: passos seguidos nele.
+ */
+export function comebackStats(P, i) {
+  const keep = P[i][i];
+  if (keep >= ONE) return { leaves: false, prob: null, mean: null, stay: Infinity };
+  const { returnProb, returnMean } = hittingStats(P, i);
+  const sure = returnProb >= ONE;
+  return {
+    leaves: true,
+    prob: sure ? 1 : Math.max(0, (returnProb - keep) / (1 - keep)),
+    mean: sure ? (returnMean - keep) / (1 - keep) : Infinity,
+    stay: 1 / (1 - keep),
+  };
+}
+
+/** Dos que chegam em j vindos de outro estado, que parte saiu de cada um. Null quando ninguém chega de fora. */
+export function arrivalsFrom(P, mu, j) {
+  const flow = P.map((row, i) => (i === j ? 0 : mu[i] * row[j]));
+  const total = flow.reduce((a, b) => a + b, 0);
+  return total > 1e-12 ? flow.map((x) => x / total) : null;
+}

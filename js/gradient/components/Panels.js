@@ -48,7 +48,7 @@ export class StepPanel {
       <div class="card-head"><h2>A conta do próximo passo ${help('gradiente', 'Explicar o gradiente')}</h2></div>
       <p class="card-sub">novo valor = valor − taxa × inclinação ${help('taxa', 'Explicar a taxa de aprendizado')}</p>
       ${d.blown ? '<p class="gr-read bad">Os números ficaram grandes demais: o treino explodiu. Diminua a taxa e recomece.</p>' : rows}
-      ${d.blown ? '' : `<p class="card-sub">O erro vai de <b>${n(d.loss)}</b> para <b>${n(d.nextLoss)}</b>${d.nextLoss > d.loss + 1e-9 ? ': <b>sobe</b>, porque o passo pula o fundo' : d.arrived ? ': a bola já parou' : ''}.</p>`}
+      ${d.blown ? '' : `<p class="card-sub">O erro vai de <b>${n(d.loss)}</b> para <b>${n(d.nextLoss)}</b>${d.nextLoss > d.loss + 1e-9 ? ': <b>sobe</b>, porque o passo pula o fundo' : d.arrived ? ': a bola já está perto do fundo, e o erro quase não muda mais' : ''}.</p>`}
       ${d.line && !d.blown ? `<details ${open ? 'open' : ''}><summary>De onde vem a inclinação</summary>${this.table(d)}</details>` : ''}`;
     keepFocus(this.el, () => (this.el.innerHTML = html));
   }
@@ -61,7 +61,7 @@ export class StepPanel {
     return `<table class="gr-table"><thead><tr><th scope="col">itens</th><th scope="col">levou</th><th scope="col">a reta diz</th><th scope="col">errou</th><th scope="col">errou × (itens − ${MEAN_ITEMS})</th></tr></thead>
       <tbody>${list.map((o) => `<tr><td>${o.items}</td><td>${o.minutes}</td><td>${n(o.said, 1)}</td><td>${n(o.miss, 1)}</td><td>${n(o.miss * o.arm, 1)}</td></tr>`).join('')}
       <tr class="sum"><th scope="row" colspan="3">média</th><td>${n(avg((o) => o.miss))}</td><td>${n(avg((o) => o.miss * o.arm))}</td></tr></tbody></table>
-      <p class="card-sub">Vezes 2 (vem do quadrado do erro): inclinação em a = <b>${n(d.grad[0])}</b>${two ? `, em b = <b>${n(d.grad[1])}</b>` : ''}. ${two ? 'Para b, vale a coluna “errou”; para a, a última: um pedido longe do médio puxa mais.' : 'Um pedido longe do médio puxa mais.'}</p>`;
+      <p class="card-sub">Vezes 2 (vem do quadrado do erro): inclinação em a = <b>${n(d.grad[0])}</b>${two ? `, em b = <b>${n(d.grad[1])}</b>` : ''}. ${two ? 'Para b, vale a coluna “errou”; para a, a última: com o mesmo erro, um pedido mais longe do médio puxa mais.' : 'Com o mesmo erro, um pedido mais longe do médio puxa mais.'}</p>`;
   }
 }
 

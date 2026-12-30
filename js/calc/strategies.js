@@ -334,7 +334,10 @@ function divByParts({ A: D, B: d, pa }, whole) {
     const q1 = `Quantas vezes ${n(d)} cabe em ${n(from)}?${count}`;
     steps.push({
       eq: `${n(times)} × ${n(d)} = ${n(product)}`,
-      say: `${n(d)} cabe ${n(times)} ${plural(times, 'vez', 'vezes')} em ${n(from)}, porque ${n(times)} × ${n(d)} = ${n(product)}.`,
+      // Fora das unidades, a quantidade é redonda: sem dizer que a seguinte passa, a frase pareceria a resposta inteira.
+      say: p10.i
+        ? `Em ${FULL[p10.i].split(':')[0]}, ${n(d)} cabe ${n(times)} ${plural(times, 'vez', 'vezes')} em ${n(from)}: ${n(times)} × ${n(d)} = ${n(product)}, e ${n(times + 10 ** p10.i)} × ${n(d)} = ${n((times + 10 ** p10.i) * d)} já passa.`
+        : `${n(d)} cabe ${n(times)} ${plural(times, 'vez', 'vezes')} em ${n(from)}, porque ${n(times)} × ${n(d)} = ${n(product)}.`,
       ask: { q: q1, blind: k ? `Quantas vezes ${n(d)} cabe no que falta?${count}` : q1, answer: times },
       hold: [...(k ? [n(before)] : []), n(times), ...rest],
       part,

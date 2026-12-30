@@ -7,12 +7,15 @@ export const offBy = (guess, real) => (real ? Math.abs(guess - real) / Math.abs(
 const percent = (x) => (x < 0.01 ? 'menos de 1%' : `${Math.round(x * 100)}%`);
 
 /** "16% abaixo", "3 vezes maior": como se diria numa conversa. */
+/** "4 vezes" quando é exato, "cerca de 4 vezes" quando é arredondado: os dois números estão na tela, e dá para conferir. */
+const times = (x) => `${Number.isInteger(x) ? '' : 'cerca de '}${Math.round(x)} vezes`;
+
 export function describeGuess(guess, real) {
   if (guess === real) return 'Na mosca.';
   if (Math.sign(guess) !== Math.sign(real) && guess) return 'O tamanho é outra história: o sinal ficou trocado.';
   const [g, r] = [Math.abs(guess), Math.abs(real)];
-  if (g >= 3 * r) return `Seu palpite foi ${Math.round(g / r)} vezes o resultado.`;
-  if (!g || r >= 3 * g) return g ? `O resultado é ${Math.round(r / g)} vezes o seu palpite.` : 'O resultado não é zero.';
+  if (g >= 3 * r) return `Seu palpite foi ${times(g / r)} o resultado.`;
+  if (!g || r >= 3 * g) return g ? `O resultado é ${times(r / g)} o seu palpite.` : 'O resultado não é zero.';
   return `Seu palpite ficou ${percent(offBy(guess, real))} ${g > r ? 'acima' : 'abaixo'}.`;
 }
 

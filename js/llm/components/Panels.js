@@ -3,7 +3,7 @@
 import { escapeHtml, pct, num, keepFocus } from '../../util.js';
 import { BOS } from '../ngram.js';
 import { corpusOf } from '../state.js';
-import { bridgeUrl, BRIDGE_STATES } from '../bridge.js';
+import { bridgeUrl, bridgeCut } from '../bridge.js';
 
 const help = (tip, label) => `<button type="button" class="q" data-tip="${tip}" aria-label="${label}">?</button>`;
 const tok = (t) => `<b class="tk">${escapeHtml(t)}</b>`;
@@ -23,7 +23,7 @@ export class ContextPanel {
     if (finished) {
       verdict = '<p class="card-sub">A frase terminou. Não há próximo token para escolher.</p>';
     } else if (!seen.backedOff) {
-      verdict = `<p class="ctx-ok">Contexto reconhecido: ${context.length ? context.map(tok).join(' ') : 'começo de frase'}. Ele apareceu <b>${seen.total}</b> ${seen.total === 1 ? 'vez' : 'vezes'} no texto.</p>`;
+      verdict = `<p class="ctx-ok">Contexto reconhecido: ${[seen.context.includes(BOS) && 'começo de frase', context.map(tok).join(' ')].filter(Boolean).join(', depois ')}. Ele apareceu <b>${seen.total}</b> ${seen.total === 1 ? 'vez' : 'vezes'} no texto.</p>`;
     } else if (seen.used > 0) {
       verdict = `<p class="ctx-warn"><b>Só parte do contexto foi reconhecida.</b> O modelo queria usar ${tokens(seen.wanted)} e recuou para ${seen.used}: ${context.map(tok).join(' ')}.</p>`;
     } else {
@@ -63,6 +63,12 @@ export class MeasuresPanel {
   }
 }
 
+/** O que coube no diagrama. Quando “Outros” é metade do texto, a pessoa precisa saber antes de tirar conclusões dele. */
+function bridgeSays(sequences) {
+  const { shown, others } = bridgeCut(sequences);
+  return others ? `o diagrama mostra os ${shown} mais frequentes e o fim da frase. Os demais viram “Outros”, que aqui são ${pct(others, 0)} do texto.` : 'todos cabem no diagrama, com o fim da frase.';
+}
+
 /** A mesma coisa, como cadeia de Markov. */
 export class BridgePanel {
   constructor(el, store, { onBridge }) {
@@ -83,7 +89,7 @@ export class BridgePanel {
       <div class="card-head"><h2>A mesma coisa, como cadeia de Markov ${help('markov', 'Explicar a relação com cadeias de Markov')}</h2></div>
       <p class="card-sub">${
         one
-          ? `Com contexto de 1 token, cada token é um <b>estado</b> e as contagens são a <b>matriz de transição</b>. Este modelo tem ${d.model.vocab.length} tokens; o diagrama mostra os ${BRIDGE_STATES - 1} mais frequentes e junta os demais.`
+          ? `Com contexto de 1 token, cada token é um <b>estado</b> e as contagens são a <b>matriz de transição</b>. Este modelo tem ${d.model.vocab.length} tokens; ${bridgeSays(d.sequences)}`
           : `Com contexto de ${s.settings.order}, o estado deixa de ser um token e passa a ser o conjunto dos últimos ${s.settings.order}. Este modelo guardou <b>${d.contexts}</b> desses estados. Volte para contexto de 1 para ver o diagrama.`
       }</p>
       ${can ? `<a class="btn btn-sm btn-marker" data-bridge href="${escapeHtml(bridgeUrl(d.sequences, corpusOf(s).title))}">Abrir no Laboratório de Markov</a>` : ''}`;

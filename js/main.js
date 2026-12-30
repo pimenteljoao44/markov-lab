@@ -20,6 +20,7 @@ import { ModelStudio } from './components/ModelStudio.js';
 import { Notebook } from './components/Notebook.js';
 import { SideNav } from './platform/SideNav.js';
 import { initShortcuts } from './platform/Shortcuts.js';
+import { completedEverywhere } from './platform/tinyStore.js';
 import { watchLab } from './platform/studyDay.js';
 import { initSiteNav, placeDock } from './platform/SiteNav.js';
 import { afterLab } from './platform/session.js';
@@ -198,7 +199,7 @@ new StoryNav($('story-nav'), $('story-card'), $('xp'), { onSelect: switchLevel, 
 const studio = new ModelStudio({
   onCreate(chain) {
     if (getState().meta.level !== 3) switchLevel(3);
-    actions.loadChain(chain);
+    actions.loadChain(chain, { own: true });
     undoToast('Modelo criado no Sandbox', { type: 'ok', sub: 'O que estava lá pode ser recuperado.' });
   },
 });
@@ -252,7 +253,7 @@ function saveNow() {
   const s = getState();
   chains[s.meta.level] = deepClone(s.chain);
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ level: s.meta.level, chains, completed: s.challenges.completed, matrixMode: s.ui.matrixMode, undo: dumpHistories() }));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ level: s.meta.level, chains, completed: completedEverywhere(localStorage, STORAGE_KEY, s.challenges.completed), matrixMode: s.ui.matrixMode, undo: dumpHistories() }));
   } catch {
     /* armazenamento indisponível */
   }
@@ -318,7 +319,7 @@ fileInput.addEventListener('change', async () => {
     const chain = sanitizeChain(JSON.parse(await f.text()));
     chain.meta.custom = true;
     if (getState().meta.level !== 3) switchLevel(3);
-    actions.loadChain(chain);
+    actions.loadChain(chain, { own: true });
     undoToast('Modelo importado', { type: 'ok', sub: `${chain.states.length} estados no Sandbox.` });
   } catch (e) {
     const detail = e instanceof SyntaxError ? 'Este arquivo não é um JSON válido.' : e.message;

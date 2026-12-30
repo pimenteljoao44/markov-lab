@@ -681,6 +681,69 @@ const TESTS = [
     $('[data-level="1"]').click();
     same(names(), 'Regras,Gráfico,Diagnóstico', 'no nível 1 não há Perguntar, e a matriz se chama Regras');
   }],
+  ['perguntar ao modelo: abre no fim da história, e quem sai não é quem ficou', async () => {
+    await boot();
+    const say = () => $('[data-hit-out]').textContent;
+    assert(/Quantos meses dura/.test($('[data-question]').textContent), 'a pergunta do modelo');
+    same(say(), 'Chega sempre, e leva em média 11,1 meses.', 'e a resposta dela, sem procurar');
+    const pick = (sel, value) => {
+      $(sel).value = String(value);
+      $(sel).dispatchEvent(new (win().Event)('change', { bubbles: true }));
+    };
+    pick('[data-hit-a]', 1);
+    pick('[data-hit-b]', 1);
+    same(say(), 'Quem sai de Ativo volta com 33% de chance; nos outros casos, nunca mais volta. Antes de sair, fica ali por 6,7 meses, em média.');
+    pick('[data-hit-a]', 3);
+    pick('[data-hit-b]', 3);
+    assert(/não sai mais/.test(say()), `estado sem saída: ${say()}`);
+  }],
+  ['nível 1: com as duas regras em 100%, o texto não inventa um equilíbrio', async () => {
+    const still = { meta: { title: 'Parado' }, states: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }], matrix: [[1, 0], [0, 1]] };
+    await boot({ storage: { level: 1, chains: { 1: still } } });
+    const text = () => $('#panel-insights').textContent + ($('#story-card')?.textContent || '');
+    await until(() => /ninguém se move: cada um fica onde começou/.test(text()), 'o aviso');
+    assert(!/0,500|o equilíbrio não depende/.test($('[data-k="theory"]').textContent), 'sem 0 ÷ 0 virando meio a meio');
+  }],
+  ['ilhas: abrir o modelo pronto não conclui o desafio, montar conclui', async () => {
+    await boot({ storage: { level: 3, completed: ['own-model', 'stationary-hunt'] } });
+    assert(/Ilhas isoladas/.test($('.ch-title').textContent), $('.ch-title').textContent);
+    $('#btn-gallery').click();
+    (await until(() => $('[data-model="ilhas"]'), 'a galeria')).click();
+    await until(() => /Duas ilhas/.test($('#model-title').textContent), 'o modelo abrir');
+    assert(!$('.ch-num.done') && /já veio com ilhas/.test($('[data-live]').textContent), $('[data-live]').textContent);
+    $('#btn-undo').click();
+    await until(() => /classes fechadas agora: 1/.test($('[data-live]').textContent), 'desfazer devolver o modelo e a origem dele');
+    const cell = (i, j) => $(`td[data-i="${i}"][data-j="${j}"] input`);
+    for (const [j, v] of [[1, '1'], [2, '0'], [3, '0']]) {
+      cell(1, j).value = v;
+      cell(1, j).dispatchEvent(new (win().Event)('input', { bubbles: true }));
+    }
+    await until(() => $('.ch-num.done'), 'o desafio concluir');
+  }],
+  ['duas abas: mexer numa não apaga o desafio concluído na outra', async () => {
+    await boot({ storage: { level: 1, completed: [] } });
+    // A outra aba concluiu um desafio e gravou.
+    localStorage.setItem(KEY, JSON.stringify({ level: 1, completed: ['memoryless', 'run-sim'] }));
+    $('[data-level="2"]').click();
+    await until(() => JSON.parse(localStorage.getItem(KEY)).level === 2, 'salvar');
+    same(JSON.parse(localStorage.getItem(KEY)).completed.join(), 'memoryless,run-sim', 'os da outra aba continuam');
+  }],
+  ['diagrama no notebook: nenhuma seta atravessa um pote que não é dela, e os números se leem', async () => {
+    await boot({ width: 1366, height: 633 });
+    await sleep(1500); // o diagrama se acomoda antes de parar
+    const jars = $$('g.node .rim').map((r) => r.getBoundingClientRect()).map((b) => ({ x: b.left + b.width / 2, y: b.top + b.height / 2, r: b.width / 2 }));
+    same(jars.length, 4);
+    for (const path of $$('g.edge .stroke')) {
+      const { i, j } = path.__data__;
+      const [len, m] = [path.getTotalLength(), path.getScreenCTM()];
+      for (let k = 0; k <= 40; k++) {
+        const p = path.getPointAtLength((len * k) / 40).matrixTransform(m);
+        jars.forEach((jar, n) => assert(n === i || n === j || Math.hypot(p.x - jar.x, p.y - jar.y) > jar.r - 3, `a seta ${i} → ${j} entra no pote ${n}`));
+      }
+    }
+    const labels = $$('g.elabel.show rect').map((r) => r.getBoundingClientRect());
+    labels.forEach((a, x) => labels.slice(x + 1).forEach((b) => assert(a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1, 'dois números um em cima do outro')));
+  }],
   ['desafio de achar o equilíbrio não entrega π em lugar nenhum', async () => {
     const ergodic = threeStates([[0.5, 0.5, 0], [0.25, 0.5, 0.25], [0, 0.5, 0.5]]);
     await boot({ storage: { level: 3, completed: ['own-model'], chains: { 3: ergodic } } });
@@ -693,7 +756,7 @@ const TESTS = [
     assert($$('g.node .pi-val').every((t) => !t.textContent), 'o diagrama também não mostra');
     box.querySelector('[data-reveal]').click();
     const row = $('#panel-insights .pi-row');
-    assert(/Tempo médio para voltar/.test(row.title) && parseFloat(row.querySelector('.pi-fill').style.width) > 0, 'revelar mostra tudo');
+    assert(/^Quem sai de .* volta, em média, [\d,]+ /.test(row.title) && parseFloat(row.querySelector('.pi-fill').style.width) > 0, 'revelar mostra tudo');
   }],
 
   // ── Aulas

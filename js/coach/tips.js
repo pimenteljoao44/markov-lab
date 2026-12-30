@@ -2,6 +2,8 @@
 // Sem `topic`, o balão só aparece em contexto; com `topic`, ele também entra no Caderno de teoria.
 import { pct, num, fmtP } from '../util.js';
 import { isPiHidden } from '../challenges/definitions.js';
+import { comebackText, originText } from '../models/answers.js';
+import { comebackStats } from '../math/query.js';
 
 const firstEdge = (s) => {
   let best = null;
@@ -9,6 +11,7 @@ const firstEdge = (s) => {
   return best || s.derived.edges[0];
 };
 
+const para = (text) => (text ? `<p>${text}</p>` : '');
 const tex = (t, display = true) => `<span class="tex" data-tex="${t}"${display ? ' data-display' : ''}></span>`;
 
 export const TOPICS = ['O básico', 'A matriz', 'A simulação', 'O equilíbrio', 'Como a cadeia se comporta', 'Perguntas ao modelo', 'Como modelar bem'];
@@ -79,7 +82,8 @@ export const TIPS = {
     demo: () => ({ i: 0 }),
     anchor: (s, o) => `col:${o.i}`,
     place: 'left',
-    body: (v, s, o) => `<p>A coluna de ${v.b(o.i)} mostra de onde vem quem chega em ${v.b(o.i)}.</p>
+    body: (v, s, o) => `<p>A coluna de ${v.b(o.i)} junta as chances de ir para ${v.b(o.i)} a partir de cada estado. Ela não diz de onde veio quem chegou: isso depende também de quanta gente havia em cada origem.</p>
+      ${isPiHidden(s) ? '' : para(originText(v, s.derived.effective, s.derived.stationary, o.i))}
       <p>Colunas <b>não</b> precisam somar 1: um estado popular recebe mais do que os outros. É por isso que os potes ficam com níveis diferentes.</p>`,
   },
   cell: {
@@ -114,7 +118,7 @@ export const TIPS = {
       const sum = s.derived.rowSums[o.i];
       const off = Math.abs(sum - 1) > 1e-6;
       return `<p>Quem está em ${v.b(o.i)} precisa ir para algum lugar, ou ficar. Juntas, as chances cobrem <b>todos</b> os casos: 100%.</p>
-        ${off ? `<p>Esta linha soma <mark>${fmtP(sum)}</mark>. Enquanto você não corrige, a simulação divide cada valor pela soma, e nada trava. O número vermelho mostra o valor usado.</p>` : ''}`;
+        ${sum <= 1e-9 ? '<p>Esta linha está vazia. Enquanto você não a preenche, a simulação trata o estado como sem saída: quem está nele fica parado.</p>' : off ? `<p>Esta linha soma <mark>${fmtP(sum)}</mark>. Enquanto você não corrige, a simulação divide cada valor pela soma, e nada trava. O número vermelho mostra o valor usado.</p>` : ''}`;
     },
     math: () => tex('\\sum_{j} P_{ij} = 1 \\quad \\text{para todo estado } i'),
   },
@@ -156,7 +160,7 @@ export const TIPS = {
     title: 'O nível do pote',
     anchor: 'jar:0',
     body: (v) => `<p>O líquido mostra a fração de ${v.units} em cada estado neste momento. Somando todos os potes dá sempre 100%.</p>
-      <p>Esse conjunto de frações é a <mark>distribuição</mark>, chamada de μₜ.</p>`,
+      <p>Esse conjunto de frações é a <mark>distribuição</mark> observada nos sorteios. Com muitas bolinhas, ela fica perto da distribuição exata, chamada de μₜ, que é a linha tracejada do gráfico.</p>`,
     math: () => tex('\\mu_t(i) = P(X_t = i), \\qquad \\sum_i \\mu_t(i) = 1'),
   },
   lln: {
@@ -215,7 +219,7 @@ export const TIPS = {
     anchor: '[data-stat]',
     place: 'left',
     body: () => `<p>Mede a distância entre a distribuição atual e o equilíbrio. Zero significa igual; 1 significa completamente diferente.</p>
-      <p>Por causa do sorteio, ela não chega a zero exato: fica oscilando perto dele. Mais bolinhas, menos oscilação.</p>`,
+      <p>Numa cadeia ergódica, por causa do sorteio, ela não se firma no zero: fica oscilando perto dele. Mais bolinhas, menos oscilação. Se tudo termina num único estado sem saída, ela chega a zero e fica. Com ritmo fixo, ela pode nem se aproximar.</p>`,
     math: () => `<p>Chama-se distância de variação total:</p>${tex('d = \\frac{1}{2}\\sum_i |\\mu_t(i) - \\pi_i|')}`,
   },
   'return-time': {
@@ -223,16 +227,21 @@ export const TIPS = {
     title: 'Tempo de volta',
     anchor: '#panel-insights',
     place: 'left',
-    body: (v) => `<p>Quem sai de um estado leva em média <mark>1/π</mark> ${v.steps} para voltar. Com π = 0,25, a volta leva 4 ${v.steps}.</p>
-      <p>Faz sentido: um estado visitado em 25% do tempo aparece, em média, uma vez a cada 4.</p>`,
-    math: () => `<p>Resultado conhecido como teorema de Kac:</p>${tex('E[T_{i \\to i}] = \\frac{1}{\\pi_i}')}`,
+    body: (v, s) => {
+      const d = s.derived;
+      // Um estado em que dá para ficar parado mostra a diferença entre as duas contas.
+      const i = isPiHidden(s) || !d.stationary ? -1 : d.stationary.findIndex((p, k) => p > 1e-9 && d.effective[k][k] > 0 && comebackStats(d.effective, k).leaves);
+      return `<p>De uma presença num estado até a seguinte passam, em média, <mark>1/π</mark> ${v.steps}. Um estado visitado em 25% do tempo aparece uma vez a cada 4.</p>
+      <p>Essa conta inclui quem nem saiu. Quem sai de verdade demora mais para voltar.${i < 0 ? '' : ` Em ${v.b(i)}, 1/π dá ${num(1 / d.stationary[i], 1)}. ${comebackText(v, d.effective, i)}`}</p>`;
+    },
+    math: () => `<p>Resultado conhecido como teorema de Kac, contando quem fica parado:</p>${tex('E[T_{i \\to i}] = \\frac{1}{\\pi_i}')}<p>Só para quem saiu:</p>${tex('\\frac{1/\\pi_i - P_{ii}}{1 - P_{ii}}')}`,
   },
   doubly: {
     topic: 'O equilíbrio',
     title: 'Colunas que também somam 1',
     anchor: '#panel-matrix .matrix',
     place: 'left',
-    body: () => `<p>Nesta matriz, as colunas também somam 1: é uma <mark>matriz duplamente estocástica</mark>. Cada estado recebe exatamente o que doa.</p>
+    body: (v, s) => `<p>${s.derived.isDoublyStochastic ? 'Nesta matriz, as colunas também somam 1' : 'Em algumas matrizes, as colunas também somam 1. Não é o caso desta'}. O nome é <mark>matriz duplamente estocástica</mark>. Com os potes todos iguais, cada estado recebe exatamente o que doa.</p>
       <p>Por isso o equilíbrio divide tudo por igual, se todos se alcançarem.</p>`,
     math: () => tex('\\sum_i P_{ij} = 1 \\;\\Rightarrow\\; \\pi_i = \\frac{1}{n}'),
   },
@@ -244,7 +253,7 @@ export const TIPS = {
     anchor: '[data-k="irr"]',
     place: 'left',
     body: () => `<p>Uma cadeia é <mark>irredutível</mark> quando todo estado alcança todo estado por algum caminho de setas.</p>
-      <p>Assim, ninguém fica preso num grupo: o longo prazo não depende de onde se começa.</p>`,
+      <p>Assim, ninguém fica preso num grupo: a fração média de tempo em cada estado não depende de onde se começa.</p>`,
     math: () => tex('\\forall\\, i,j \\;\\; \\exists\\, t : \\; (P^t)_{ij} > 0'),
   },
   classes: {
@@ -262,7 +271,7 @@ export const TIPS = {
     body: (v, s) => {
       const d = s.derived.period;
       return `<p>Uma cadeia <mark>periódica</mark> só volta a um estado em múltiplos de um mesmo número${d > 1 ? `; aqui, a cada ${d} ${v.steps}` : ''}.</p>
-      <p>Os potes andam em ondas e nunca assentam. Qualquer chance de ficar parado (diagonal maior que 0) quebra esse ritmo.</p>`;
+      <p>Se todos começam no mesmo pote, os níveis andam em ondas e nunca assentam. Qualquer chance de ficar parado (diagonal maior que 0) quebra esse ritmo.</p>`;
     },
     math: () => tex('d = \\operatorname{mdc}\\{\\, t \\ge 1 : (P^t)_{ii} > 0 \\,\\}'),
   },
@@ -284,10 +293,10 @@ export const TIPS = {
       <p>Se todos os estados conseguem chegar até ele, com o tempo tudo termina ali.</p>`,
   },
   absorbed: {
-    title: 'Quase todos caíram',
+    title: 'Mais da metade já caiu',
     demo: (s) => ({ i: s.derived.absorbing[0] ?? 0 }),
     anchor: (s, o) => `jar:${o.i}`,
-    body: () => `<p>Mais da metade já foi absorvida. Esse é o destino de longo prazo aqui: não há vai e vem, só uma queda lenta.</p>
+    body: () => `<p>Quem entrou num estado sem saída não volta. Entre os outros ainda pode haver vai e vem, mas ele se esvazia aos poucos: esse é o destino de longo prazo aqui.</p>
       <p>Em <b>Para onde vão</b>, no Diagnóstico, está a conta exata: a chance de cada destino e o tempo médio até lá.</p>`,
   },
   transient: {
@@ -311,7 +320,7 @@ export const TIPS = {
     title: 'Onde estará depois de n passos',
     anchor: '#panel-ask [data-q="pn"]',
     place: 'left',
-    body: (v) => `<p>Depois de 1 ${v.step}, a resposta está na linha da matriz. Depois de n, basta multiplicar a matriz por ela mesma n vezes.</p>
+    body: (v) => `<p>Depois de 1 ${v.step}, a resposta está na linha da matriz. Depois de n, ela está na mesma linha de Pⁿ, que é o produto de n cópias da matriz.</p>
       <p>Não há sorteio nenhum aqui: é a conta exata da chance de cada estado.</p>`,
     math: () => `<p>Para chegar em n+m passos, passa-se por algum estado no meio (equação de Chapman-Kolmogorov):</p>${tex('P^{n+m} = P^n P^m')}`,
   },
@@ -446,7 +455,7 @@ export const TIPS = {
       if (d.stationary && !isPiHidden(s)) {
         const pi = d.stationary[i];
         parts.push(pi > 1e-9
-          ? `<p>No longo prazo: <b>${pct(pi, 0)}</b> do tempo${pi < 0.999 ? `; a volta leva, em média, ${num(1 / pi, 1)} ${v.steps}` : ''}.</p>`
+          ? `<p>No longo prazo: <b>${pct(pi, 0)}</b> do tempo.${d.absorbing.includes(i) ? '' : ` ${comebackText(v, P, i)}`}</p>`
           : `<p>No longo prazo fica <b>vazio</b>: é um estado transitório.</p>`);
       }
       return parts.join('');

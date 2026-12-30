@@ -210,7 +210,7 @@ export class MatrixEditor {
     const foot = this.el.querySelector('.matrix-foot');
     foot.hidden = !bad;
     if (bad)
-      foot.textContent = `${bad === 1 ? 'Uma linha não soma' : `${bad} linhas não somam`} 1. Enquanto isso, a simulação divide cada valor pela soma da linha (o número pequeno em vermelho). Os desafios só contam com todas as linhas em 1.`;
+      foot.textContent = `${bad === 1 ? 'Uma linha não soma' : `${bad} linhas não somam`} 1. Enquanto isso, a simulação divide cada valor pela soma da linha (o número pequeno em vermelho).${d.deadEnds.length ? ' Linha vazia conta como estado sem saída: quem está nele fica parado.' : ''} Os desafios só contam com todas as linhas em 1.`;
   }
 
   bindEvents() {

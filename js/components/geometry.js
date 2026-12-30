@@ -40,12 +40,46 @@ const unit = (dx, dy) => {
   return [dx / L, dy / L];
 };
 
+/** Altura que o traço e o número dele precisam no alto do papel. */
+const ROOF = 16;
+
+/**
+ * Quanto a seta de a para b precisa se curvar para contornar os potes que estão no caminho. Uma seta que passa por dentro
+ * de um pote parece entrar nele, e a pessoa lê duas transições onde há uma.
+ * Positivo é para a direita do sentido, o mesmo lado de `edgeGeometry`. Zero quando o caminho está livre.
+ * Com seta reversa o lado já está decidido (o direito); sem ela, vai pelo lado mais curto e, no empate, por cima.
+ * O arco não passa do teto do papel: sem altura para contornar com folga, ele passa rente, por trás do pote.
+ */
+export function detour(a, b, jars, hasReverse, R = NODE_R) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const L = Math.hypot(dx, dy) || 1;
+  const nx = -dy / L, ny = dx / L;
+  let right = 0, left = 0;
+  for (const j of jars) {
+    if (j === a || j === b) continue;
+    const u = ((j.x - a.x) * dx + (j.y - a.y) * dy) / (L * L);
+    const side = (j.x - a.x) * nx + (j.y - a.y) * ny;
+    if (u < 0.08 || u > 0.92 || Math.abs(side) > R + 8) continue;
+    const reach = 2 * u * (1 - u); // quanto do desvio do ponto de controle a curva alcança nessa altura
+    right = Math.max(right, (R + 14 + side) / reach);
+    left = Math.max(left, (R + 14 - side) / reach);
+  }
+  if (!right) return 0;
+  // O ponto mais alto da curva fica a meio caminho do ponto de controle.
+  const room = Math.max(0, 2 * ((a.y + b.y) / 2 - ROOF));
+  const bend = (sign, v) => sign * Math.min(v, 170, ny * sign < -0.3 ? room : Infinity);
+  if (hasReverse) return bend(1, right);
+  const up = ny < 0 ? 1 : -1; // para que lado fica o alto da tela
+  if (Math.abs(right - left) < 12) return bend(up, up > 0 ? right : left);
+  return right < left ? bend(1, right) : bend(-1, left);
+}
+
 /**
  * Curva entre o nó a e o nó b.
- * - i ≠ j: Bézier quadrática; curva para a "direita" do sentido quando existe a seta reversa.
+ * - i ≠ j: Bézier quadrática; curva para a "direita" do sentido quando existe a seta reversa, ou o quanto `around` pedir.
  * - i = j: self-loop cúbico apontando para fora do centróide do grafo.
  */
-export function edgeGeometry(a, b, isLoop, hasReverse, centroid, R = NODE_R) {
+export function edgeGeometry(a, b, isLoop, hasReverse, centroid, around = 0, R = NODE_R) {
   if (isLoop) {
     let [dx, dy] = [a.x - centroid[0], a.y - centroid[1]];
     if (Math.hypot(dx, dy) < 1) [dx, dy] = [0, -1];
@@ -58,16 +92,20 @@ export function edgeGeometry(a, b, isLoop, hasReverse, centroid, R = NODE_R) {
   const dx = b.x - a.x, dy = b.y - a.y;
   const L = Math.hypot(dx, dy) || 1;
   const nx = -dy / L, ny = dx / L;
-  const bend = hasReverse ? Math.min(Math.max(0.2 * L, 22), 70) : 0;
+  const pair = hasReverse ? Math.min(Math.max(0.2 * L, 22), 70) : 0;
+  const bend = Math.abs(around) > pair ? around : pair;
   const c = [(a.x + b.x) / 2 + nx * bend, (a.y + b.y) / 2 + ny * bend];
-  const ua = unit(c[0] - a.x, c[1] - a.y);
-  const ub = unit(c[0] - b.x, c[1] - b.y);
-  return {
-    type: 'q',
-    p0: [a.x + ua[0] * (R + 2), a.y + ua[1] * (R + 2)],
-    c,
-    p2: [b.x + ub[0] * (R + 4), b.y + ub[1] * (R + 4)],
+  const rim = (n, r) => {
+    const [ux, uy] = unit(c[0] - n.x, c[1] - n.y);
+    return [n.x + ux * r, n.y + uy * r];
   };
+  let [p0, p2] = [rim(a, R + 2), rim(b, R + 4)];
+  // O alto da curva não passa do teto. Baixar o ponto de controle muda onde ela toca os potes: duas ou três voltas bastam.
+  for (let k = 0; k < 4 && (p0[1] + p2[1]) / 2 + c[1] < 2 * ROOF - 0.5; k++) {
+    c[1] = 2 * ROOF - (p0[1] + p2[1]) / 2;
+    [p0, p2] = [rim(a, R + 2), rim(b, R + 4)];
+  }
+  return { type: 'q', p0, c, p2 };
 }
 
 const f = (p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`;
@@ -90,4 +128,50 @@ export function arrowString(g, size) {
   const bx = tip[0] - ux * size * 1.25, by = tip[1] - uy * size * 1.25;
   const px = -uy * size * 0.62, py = ux * size * 0.62;
   return `M${f(tip)}L${f([bx + px, by + py])}L${f([bx - px, by - py])}Z`;
+}
+
+const LABEL_H = 20;
+/** Lugares da curva onde o número pode ficar, do melhor para o pior. */
+const SPOTS = [0.5, 0.45, 0.55, 0.4, 0.6, 0.34, 0.66, 0.28, 0.72, 0.22, 0.78, 0.16, 0.84];
+
+/** Quanto dois retângulos (centro, largura, altura) se invadem, com 2 px de folga. Zero quando não se tocam. */
+function overlap(a, b) {
+  const dx = (a.w + b.w) / 2 + 2 - Math.abs(a.x - b.x);
+  const dy = (a.h + b.h) / 2 + 2 - Math.abs(a.y - b.y);
+  return dx > 0 && dy > 0 ? dx * dy : 0;
+}
+
+/** Quanto um retângulo entra num pote. */
+function insideJar(r, jar, R) {
+  const dx = Math.max(Math.abs(r.x - jar.x) - r.w / 2, 0);
+  const dy = Math.max(Math.abs(r.y - jar.y) - r.h / 2, 0);
+  const gap = R + 2 - Math.hypot(dx, dy);
+  return gap > 0 ? gap * r.w : 0;
+}
+
+/**
+ * Onde pôr o número de cada seta. O meio da curva é o lugar natural, mas ali duas setas podem se cruzar, e uma seta
+ * comprida passa por dentro de um pote. Cada número anda pela própria curva até o primeiro lugar livre; sem nenhum, fica
+ * no que atrapalha menos. As voltas para o próprio pote escolhem primeiro, porque têm menos para onde ir.
+ * items: [{ g, loop, side, w }] · jars: [{ x, y }] · blocks: retângulos já ocupados → [[x, y]] na ordem de items.
+ */
+export function placeLabels(items, jars, blocks = [], R = NODE_R) {
+  const taken = blocks.slice();
+  const out = new Array(items.length);
+  const order = items.map((_, k) => k).sort((a, b) => Number(items[b].loop) - Number(items[a].loop) || a - b);
+  for (const k of order) {
+    const { g, side, w } = items[k];
+    let best = null;
+    for (const t of SPOTS) {
+      const [px, py] = bezierPoint(g, t);
+      const [tx, ty] = bezierTangent(g, t);
+      const r = { x: px - ty * side, y: Math.max(py + tx * side, LABEL_H / 2 + 2), w, h: LABEL_H };
+      const cost = taken.reduce((sum, b) => sum + overlap(r, b), 0) + jars.reduce((sum, j) => sum + insideJar(r, j, R), 0);
+      if (!best || cost < best.cost) best = { r, cost };
+      if (!cost) break;
+    }
+    taken.push(best.r);
+    out[k] = [best.r.x, best.r.y];
+  }
+  return out;
 }

@@ -69,7 +69,7 @@ export const VEC_CHALLENGES = [
         live: ok ? `cosseno ${num(d.pair.cos, 2)} · produto escalar ${num(d.pair.dot, 1)}` : 'volte ao modo “Duas setas”',
       };
     },
-    success: 'O cosseno não mudou, mas o produto escalar cresceu: ele mistura direção e tamanho. Por isso, ao comparar textos, quase sempre se usa o cosseno, ou normaliza-se os vetores antes.',
+    success: 'Com as setas no mesmo lado, esticar uma delas não muda o cosseno, mas aumenta o produto escalar: ele mistura direção e tamanho. Por isso, ao comparar textos, quase sempre se usa o cosseno, ou normaliza-se os vetores antes.',
   },
   {
     id: 'busca-discorda',

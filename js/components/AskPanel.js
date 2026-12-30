@@ -1,9 +1,10 @@
 // "Perguntar ao modelo": as respostas que levam alguém a construir um modelo, em linguagem do problema.
 import { subscribe, getState } from '../store.js';
-import { escapeHtml, num, pct } from '../util.js';
-import { vocab } from '../vocab.js';
+import { escapeHtml, pct } from '../util.js';
+import { vocab, htmlVocab } from '../vocab.js';
 import { LEVELS } from '../levels/index.js';
-import { distributionAfter, hittingStats } from '../math/query.js';
+import { distributionAfter } from '../math/query.js';
+import { arrivalText, comebackText } from '../models/answers.js';
 import { helpDot } from '../coach/api.js';
 
 const options = (states, sel) =>
@@ -30,8 +31,18 @@ export class AskPanel {
       this.refresh(getState());
     });
     subscribe((s, t) => {
+      if (t.has('model') || t.has('level')) this.aim(s);
       if (t.has('derived') || t.has('level') || t.has('structure')) this.render(s);
     });
+  }
+
+  /** Modelo novo: a pergunta de chegada já abre no fim da história, quando ele tem um. É o que a pergunta do modelo pede. */
+  aim(s) {
+    this.key = '';
+    this.from = 0;
+    this.a = 0;
+    this.b = s.derived.absorbing[0] ?? 1;
+    if (this.b === 0) this.a = 1;
   }
 
   render(s) {
@@ -94,22 +105,7 @@ export class AskPanel {
     ).join('');
 
     const out = this.el.querySelector('[data-hit-out]');
-    out.innerHTML = this.hittingText(P, v, S);
-  }
-
-  hittingText(P, v, S) {
-    const { a, b } = this;
-    const h = hittingStats(P, b);
-    const steps = escapeHtml(v.steps);
-    const dest = `<b>${escapeHtml(S[b].label)}</b>`;
-    if (a === b) {
-      if (h.returnProb >= 1 - 1e-9) return `Quem sai de ${dest} volta, em média, em <mark>${num(h.returnMean, 1)} ${steps}</mark>.`;
-      if (h.returnProb <= 1e-9) return `Quem sai de ${dest} <mark>nunca volta</mark>.`;
-      return `Quem sai de ${dest} volta com <mark>${pct(h.returnProb, 0)}</mark> de chance; nos outros casos, nunca mais volta.`;
-    }
-    const prob = h.prob[a];
-    if (prob <= 1e-9) return `De ${escapeHtml(S[a].label)} <mark>não existe caminho</mark> até ${dest}.`;
-    if (prob >= 1 - 1e-9) return `Chega sempre, e leva em média <mark>${num(h.mean[a], 1)} ${steps}</mark>.`;
-    return `Chega em ${dest} com <mark>${pct(prob, 0)}</mark> de chance. Nos outros ${pct(1 - prob, 0)}, nunca chega: o tempo médio não existe aqui.`;
+    const h = htmlVocab(s.chain);
+    out.innerHTML = this.a === this.b ? comebackText(h, P, this.b) : arrivalText(h, P, this.a, this.b);
   }
 }

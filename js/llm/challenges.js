@@ -5,6 +5,26 @@ import { pct, num } from '../util.js';
 export const context = (s) => ({ s, d: s.derived });
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
+/** A última frase de cada semente, entre as que passam no filtro. Só com a mesma janela: outra janela é outro modelo. */
+function bySeed(s, keep) {
+  const runs = s.runs.filter(keep);
+  return [...new Map(runs.filter((r) => r.order === runs.at(-1).order).map((r) => [r.seed, r])).values()];
+}
+const cold = (r) => r.temperature === 0;
+const hot = (r) => r.temperature >= 1.5;
+/** Duas frases de sementes diferentes que saíram diferentes. */
+function twoUnlike(s) {
+  const runs = bySeed(s, hot);
+  const last = runs.at(-1);
+  const other = runs.find((r) => r.text !== last?.text);
+  return other ? [other, last] : null;
+}
+const quote = (r) => `semente ${r.seed}: “${r.text.length > 90 ? `${r.text.slice(0, 90).trimEnd()}…` : r.text}”`;
+/** A última frase com cada tamanho de janela, entre as compridas o bastante para medir cópia. */
+const measured = (s, order) => s.runs.filter((r) => r.order === order && r.copied !== null).at(-1);
+/** 100% de trechos copiados não quer dizer frase copiada: o modelo pode ter emendado pedaços de frases diferentes. */
+const copyText = (copied) => `${pct(copied, 0)} dos trechos de 4 tokens existem no texto${copied === 1 ? ' (a frase inteira pode ser nova)' : ''}`;
+
 export const LLM_CHALLENGES = [
   {
     id: 'janela',
@@ -27,32 +47,38 @@ export const LLM_CHALLENGES = [
     desc: 'Leve a temperatura a 0 e gere a frase duas vezes, trocando a semente entre uma e outra.',
     hints: ['A temperatura fica na barra abaixo do texto.', 'Clique em “Gerar frase”, depois em “Nova semente” e gere de novo: mudou alguma coisa?'],
     check: ({ s }) => {
-      const cold = s.settings.temperature === 0;
-      const runs = s.flags.coldRuns;
+      const zero = s.settings.temperature === 0;
+      const n = bySeed(s, cold).length;
       return {
-        done: cold && runs >= 2,
-        progress: (cold ? 0.4 : 0) + 0.3 * Math.min(2, runs),
-        live: cold ? `${plural(runs, 'frase gerada', 'frases geradas')} de 2` : `temperatura em ${num(s.settings.temperature, 1)}`,
+        done: zero && n >= 2,
+        progress: (zero ? 0.4 : 0) + 0.3 * Math.min(2, n),
+        live: !zero ? `temperatura em ${num(s.settings.temperature, 1)}` : n === 1 ? '1 de 2: agora troque a semente' : `${plural(n, 'semente', 'sementes')} de 2`,
       };
     },
-    success: 'Com temperatura 0 não há sorteio: vence sempre o mais provável, e a semente deixa de importar. É o ajuste para classificar, extrair e conferir.',
+    success: ({ s }) => {
+      const [a, b] = bySeed(s, cold).slice(-2);
+      return `${b ? `Sementes ${a.seed} e ${b.seed}, a mesma frase. ` : ''}Com temperatura 0 não há sorteio: vence sempre o mais provável, e a semente deixa de importar. É o ajuste para classificar, extrair e conferir.`;
+    },
   },
   {
     id: 'surpresa',
     title: 'Aumente a surpresa',
-    desc: 'Agora o contrário: temperatura em 1,5 ou mais e duas frases geradas.',
+    desc: 'Agora o contrário: temperatura em 1,5 ou mais e duas frases, cada uma com a sua semente.',
     hints: ['Suba a temperatura e veja as barras ficarem mais parecidas entre si.', 'Compare as frases com a do desafio anterior: qual você colocaria num relatório?'],
     check: ({ s }) => {
-      const hot = s.settings.temperature >= 1.5;
-      const runs = s.flags.hotRuns;
+      const high = s.settings.temperature >= 1.5;
+      const n = bySeed(s, hot).length;
       return {
-        done: hot && runs >= 2,
-        progress: 0.4 * Math.min(1, s.settings.temperature / 1.5) + 0.3 * Math.min(2, runs),
+        done: high && !!twoUnlike(s),
+        progress: 0.4 * Math.min(1, s.settings.temperature / 1.5) + 0.3 * Math.min(2, n) * (n < 2 || twoUnlike(s) ? 1 : 0.5),
         heat: Math.min(1, s.settings.temperature / 1.5),
-        live: hot ? `${plural(runs, 'frase gerada', 'frases geradas')} de 2` : `temperatura em ${num(s.settings.temperature, 1)}`,
+        live: !high ? `temperatura em ${num(s.settings.temperature, 1)}` : n === 0 ? 'gere uma frase' : n === 1 ? '1 de 2: agora troque a semente' : 'as duas saíram iguais: troque a semente de novo',
       };
     },
-    success: 'Temperatura alta dá chance ao improvável: mais variedade, mais frases que nunca existiram e mais erro. Serve para rascunho, não para registro.',
+    success: ({ s }) => {
+      const two = twoUnlike(s);
+      return `${two ? `Mesmo começo, ${quote(two[0])}; ${quote(two[1])}. ` : ''}Temperatura alta dá chance ao improvável: mais variedade, mais frases que nunca existiram e mais erro. Serve para rascunho, não para registro.`;
+    },
   },
   {
     id: 'nucleo',
@@ -68,7 +94,7 @@ export const LLM_CHALLENGES = [
         live: enough ? `${plural(d.kept, 'token', 'tokens')} no sorteio, de ${d.dist.length}` : 'este ponto do texto tem menos de 4 opções',
       };
     },
-    success: 'O top-p corta a cauda de opções improváveis, que é de onde vêm os absurdos, sem deixar o modelo determinístico.',
+    success: 'O top-p corta a cauda de opções improváveis, de onde vem parte dos absurdos, sem deixar o modelo determinístico.',
   },
   {
     id: 'inventa',
@@ -89,18 +115,32 @@ export const LLM_CHALLENGES = [
   {
     id: 'recita',
     title: 'Mais contexto, mais cópia',
-    desc: 'Use contexto de 3 tokens, gere uma frase e observe a medida “cópia do texto”.',
+    desc: 'Gere uma frase com contexto de 1 token e outra com 3. Compare a medida “cópia do texto”.',
     hints: ['O tamanho do contexto fica na barra abaixo do texto.', 'Com a janela maior, quantos caminhos diferentes ainda existem em cada ponto?'],
     check: ({ s, d }) => {
-      const wide = s.settings.order === 3;
-      const measured = d.copied !== null;
+      const [narrow, wide] = [measured(s, 1), measured(s, 3)];
+      const current = s.runs.at(-1);
+      const short = current && current.copied === null && d.copied === null && s.steps.length;
+      const both = narrow && wide;
       return {
-        done: wide && measured && d.copied >= 0.8,
-        progress: (wide ? 0.5 : 0) + (measured ? 0.5 * Math.min(1, d.copied / 0.8) : 0),
-        live: !wide ? `contexto de ${s.settings.order}` : measured ? `${pct(d.copied, 0)} do que foi gerado é cópia` : 'gere uma frase',
+        done: !!both && wide.copied >= 0.8 && wide.copied > narrow.copied,
+        progress: (narrow ? 0.45 : 0) + (wide ? 0.45 : 0),
+        live: short
+          ? 'esta frase é curta demais para medir: troque a semente'
+          : both
+            ? `com 1, ${pct(narrow.copied, 0)}; com 3, ${pct(wide.copied, 0)}: troque a semente e compare de novo`
+            : narrow
+              ? `com 1, ${pct(narrow.copied, 0)}. Agora com contexto 3`
+              : wide
+                ? `com 3, ${pct(wide.copied, 0)}. Agora com contexto 1`
+                : 'gere uma frase com contexto 1',
       };
     },
-    success: 'Janela maior deixa o texto coerente, mas com pouco texto de treino sobra um caminho só: o modelo recita. Para generalizar com contexto longo é preciso muito mais texto e uma rede no lugar da tabela.',
+    success: ({ s }) => {
+      const [narrow, wide] = [measured(s, 1), measured(s, 3)];
+      const seen = narrow && wide ? `Com janela de 1, ${copyText(narrow.copied)}. Com janela de 3, ${pct(wide.copied, 0)}. ` : '';
+      return `${seen}Janela maior deixa o texto coerente, mas com pouco texto de treino sobra, em muitos pontos, um caminho só: o modelo recita trechos. Para generalizar com contexto longo é preciso muito mais texto e uma rede no lugar da tabela.`;
+    },
   },
   {
     id: 'ponte',

@@ -51,7 +51,7 @@ export function percentHints(p, n) {
   const ten = `10% de ${fmt(n)} é ${fmt(n / 10)}.`;
   return {
     5: ['Comece por 10%, que é só dividir por 10.', '5% é a metade de 10%.', `${ten} Falta a metade disso.`],
-    10: ['10% é uma de dez partes iguais.', 'Dividir por 10 é tirar um zero do fim.', `Escreva ${fmt(n)} e tire o último zero.`],
+    10: ['10% é uma de dez partes iguais.', 'Dividir por 10 é andar com a vírgula uma casa para a esquerda. Num número inteiro que termina em 0, basta tirar esse zero.', `Escreva ${fmt(n)} e tire o último zero.`],
     15: ['Comece por 10%, que é só dividir por 10.', '15% é 10% mais a metade de 10%.', `${ten} Falta somar a metade disso.`],
     20: ['Comece por 10%, que é só dividir por 10.', '20% é o dobro de 10%.', `${ten} Falta dobrar.`],
     25: ['25% é um quarto.', 'Um quarto é a metade da metade.', `A metade de ${fmt(n)} é ${fmt(n / 2)}. Falta a metade disso.`],

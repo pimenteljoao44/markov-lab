@@ -46,7 +46,7 @@ export const GRAD_TIPS = {
     topic: 'A descida',
     title: 'Taxa de aprendizado',
     body: ({ s, d }) => `<p>A <mark>taxa</mark> multiplica a inclinação para dar o tamanho do passo. Está em <b>${num(s.rate, 3)}</b>. Pequena demais, a bola chega, mas leva passos sem fim. Grande demais, ela pula o fundo.</p>
-      <p>${d.line ? `Nestes pedidos há um limite exato: acima de ${num(RATE_LIMIT, 3)}, cada pulo cai mais longe que o anterior e o erro explode.` : 'O limite depende de quão fechada é a cova: a mesma taxa pode servir numa e pular para fora de outra.'} Num modelo grande ninguém sabe o limite de antemão: experimenta-se, e costuma-se diminuir a taxa ao longo do treino.</p>`,
+      <p>${d.line ? `Nestes pedidos há um limite exato: acima de ${num(RATE_LIMIT, 3)}, cada pulo deixa o a mais longe do lugar certo que o anterior, e o erro acaba explodindo.${d.land.dims === 2 ? ' No começo ele ainda pode cair, por causa do b. E, se o a já estiver exatamente no lugar, não há pulo.' : ''}` : 'O limite depende de quão fechada é a cova: a mesma taxa pode servir numa e pular para fora de outra.'} Num modelo grande ninguém sabe o limite de antemão: experimenta-se, e costuma-se diminuir a taxa ao longo do treino.</p>`,
     math: ({ s, d }) => tex(`\\text{novo} = ${texNum(d.p[0])} - ${texNum(s.rate, 3)} \\times (${texNum(d.grad[0])}) = ${texNum(d.next[0])}`),
   },
   convergir: {

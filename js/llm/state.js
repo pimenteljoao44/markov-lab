@@ -64,6 +64,19 @@ function derive(s, tags) {
   tags.add('derived');
 }
 
+const MAX_RUNS = 12;
+
+/**
+ * Guarda a frase que acabou de sair, com o que a produziu. Comparar só faz sentido entre frases do mesmo texto de treino,
+ * do mesmo começo e do mesmo tipo de token: mudou um deles, a comparação recomeça.
+ */
+export function keepRun(s) {
+  const from = `${s.corpus.id}|${s.corpus.id === CUSTOM_CORPUS ? s.corpus.custom : ''}|${s.prompt}|${s.settings.mode}`;
+  const { seed, temperature, order } = s.settings;
+  const text = writtenTokens(s).join(s.settings.mode === 'char' ? '' : ' ').replace(/␣/g, ' ');
+  s.runs = [...s.runs.filter((r) => r.from === from), { from, seed, temperature, order, text, copied: s.derived.copied }].slice(-MAX_RUNS);
+}
+
 export function createLlmStore(storage = localStorage) {
   const saved = loadSaved(storage);
   const custom = typeof saved.custom === 'string' ? saved.custom.slice(0, MAX_TEXT) : '';
@@ -73,7 +86,8 @@ export function createLlmStore(storage = localStorage) {
     settings: sanitizeSettings({ ...DEFAULT_SETTINGS, ...saved.settings }),
     prompt: typeof saved.prompt === 'string' ? saved.prompt.slice(0, 200) : CORPORA[id]?.prompt ?? '',
     steps: [],
-    flags: { bridged: saved.bridged === true, coldRuns: 0, hotRuns: 0 },
+    flags: { bridged: saved.bridged === true },
+    runs: [], // frases geradas nesta visita: é o que os desafios comparam
     challenges: {
       completed: Array.isArray(saved.completed) ? saved.completed.filter((x) => typeof x === 'string') : [],
       active: typeof saved.active === 'string' ? saved.active : null,

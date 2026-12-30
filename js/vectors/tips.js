@@ -37,7 +37,7 @@ export const VEC_TIPS = {
     topic: 'Parecido ou diferente',
     title: 'Cosseno',
     body: ({ d }) => `<p>O <mark>cosseno</mark> é o produto escalar dividido pelos dois tamanhos. Isso tira o tamanho da conta e deixa só a direção. Agora ele vale <b>${num(d.pair.cos, 2)}</b>, o que corresponde a um ângulo de <b>${num(d.pair.angle, 0)}°</b>.</p>
-      <p>1 quer dizer “mesma direção”, 0 quer dizer “nada em comum” (perpendiculares) e −1 quer dizer “lados opostos”. É por isso que o cosseno é a medida de semelhança mais usada entre textos: um documento longo e um curto sobre o mesmo assunto dão 1.</p>`,
+      <p>1 quer dizer “mesma direção”, 0 quer dizer “nada em comum” (perpendiculares) e −1 quer dizer “lados opostos”. É por isso que o cosseno é a medida de semelhança mais usada entre textos: um documento longo e um curto sobre o mesmo assunto apontam para lados parecidos, e o cosseno fica alto mesmo com tamanhos bem diferentes.</p>`,
     math: () => tex('\\cos\\theta = \\dfrac{A \\cdot B}{|A|\\,|B|}'),
   },
   distancia: {

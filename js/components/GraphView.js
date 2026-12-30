@@ -4,7 +4,7 @@ import d3 from '../../vendor/d3/index.js';
 import { subscribe, actions, getState } from '../store.js';
 import { fmtP, clamp, num } from '../util.js';
 import { EPS } from '../math/analyze.js';
-import { NODE_R, edgeGeometry, pathString, arrowString, bezierPoint, bezierTangent } from './geometry.js';
+import { NODE_R, detour, edgeGeometry, pathString, arrowString, bezierPoint, placeLabels } from './geometry.js';
 import { isPiHidden } from '../challenges/definitions.js';
 import { LEVELS } from '../levels/index.js';
 import { explain } from '../coach/api.js';
@@ -13,6 +13,8 @@ const MARGIN = 104;
 const R = NODE_R;
 const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 const KEY_MOVE = 0.03;
+/** Até este tamanho de modelo, o número de cada seta fica sempre à vista. */
+const LABELS_ALWAYS = 6;
 const WAVE_L = R * 0.9;
 let clipSeq = 0;
 
@@ -236,6 +238,7 @@ export class GraphView {
       try { tw = t.getComputedTextLength(); } catch { /* sem layout */ }
       if (!tw) tw = t.textContent.length * 7.2;
       const w = tw + 34;
+      g.datum().tagW = w; // os números das setas desviam do nome
       g.select('rect').attr('x', -w / 2).attr('width', w);
       g.select('.swatch').attr('cx', -w / 2 + 13);
       g.select('text').attr('x', -w / 2 + 23);
@@ -299,7 +302,7 @@ export class GraphView {
     this.labelSel = le.merge(lg).attr('data-edge', (e) => `${e.i}-${e.j}`);
     this.labelSel.select('text').text((e) => fmtP(e.p, mode));
     this.labelSel.each(function (e) {
-      const w = fmtP(e.p, mode).length * 7 + 14;
+      const w = (e.labelW = fmtP(e.p, mode).length * 7 + 14);
       d3.select(this).select('rect').attr('width', w).attr('x', -w / 2);
     });
 
@@ -354,18 +357,24 @@ export class GraphView {
     if (!g) {
       const a = this.nodes[i], b = this.nodes[j];
       if (!a || !b) return null;
-      const rev = i !== j && this.P[j]?.[i] > EPS;
-      g = edgeGeometry(a, b, i === j, rev, this.centroid);
+      g = this.route(a, b, i, j);
       this.geomCache.set(key, g);
     }
     return g;
+  }
+
+  route(a, b, i, j) {
+    const rev = i !== j && this.P[j]?.[i] > EPS;
+    return edgeGeometry(a, b, i === j, rev, this.centroid, i === j ? 0 : detour(a, b, this.nodes, rev));
   }
 
   layout() {
     this.geomCache.clear();
     let cx = 0, cy = 0;
     for (const n of this.nodes) {
-      n.x = clamp(n.x, R + 8, this.w - R - 8);
+      // A volta para o próprio pote precisa de lugar ao lado dele; em tela estreita não há de onde tirar.
+      const side = this.w > 560 && this.P[n.i]?.[n.i] > EPS ? R + 52 : R + 8;
+      n.x = clamp(n.x, side, this.w - side);
       n.y = clamp(n.y, R + 22, this.floor);
       cx += n.x;
       cy += n.y;
@@ -385,16 +394,19 @@ export class GraphView {
       sel.select('.hit').attr('d', pathString(g));
       sel.select('.arrow').attr('d', arrowString(g, size));
     });
-    this.labelSel?.attr('transform', (e) => {
-      const g = this.geom(e.i, e.j);
-      if (!g) return '';
-      const [x, y] = bezierPoint(g, 0.5);
-      if (e.i === e.j) return `translate(${x},${y})`;
-      const [tx, ty] = bezierTangent(g, 0.5);
-      const off = e.rev ? 12 : 0;
-      return `translate(${x - ty * off},${y + tx * off})`;
-    });
+    const spots = this.labelSpots();
+    this.labelSel?.attr('transform', (e, k) => (spots[k] ? `translate(${spots[k][0]},${spots[k][1]})` : ''));
     if (this.ghost) this.drawGhost(this.ghost);
+  }
+
+  /** Num diagrama cheio os números só aparecem ao apontar, poucos por vez: ali o meio da curva basta. */
+  labelSpots() {
+    const items = this.labelSel?.data().map((e) => ({ g: this.geom(e.i, e.j), loop: e.i === e.j, side: e.i !== e.j && e.rev ? 12 : 0, w: e.labelW })) || [];
+    if (items.some((x) => !x.g)) return [];
+    if (this.nodes.length > LABELS_ALWAYS) return items.map((x) => placeLabels([x], [])[0]);
+    const names = this.nodes.map((n) => ({ x: n.x, y: n.y + R + 18, w: n.tagW || 0, h: 24 }));
+    const badges = this.nodes.filter((n) => this.P[n.i]?.[n.i] >= 1 - EPS).map((n) => ({ x: n.x, y: n.y - R - 14, w: 78, h: 19 }));
+    return placeLabels(items, this.nodes, [...names, ...badges]);
   }
 
   applyHover(s) {
@@ -433,7 +445,7 @@ export class GraphView {
     this.edgeSel
       ?.classed('is-hl', (e) => active && edgesHL.has(key(e.i, e.j)))
       .classed('is-dim', (e) => active && !edgesHL.has(key(e.i, e.j)));
-    const showAll = n <= 6;
+    const showAll = n <= LABELS_ALWAYS;
     this.labelSel
       ?.classed('show', (e) => (active ? edgesHL.has(key(e.i, e.j)) : showAll))
       .classed('is-hl', (e) => active && edgesHL.has(key(e.i, e.j)));
@@ -454,7 +466,7 @@ export class GraphView {
     if (!ghost) return;
     const a = this.nodes[ghost.i], b = this.nodes[ghost.j];
     if (!a || !b) return;
-    const g = edgeGeometry(a, b, ghost.i === ghost.j, ghost.i !== ghost.j && this.P[ghost.j]?.[ghost.i] > EPS, this.centroid);
+    const g = this.route(a, b, ghost.i, ghost.j);
     m.select('.ghost').attr('d', pathString(g));
     const [x, y] = bezierPoint(g, 0.5);
     m.select('.ghost-label').attr('x', x).attr('y', y - 9).text('P = 0, sem seta');

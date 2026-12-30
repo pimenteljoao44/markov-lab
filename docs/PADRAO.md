@@ -54,7 +54,7 @@ js/math, js/models, js/coach, js/components, js/levels, js/challenges, js/learn
                     o Laboratório de Markov (anterior à plataforma; mantém a estrutura original)
 css/tokens.css      cores, fontes e raios; nenhum outro arquivo define cor solta sem motivo
 css/<pagina>.css    só o que é próprio daquela página
-tests/              uma página de teste por assunto, todas rodadas por tests/run.py
+tests/              uma página de teste por assunto, todas rodadas por tests/run.py; claims.js guarda as frases que se provam
 ```
 
 ### Estilo de código
@@ -80,6 +80,15 @@ A metáfora é um **caderno de laboratório**: mesa azulada, folha quadriculada,
 - Alvo de toque de pelo menos 24 px. A página cabe em 360 px de largura sem rolagem lateral.
 - Tudo funciona pelo teclado, com foco visível, e todo controle tem nome para leitor de tela.
 - Animação respeita `prefers-reduced-motion`.
+
+### Frase que se prova
+
+Teste de motor confere a conta, não a frase. Numa leitura de todos os textos, dezessete estavam errados com a suíte inteira verde. Por isso:
+
+- Texto com número que muda com o modelo é montado por função pura (`js/models/answers.js`), e o teste lê a frase pronta e refaz a conta por outro caminho, em todos os modelos do catálogo e nos casos de canto (estado sem saída, linha vazia, chance de 99,8%).
+- Afirmação fixa que ensina uma regra entra em `tests/claims.js`: a frase como está no arquivo, os casos em que vale e **um caso fora da condição, em que ela tem de falhar**. Se não falha ali, a condição não está escrita ou não importa.
+- "Sempre", "nunca", "quanto mais" e "por isso" pedem a condição na própria frase. Se a condição não cabe, a frase está grande demais.
+- Desafio que pede para construir compara com `chain.origin` (`js/models/origin.js`), o modelo como foi aberto: abrir um pronto não pode concluir nada.
 
 ### Estilo de texto
 
@@ -147,6 +156,6 @@ Quando o assunto é um documento (política, plano, lista de verificação) ou c
 - Todo módulo termina com um item `explica`. Há teste para isso.
 - Todo módulo diz para que serve no trabalho (`use`, uma frase).
 - **Autocorreção** (`rubrics.js`): de 3 a 5 pontos que uma boa resposta traz, cada um ligado a um cartão do módulo. A lista só aparece depois de a pessoa escrever e pedir. **Modelo de entrega** (`templates.js`): campos com orientação e exemplo, e "pronta quando". Os ids de pontos e campos publicados não mudam (`PUBLISHED_POINTS` e `PUBLISHED_FIELDS` nos testes).
-- Por enquanto só `vetores` e `promessas` têm autocorreção e modelo. É de propósito: o formato vai ser usado de verdade antes de ir para os outros módulos.
+- Por enquanto só `vetores`, `restos` e `promessas` têm autocorreção, e só `vetores` e `promessas` têm modelo de entrega. É de propósito: o formato vai ser usado de verdade antes de ir para os outros módulos.
 - Aula ou leitura nova diz quanto tempo leva e em que língua está (`about`), conferido na fonte.
 - Link novo é conferido antes de entrar, e a data no topo de `syllabus.js` é atualizada.

@@ -103,10 +103,11 @@ const LEVELS = {
     const add = between(r, 1, 6);
     const pass = [];
     for (let i = from; i <= b; i++) if (i % k === rest) pass.push(i);
-    const which = `A condição vale para ${pass.slice(0, -1).join(', ')} e ${pass.at(-1)}`;
+    const one = pass.length === 1;
+    const which = one ? `A condição vale só para o ${pass[0]}` : `A condição vale para ${pass.slice(0, -1).join(', ')} e ${pass.at(-1)}`;
     return pick(r, [
-      () => ({ program: [['set', 'total', 0], ['for', 'i', from, b, [['if', ['mod', 'i', k, rest], [['set', 'total', ['+', 'total', 'i']]]]]]], ask: 'total', idea: `${which}: só esses entram na soma` }),
-      () => ({ program: [['set', 'achados', add], ['for', 'i', from, b, [['if', ['mod', 'i', k, rest], [['set', 'achados', ['+', 'achados', 1]]]]]]], ask: 'achados', idea: `${which}: cada um soma 1` }),
+      () => ({ program: [['set', 'total', 0], ['for', 'i', from, b, [['if', ['mod', 'i', k, rest], [['set', 'total', ['+', 'total', 'i']]]]]]], ask: 'total', idea: `${which}: ${one ? 'só ele entra' : 'só esses entram'} na soma` }),
+      () => ({ program: [['set', 'achados', add], ['for', 'i', from, b, [['if', ['mod', 'i', k, rest], [['set', 'achados', ['+', 'achados', 1]]]]]]], ask: 'achados', idea: `${which}: ${one ? 'só ele' : 'cada um'} soma 1` }),
       () => ({ program: [['set', 'x', add * 3], ['for', 'i', 1, from + 4, [['if', ['>', 'x', 10], [['set', 'x', ['−', 'x', k + 1]]], [['set', 'x', ['+', 'x', add]]]]]]], ask: 'x', idea: `O i só conta as voltas: são ${from + 4}` }),
     ])();
   },

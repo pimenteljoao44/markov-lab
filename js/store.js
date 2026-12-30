@@ -3,12 +3,14 @@
 import { analyze } from './math/analyze.js';
 import { PALETTE, MAX_STATES, normalizeRow, deepClone } from './util.js';
 import { ChainHistory } from './models/history.js';
+import { originOf } from './models/origin.js';
 
 let state = null;
 const subscribers = new Set();
 
 export function initStore(initial) {
   state = initial;
+  state.chain.origin ??= originOf(state.chain, analyze(state.chain));
   state.derived = analyze(state.chain);
 }
 
@@ -27,6 +29,7 @@ export function update(mutator, ...tags) {
   if (mutator) mutator(state);
   const t = new Set(tags);
   if (t.has('chain')) {
+    state.chain.origin ??= originOf(state.chain, analyze(state.chain)); // modelo que entrou agora: parte de como ele veio
     state.derived = analyze(state.chain);
     t.add('derived');
   }
@@ -134,10 +137,10 @@ export const actions = {
     if (sameHover(state.ui.hover, h)) return;
     update((s) => (s.ui.hover = h), 'hover');
   },
-  /** Troca o modelo inteiro: simulação recomeça e a interface passa a falar a língua dele. */
-  loadChain(chain) {
+  /** Troca o modelo inteiro: simulação recomeça e a interface passa a falar a língua dele. `own`: foi a pessoa que montou ou trouxe. */
+  loadChain(chain, { own = false } = {}) {
     commit(null, (s) => {
-      s.chain = chain;
+      s.chain = { ...chain, origin: originOf(chain, analyze(chain), own) };
       s.ui.hover = null;
     }, 'chain', 'structure', 'layout', 'hover', 'model');
   },

@@ -95,7 +95,7 @@ export const MODELS = [
   },
   {
     id: 'transito3', group: 'Máquinas e sistemas', levels: [2, 3], name: 'Trânsito na avenida',
-    blurb: 'O trânsito piora aos poucos e melhora aos poucos.',
+    blurb: 'O trânsito piora aos poucos; melhora aos poucos ou, às vezes, de uma vez.',
     question: 'Quanto tempo se passa, em média, entre dois congestionamentos?',
     unit: 'avenida', units: 'avenidas', step: 'hora', steps: 'horas',
     labels: ['Livre', 'Lento', 'Parado'], colors: ['#13A87B', '#F29E1F', '#E8467C'],
@@ -133,7 +133,7 @@ export const MODELS = [
   {
     id: 'faculdade', group: 'Pessoas e saúde', levels: [3], name: 'Caminho na faculdade',
     blurb: 'Avançar, repetir, formar ou evadir, ano a ano.',
-    question: 'Que fração dos alunos se forma, e em quantos anos?',
+    question: 'Que fração dos alunos se forma, e quantos anos, em média, um aluno fica na faculdade até se formar ou evadir?',
     unit: 'aluno', units: 'alunos', step: 'ano', steps: 'anos',
     labels: ['1º ano', '2º ano', '3º ano', '4º ano', 'Formado', 'Evadiu'], colors: ['#00A6C8', '#2F6BFF', '#7A5AF8', '#B5179E', '#13A87B', '#3D5A80'],
     matrix: [
@@ -208,14 +208,14 @@ export const MODELS = [
   {
     id: 'frases', group: 'Jogos', levels: [3], name: 'Gerador de frases',
     blurb: 'A ideia por trás dos primeiros corretores de texto: a próxima palavra depende da atual.',
-    question: 'Quantas palavras tem uma frase, em média?',
+    question: 'Quantas palavras tem uma frase, em média, contando o ponto final?',
     unit: 'frase', units: 'frases', step: 'palavra', steps: 'palavras',
     labels: ['Início', 'Sujeito', 'Verbo', 'Objeto', 'Ponto final'],
     matrix: [[0, 1, 0, 0, 0], [0, 0.05, 0.95, 0, 0], [0, 0, 0.1, 0.7, 0.2], [0, 0.1, 0.1, 0.2, 0.6], [1, 0, 0, 0, 0]],
   },
   {
     id: 'ciclo', group: 'Conceitos puros', levels: [3], name: 'Ciclo sem saída',
-    blurb: 'Período 3: as bolinhas andam em ondas e os potes nunca param.',
+    blurb: 'Período 3: se todas começam no mesmo pote, as bolinhas andam em ondas e os potes nunca param.',
     question: 'Por que este modelo nunca se acalma?',
     labels: ['Manhã', 'Tarde', 'Noite'], colors: ['#F29E1F', '#E8467C', '#3D5A80'],
     matrix: [[0, 1, 0], [0, 0, 1], [1, 0, 0]],

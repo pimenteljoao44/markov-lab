@@ -4,6 +4,7 @@
 import { pct, num } from '../util.js';
 import { vocab } from '../vocab.js';
 import { mulberry32 } from '../math/rng.js';
+import { ownWork } from '../models/origin.js';
 
 const lab = (s, i) => s.chain.states[i]?.label ?? '?';
 
@@ -36,6 +37,9 @@ function distinctDistractors(right, candidates) {
 
 /** Texto de desafio pode ser fixo ou depender do modelo. */
 export const say = (x, ctx) => (typeof x === 'function' ? x(ctx) : x);
+
+/** A meta da queda lenta: o dobro do que o modelo já fazia ao ser aberto, para não nascer cumprida. */
+const slowGoal = (s) => Math.max(10, Math.ceil(2 * s.chain.origin.slowest));
 
 export const CHALLENGES = [
   // ───────── Nível 1 ─────────
@@ -86,7 +90,7 @@ export const CHALLENGES = [
         live: enough ? `${v.step} ${sim.tick} de 15` : `${v.units} agora: ${sim.particleCount} (precisa de 100 ou mais)`,
       };
     },
-    success: 'Um sorteio sozinho é imprevisível; a multidão não. O nível de cada pote para na linha tracejada: o equilíbrio π.',
+    success: 'Um sorteio sozinho é imprevisível; a multidão não. O nível de cada pote chega perto da linha tracejada, o equilíbrio π, e fica oscilando em volta dela.',
   },
   {
     id: 'three-quarters',
@@ -137,7 +141,7 @@ export const CHALLENGES = [
     id: 'broken-clock',
     level: 2,
     title: 'Relógio quebrado',
-    desc: 'Crie uma cadeia irredutível e periódica (período 2 ou mais). Depois rode: os potes andam em ondas e não param.',
+    desc: 'Crie uma cadeia irredutível e periódica (período 2 ou mais). Depois escolha “Começam → só em” um estado e rode: os potes andam em ondas e não param.',
     hints: [
       'Qualquer chance de ficar parado (diagonal maior que 0) quebra o ritmo: zere a diagonal.',
       ({ v }) => `Tente um ciclo: ${v.lab(0)} → ${v.lab(1)} → ${v.lab(2)} → ${v.lab(0)}, com 1 em cada seta.`,
@@ -172,7 +176,7 @@ export const CHALLENGES = [
         live: `maior distância de ⅓: ${num(err, 3)}${d.isSymmetric ? ' · simétrica não vale' : ''}`,
       };
     },
-    success: 'Se as colunas também somam 1, cada estado recebe exatamente o que doa. Por isso a divisão por igual é estacionária.',
+    success: 'Se as colunas também somam 1, com os potes iguais cada estado recebe exatamente o que doa. Por isso a divisão por igual é estacionária.',
   },
 
   // ───────── Nível 3 ─────────
@@ -180,14 +184,20 @@ export const CHALLENGES = [
     id: 'own-model',
     level: 3,
     title: 'Traga o seu problema',
-    desc: 'Crie um modelo seu em “Modelar meu problema”, ou renomeie e adicione estados neste aqui.',
+    desc: 'Crie um modelo seu em “Modelar meu problema”, ou troque os nomes e as chances deste aqui pelos do seu assunto.',
     hints: [
       'Pense em algo que muda de situação com o tempo: clientes, alunos, peças, pacientes, um jogo.',
       'Se você tem um histórico de dados, cole em “Tenho dados”: as chances saem da contagem.',
     ],
     check({ s, d }) {
-      const c = s.chain.meta.custom;
-      return { done: !!c && d.allRowsOk, progress: c ? 0.9 : 0.1, live: c ? 'modelo seu: falta deixar todas as linhas somando 1' : 'ainda é um modelo pronto da galeria' };
+      // Trocar um nome só, ou abrir o modelo de outra pessoa, ainda não é trazer o próprio problema.
+      const w = ownWork(s.chain);
+      const names = w.names >= 2;
+      return {
+        done: (w.own || (names && w.numbers)) && d.allRowsOk,
+        progress: w.own ? 0.9 : 0.1 + 0.2 * Math.min(2, w.names) + (w.numbers ? 0.4 : 0),
+        live: w.own || (names && w.numbers) ? 'modelo seu: falta deixar todas as linhas somando 1' : !w.names ? 'ainda é o modelo que você abriu' : !names ? 'um nome já é seu: troque pelo menos mais um' : 'os nomes são seus: agora troque as chances',
+      };
     },
     success: 'Agora é o seu modelo. Use “Perguntar ao modelo” para ver o que ele prevê e o Diagnóstico para entender como ele se comporta.',
   },
@@ -195,11 +205,11 @@ export const CHALLENGES = [
     id: 'stationary-hunt',
     level: 3,
     title: 'Ache o equilíbrio sem olhar',
-    desc: 'π está escondida. Numa cadeia ergódica, escolha “Começam → do meu jeito” e ajuste μ₀ até os potes não mudarem mais de nível.',
+    desc: 'π está escondida. Numa cadeia ergódica, escolha “Começam → do meu jeito” e ajuste μ₀ até os potes não mudarem mais de nível. Antes de rodar, tente prever: quem recebe mais?',
     hidePi: true,
     hints: [
       'Abra um modelo ergódico (Fidelidade a marcas, por exemplo) e escolha “Começam → do meu jeito (μ₀)”.',
-      'Se a curva tracejada de um estado sobe, ele começou com pouco; se desce, com muito.',
+      'Se alguma curva tracejada sai do nível em que começou, μ₀ ainda não é π. Ela pode subir e depois descer: o que vale é o nível em que ela assenta.',
       'No equilíbrio, cada estado recebe o mesmo que doa: Σᵢ πᵢPᵢⱼ = πⱼ.',
     ],
     check({ d, sim }) {
@@ -224,17 +234,19 @@ export const CHALLENGES = [
       'Ou crie dois estados absorventes: cada um já é uma classe fechada.',
       'Bônus: um estado de partida que pode cair em qualquer uma das ilhas.',
     ],
-    check({ d }) {
+    check({ d, s }) {
       const k = d.classes.filter((c) => c.closed).length;
+      const { own, islands } = s.chain.origin;
+      if (!own && islands >= 2) return { done: false, progress: 0.05, live: 'este modelo já veio com ilhas: abra outro e monte as suas' };
       return { done: k >= 2, progress: Math.min(1, k / 2) * 0.9 + 0.05, live: `classes fechadas agora: ${k}` };
     },
-    success: 'Com várias classes fechadas não existe π única. O destino depende do começo: veja a tabela “Para onde vão”.',
+    success: 'Com várias classes fechadas não existe π única: a chance de cada destino depende de onde se começa. Se houver um estado fora das ilhas, a tabela “Para onde vão” mostra essas chances.',
   },
   {
     id: 'slow-fall',
     level: 3,
     title: 'Queda em câmera lenta',
-    desc: 'Crie estados transitórios que levem, em média, 10 passos ou mais até a absorção (partindo de algum deles).',
+    desc: ({ s, v }) => `Faça a queda demorar: leve a média até a absorção a ${slowGoal(s)} ${v.steps} ou mais, partindo de algum estado.${s.chain.origin.slowest ? ` Quando você abriu este modelo, o caminho mais longo levava ${num(s.chain.origin.slowest, 1)}.` : ''}`,
     hints: [
       'Você precisa de pelo menos um estado absorvente e de estados que levem até ele.',
       'Chances altas de ficar parado nos transitórios atrasam a queda.',
@@ -245,7 +257,7 @@ export const CHALLENGES = [
       const t = d.absorption.expectedSteps;
       const mx = Math.max(...t);
       const who = d.absorption.transient[t.indexOf(mx)];
-      return { done: mx >= 10, progress: Math.min(1, mx / 10), live: `maior tempo médio: ${num(mx, 1)} ${v.steps}, saindo de ${lab(s, who)}` };
+      return { done: mx >= slowGoal(s), progress: Math.min(1, mx / slowGoal(s)), live: `maior tempo médio: ${num(mx, 1)} ${v.steps}, saindo de ${lab(s, who)}` };
     },
     success: 'A matriz fundamental N = (I − Q)⁻¹ conta quantas vezes, em média, cada transitório é visitado antes da absorção.',
   },
