@@ -185,6 +185,7 @@ Quando o assunto é um documento (política, plano, lista de verificação) ou c
 - Todo módulo termina com um item `explica`. Há teste para isso.
 - Todo módulo diz para que serve no trabalho (`use`, uma frase).
 - **Autocorreção** (`rubrics.js`): de 3 a 5 pontos que uma boa resposta traz, cada um ligado a um cartão do módulo. A lista só aparece depois de a pessoa escrever e pedir. **Modelo de entrega** (`templates.js`): campos com orientação e exemplo, e "pronta quando". Os ids de pontos e campos publicados não mudam (`PUBLISHED_POINTS` e `PUBLISHED_FIELDS` nos testes).
-- Por enquanto só `vetores`, `restos` e `promessas` têm autocorreção, e só `vetores` e `promessas` têm modelo de entrega. É de propósito: o formato vai ser usado de verdade antes de ir para os outros módulos.
+- Toda explicação tem autocorreção e toda entrega tem modelo. Quem cria uma nova escreve também a lista ou o modelo, e o teste cobra. Um ponto se confere olhando o texto; quando uma resposta vaga o marcaria, ele diz o que não conta. O cartão ligado tem de ensinar aquele ponto, porque é o que "Rever este ponto" abre: o trecho que ensina fica em `TAUGHT`, nos testes. A pergunta da explicação tem de levar aos pontos: cobrar o que ela não pede é injusto.
+- Os exemplos dos modelos contam um caso só, do escopo ao material de apoio, e os fatos que se repetem têm de bater entre as folhas (há teste). Exemplo é o que a pessoa copia: não pode declarar garantia que o próprio caso não tem. O que é lei ou norma se lê na fonte, e a fonte fica no comentário de `templates.js`.
 - Aula ou leitura nova diz quanto tempo leva e em que língua está (`about`), conferido na fonte.
 - Link novo é conferido antes de entrar, e a data no topo de `syllabus.js` é atualizada.

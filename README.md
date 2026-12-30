@@ -10,7 +10,7 @@ Funciona direto no navegador. Não tem instalação, conta nem servidor: nada do
 |---|---|
 | **Hoje e a trilha** (`index.html`) | A sessão de hoje, em até três passos, e embaixo o mapa das cinco fases. É a página inicial. |
 | **Revisão** (`revisar.html`) | Cartões de termos e das suas próprias explicações, no ritmo certo para não esquecer. |
-| **Entrega** (`entrega.html`) | Modelo para preencher e levar ao trabalho o que você estudou. Hoje há um: a ficha para avaliar um número anunciado por fornecedor. |
+| **Entrega** (`entrega.html`) | Um modelo para cada entrega da trilha: ficha de fornecedor, prompts, piloto, escopo, lista de segurança, política, treinamento e material de apoio. Preencha e leve ao trabalho o que você estudou. |
 | **Conta e lógica** (`raciocinio.html`) | Cinco perguntas por dia, e as quatro contas no papel, passo a passo, até caberem na cabeça. |
 | **Laboratório de Markov** (`markov.html`) | Modele qualquer processo como estados e chances, simule e pergunte ao modelo. |
 | **Do Markov ao LLM** (`llm.html`) | Treine um modelo de linguagem contando palavras e veja temperatura, top-k e top-p mudarem o sorteio. |

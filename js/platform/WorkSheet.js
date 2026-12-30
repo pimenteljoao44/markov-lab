@@ -7,7 +7,7 @@ import { WORK_KEY, loadWork, updateWork } from './work.js';
 import { allItems } from './syllabus.js';
 import { loadTrail, saveTrail } from './progress.js';
 import { afterItem } from './session.js';
-import { studiedToday, watchTyping } from './studyDay.js';
+import { currentDay, studiedToday, watchTyping } from './studyDay.js';
 
 export class WorkSheet {
   constructor(el, itemId) {
@@ -104,7 +104,7 @@ export class WorkSheet {
   }
 
   markdown() {
-    return docMarkdown(this.id, this.found.item.title, this.fields);
+    return docMarkdown(this.id, this.found.item.title, this.fields, currentDay());
   }
 
   async copy() {

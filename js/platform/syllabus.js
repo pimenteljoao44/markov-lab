@@ -47,7 +47,7 @@ export const PHASES = [
         items: [
           lab('markov'),
           leitura('khan-estatistica', 'Khan Academy: estatística e probabilidade', 'https://pt.khanacademy.org/math/statistics-probability', 'Distribuições, correlação contra causalidade e intervalo de confiança. Em português.'),
-          explica('explica-processos', 'Por que uma simulação com 20 sorteios e uma com 2.000 dão respostas tão diferentes, e qual delas você levaria para uma reunião?'),
+          explica('explica-processos', 'Por que uma simulação com 20 sorteios e uma com 2.000 dão respostas tão diferentes? Qual delas você levaria para uma reunião, e o que avisaria sobre ela?'),
         ],
       },
       {
@@ -69,7 +69,7 @@ export const PHASES = [
         items: [
           aula('3b1b-calculo', '3Blue1Brown: a essência do cálculo', 'https://www.3blue1brown.com/topics/calculus', 'Derivada como taxa de variação. O objetivo é entender o gradiente como direção de ajuste.'),
           lab('gradiente'),
-          explica('explica-gradiente', 'Treinar um modelo é descer uma ladeira. Ladeira de quê, e quem decide o tamanho do passo?'),
+          explica('explica-gradiente', 'Treinar um modelo é descer uma ladeira. Ladeira de quê, quem decide o tamanho do passo, e chegar ao fundo garante um modelo bom?'),
         ],
       },
       {
@@ -101,7 +101,7 @@ export const PHASES = [
           lab('llm'),
           aula('karpathy-makemore', 'Andrej Karpathy: construindo o makemore', 'https://www.youtube.com/watch?v=PaCmpygFfXo', 'Quase duas horas, em inglês, com código. É o laboratório acima feito em Python, do bigrama à rede neural.'),
           leitura('hf-llm', 'Hugging Face: LLM Course', 'https://huggingface.co/learn/llm-course', 'Para aprofundar em transformers e tokenização. Os dois primeiros capítulos cobrem esta fase.'),
-          explica('explica-mecanica', 'Explique para um colega do financeiro por que o assistente de IA às vezes afirma com segurança algo que não existe.'),
+          explica('explica-mecanica', 'Explique para um colega do financeiro por que o assistente de IA às vezes afirma com segurança algo que não existe, e o que fazer para não cair nisso.'),
         ],
       },
       {
@@ -200,7 +200,7 @@ export const PHASES = [
           leitura('owasp-llm', 'OWASP Top 10 para aplicações com LLM', 'https://genai.owasp.org/llm-top-10/', 'Leia como lista de verificação: para cada item, onde ele apareceria no seu piloto.'),
           lab('permissao'),
           entrega('entrega-checklist', 'Lista de verificação antes de ligar um conector', 'Menor privilégio, perfil próprio do agente, aprovação humana em ação financeira ou irreversível, registro de auditoria e tratamento de todo conteúdo externo como dado, nunca como instrução.'),
-          explica('explica-seguranca', 'Entrada não confiável, acesso a dado sensível e capacidade de agir: por que as três juntas são o problema, e qual delas você corta primeiro?'),
+          explica('explica-seguranca', 'Entrada não confiável, acesso a dado sensível e capacidade de agir: por que as três juntas são o problema, qual delas você corta primeiro, e como garante o corte?'),
         ],
       },
       {
@@ -211,7 +211,7 @@ export const PHASES = [
         items: [
           leitura('lgpd', 'LGPD: Lei 13.709/2018', 'https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709.htm', 'Artigo 6º: finalidade, necessidade e responsabilização. É de onde sai a regra de minimização.'),
           leitura('iso-42001', 'ISO/IEC 42001: visão geral', 'https://www.iso.org/standard/42001', 'Sistema de gestão de IA. Basta a visão geral: a certificação é assunto de auditoria externa.'),
-          entrega('entrega-politica', 'Rascunho de política de governança de agentes', 'Perfil dedicado por agente, aprovação humana obrigatória onde o erro custa caro, registro de auditoria e o encarregado de dados como aprovador de qualquer conector que toque dado pessoal.'),
+          entrega('entrega-politica', 'Rascunho de política de governança de agentes', 'Perfil dedicado por agente, aprovação humana obrigatória onde o erro custa caro, registro de auditoria e o parecer do encarregado de dados antes de qualquer conector que toque dado pessoal.'),
           explica('explica-dados', 'O que é minimização de dados, aplicada a um agente que só precisa saber se um pedido já foi faturado?'),
         ],
       },

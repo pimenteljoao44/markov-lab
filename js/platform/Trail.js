@@ -412,7 +412,7 @@ export class Trail {
   /** Escrever e conferir são coisas diferentes: a barra de progresso mostra a primeira, esta linha mostra as duas. */
   explained() {
     const ids = Object.keys(this.trail.notes).filter((id) => this.trail.notes[id].trim().length >= MIN_EXPLAIN);
-    const listed = ids.filter((id) => RUBRICS[id]); // só alguns módulos têm lista por enquanto: não cobrar o que não existe
+    const listed = ids.filter((id) => RUBRICS[id]);
     return { written: ids.length, listed: listed.length, checked: listed.filter((id) => isChecked(this.work, id)).length };
   }
 

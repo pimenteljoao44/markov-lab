@@ -2031,9 +2031,49 @@ t('sessão/saídas: o laboratório leva a explicar; depois de explicado, ao pró
   for (const { item } of allItems()) assert(/^(\w+\.html|index\.html#item=[\w-]+|entrega\.html#[\w-]+)$/.test(linkTo(item)), `${item.id}: ${linkTo(item)}`);
 });
 // O que a pessoa marca e escreve fica salvo por estes ids: nunca podem sumir nem mudar depois de publicados.
-const PUBLISHED_POINTS = { 'explica-restos': 'conta regra dois-lados ordem evitar', 'explica-vetores': 'direcao tamanho texto-vetor cosseno limite', 'explica-promessas': 'medido base interesse erro decisao' };
-// Toda explicação e toda entrega da trilha dá retorno: quem criar uma nova escreve também a lista ou o modelo dela.
-const PUBLISHED_FIELDS = { 'entrega-ficha': 'numero quem amostra base processo erro perguntas decisao' };
+const PUBLISHED_POINTS = {
+  'explica-restos': 'conta regra dois-lados ordem evitar',
+  'explica-vetores': 'direcao tamanho texto-vetor cosseno limite',
+  'explica-promessas': 'medido base interesse erro decisao',
+  'explica-processos': 'sorte faixa reuniao limite',
+  'explica-gradiente': 'erro pesos direcao passo novo',
+  'explica-mecanica': 'continua provavel tom documento exemplo',
+  'explica-prompt': 'casos medida formato conteudo versao',
+  'explica-rag': 'trechos modelo busca base medir',
+  'explica-agentes': 'demais quem-manda registro permitido controle',
+  'explica-mcp': 'acesso vazar escondida muda reduzir',
+  'explica-risco': 'decide retrabalho fora exemplo',
+  'explica-seguranca': 'caminho tirar corte prompt so-ler',
+  'explica-dados': 'definicao campos origem motivo codigo',
+  'explica-capacitacao': 'bem mal chamar pessoa',
+};
+const PUBLISHED_FIELDS = {
+  'entrega-ficha': 'numero quem amostra base processo erro perguntas decisao',
+  'entrega-prompts': 'processo formato prompt-1 prompt-2 prompt-3 prompt-4 prompt-5 casos resultado',
+  'entrega-piloto': 'faz nao-faz ferramentas acesso dados registro acerto desligar pedido',
+  'entrega-escopo': 'problema medida sozinho com-pessoa nunca risco dados fora dono',
+  'entrega-checklist': 'conector perfil minimo sem-volta texto-de-fora saida registro parar decisao',
+  'entrega-politica': 'alcance papeis perfil aprovacao dados registro incidente revisao',
+  'entrega-treinamento': 'mudanca opera aprova consulta erro agenda medir',
+  'entrega-apoio': 'resumo perguntas errou nao-cole canal validade',
+};
+// O que o cartão tem de dizer para ensinar o ponto que o abre. Sem isto, "Rever este ponto" leva a um cartão que não responde.
+const TAUGHT = {
+  'explica-restos': { conta: /99,99.*1 centavo/, regra: /decidir onde ele fica, em geral na primeira ou na última/, 'dois-lados': /os dois lados precisam usar a mesma/, ordem: /somam 0,99.*1,00/, evitar: /Sem regra escrita, cada sistema escolhe/ },
+  'explica-vetores': { direcao: /zero quando são perpendiculares/, tamanho: /vetor comprido ganha/, 'texto-vetor': /lista de números.*lados parecidos/, cosseno: /produto escalar já é o próprio cosseno/, limite: /^Não\. Parecido quer dizer/ },
+  'explica-promessas': { medido: /Quem mediu, em quantos casos/, base: /Sem ela, não dá para saber se melhorou/, interesse: /Quem vende escolhe o caso/, erro: /o que acontece quando o modelo erra/, decisao: /piloto medido por você ou fale com um cliente/ },
+  'explica-processos': { sorte: /20 sorteios, um caso a mais muda o resultado em 5 pontos/, faixa: /faixa das respostas encolhe/, reuniao: /o número, a faixa e de quantos sorteios/, limite: /não consertam um modelo errado, nem fazem 100 clientes/ },
+  'explica-gradiente': { erro: /medida de erro, a perda, nos dados de treino/, pesos: /\(os pesos\)/, direcao: /daquele ponto.*sentido contrário/, passo: /uma pessoa escolhe antes do treino. Ela multiplica a inclinação/, novo: /dados que ele não viu/ },
+  'explica-mecanica': { continua: /prevê um token por vez/, provavel: /plausível, não o verdadeiro/, tom: /Fluência não é prova/, documento: /documento certo ali, ele inventa menos.*confira na fonte/, exemplo: /número de uma norma que não existe/ },
+  'explica-prompt': { casos: /variados, inclusive os que quebram/, medida: /meta de acerto medida em muitas chamadas/, formato: /tenta de novo ou vai para uma pessoa/, conteudo: /o código pode não existir no cadastro/, versao: /Mudou o prompt ou o modelo, rode todos/ },
+  'explica-rag': { trechos: /^Olhe os trechos recuperados/, modelo: /estava neles e o modelo não a usou/, busca: /procure na base: se está lá, falhou a busca/, base: /falta de documento ou documento desatualizado/, medir: /Um caso só não mostra o padrão/ },
+  'explica-agentes': { demais: /talvez também mude preço/, 'quem-manda': /texto de fora que engane o agente age com esse poder/, registro: /registro mostra o nome da pessoa/, permitido: /excluir o pedido errado/, controle: /identidade própria.*espera uma pessoa/ },
+  'explica-mcp': { acesso: /escrita quando a tarefa só lê/, vazar: /guardar ou repassar/, escondida: /escondidas na descrição ou na resposta/, muda: /mudar depois de aprovado.*revisão a cada mudança/, reduzir: /só de leitura, saída para fora fechada, registro/ },
+  'explica-risco': { decide: /que dados entram, o que o agente pode fazer/, retrabalho: /refazer integração, contrato e aprovação/, fora: /não precisa ser construído, aprovado nem vigiado/, exemplo: /Otimizar depois só deixa mais rápido/ },
+  'explica-seguranca': { caminho: /o texto de fora dá a ordem, o agente lê o dado e age/, tirar: /Sem o texto de fora.*Sem o dado.*Sem agir/, corte: /Corte primeiro a que a tarefa dispensa/, prompt: /não garante.*menos permissão/, 'so-ler': /mandar algo para fora/ },
+  'explica-dados': { definicao: /^Usar só os dados necessários à finalidade/, campos: /nome, CPF, endereço e valor ficam de fora/, origem: /O corte é na consulta/, motivo: /ele pode repetir ou vazar/, codigo: /^Não\. Se dá para voltar ao nome/ },
+  'explica-capacitacao': { bem: /o que ela faz bem, com um exemplo/, mal: /erros reais, que parecem certos/, chamar: /a partir de um valor, num tipo de caso/, pessoa: /o que continua sendo decisão dele/ },
+};
 t('autocorreção: cada lista é de uma explicação da trilha e cada ponto leva a um cartão do mesmo módulo', () => {
   for (const [id, points] of Object.entries(RUBRICS)) {
     const found = allItems().find((x) => x.item.id === id);
@@ -2045,6 +2085,12 @@ t('autocorreção: cada lista é de uma explicação da trilha e cada ponto leva
       assert(p.text.endsWith('.') && p.text.length > 30, `${id}/${p.id}: ${p.text}`);
     }
   }
+  // Toda explicação da trilha tem lista: quem criar uma nova escreve também a dela, e diz o que cada cartão ensina.
+  for (const { item } of allItems()) if (item.kind === 'explica') assert(RUBRICS[item.id], `${item.id}: sem lista`);
+  for (const [id, points] of Object.entries(RUBRICS)) for (const p of points) {
+    const taught = TAUGHT[id]?.[p.id];
+    assert(taught?.test(TERMS.find((c) => c.id === p.card).a), `${id}/${p.id}: o cartão ${p.card} não ensina este ponto`);
+  }
   for (const [id, points] of Object.entries(PUBLISHED_POINTS)) for (const p of points.split(' ')) assert(RUBRICS[id].some((x) => x.id === p), `o ponto publicado "${p}" sumiu de ${id}`);
 });
 t('entregas: cada modelo é de uma entrega da trilha, com campos únicos, orientação e exemplo', () => {
@@ -2054,10 +2100,38 @@ t('entregas: cada modelo é de uma entrega da trilha, com campos únicos, orient
     for (const f of template.fields) assert(f.title && f.help.length > 20 && f.example.length > 15, `${id}/${f.id}`);
     assert(template.ready.length >= 2 && template.when, 'diz quando usar e quando está pronta');
   }
+  for (const { item } of allItems()) if (item.kind === 'entrega') assert(TEMPLATES[item.id], `${item.id}: sem modelo`);
   for (const [id, fields] of Object.entries(PUBLISHED_FIELDS)) for (const f of fields.split(' ')) assert(TEMPLATES[id].fields.some((x) => x.id === f), `o campo publicado "${f}" sumiu de ${id}`);
+  const dated = docMarkdown('entrega-ficha', 'Ficha', {}, '2026-12-30');
+  assert(dated.startsWith('# Ficha\n\n_Versão de 30/12/2026._\n\n## O número'), dated.slice(0, 80));
   same(JSON.stringify(docProgress('entrega-ficha', { numero: 'x', quem: '  ' })), '{"done":1,"total":8}', 'campo só com espaço não conta');
   const md = docMarkdown('entrega-ficha', 'Ficha', { numero: ' 77% ' });
   assert(md.startsWith('# Ficha\n\n## O número, como foi dito\n\n77%\n\n## Quem mediu\n\n_Não preenchido._'), md.slice(0, 120));
+});
+t('entregas: os exemplos contam um caso só, e nenhum texto põe no encarregado de dados uma decisão que é da empresa', () => {
+  const said = (id, field) => TEMPLATES[id].fields.find((f) => f.id === field).example;
+  const all = (pairs, rule, what) => pairs.forEach(([id, field]) => assert(rule.test(said(`entrega-${id}`, field)), `${what}: ${id}/${field}: ${said(`entrega-${id}`, field)}`));
+  all([['piloto', 'registro'], ['checklist', 'registro'], ['politica', 'registro']], /por seis meses/, 'o registro dura o mesmo');
+  all([['piloto', 'acesso'], ['checklist', 'minimo']], /uma visão com três campos/, 'o acesso é o mesmo');
+  all([['piloto', 'desligar'], ['checklist', 'parar']], /em um minuto/, 'desligar leva o mesmo tempo');
+  all([['piloto', 'desligar'], ['checklist', 'perfil'], ['politica', 'incidente']], /segurança bloqueia.*30/, 'quem bloqueia é o mesmo');
+  all([['piloto', 'ferramentas'], ['checklist', 'texto-de-fora']], /um número por vez/, 'a consulta tem o mesmo limite');
+  all([['piloto', 'faz'], ['escopo', 'sozinho'], ['checklist', 'texto-de-fora'], ['treinamento', 'opera'], ['apoio', 'resumo'], ['prompts', 'processo']], /e-mail/, 'todos leem o e-mail do cliente');
+  all([['escopo', 'com-pessoa'], ['treinamento', 'aprova'], ['escopo', 'risco'], ['piloto', 'nao-faz']], /de quem é|daquele cliente/, 'quem confere de quem é o pedido é a pessoa');
+  all([['escopo', 'dados'], ['checklist', 'minimo'], ['politica', 'papeis'], ['politica', 'dados']], /parecer/, 'o encarregado dá parecer');
+  all([['piloto', 'acesso'], ['checklist', 'saida'], ['politica', 'dados']], /não treina|proíbe treinar/, 'o serviço do modelo não treina com os dados');
+  const [, bad, of] = said('entrega-escopo', 'medida').match(/(\d+) respostas erradas/) && ['', 8, 200];
+  assert(/200 atendimentos.*8 respostas erradas.*4 erradas em cada 100/.test(said('entrega-escopo', 'medida')) && (100 * bad) / of === 4, 'a meta não é pior nem melhor que hoje por engano');
+  assert(47 + 3 === 50 && /47 de 50.*Nas 3 erradas/.test(said('entrega-piloto', 'acerto')));
+  const text = JSON.stringify([PHASES, TERMS, RUBRICS, TEMPLATES]);
+  assert(!/encarregad[oa]( de dados)? (aprova|decide|autoriza|aceita)\b/i.test(text), text.match(/.{30}encarregad[oa]( de dados)? (aprova|decide|autoriza|aceita).{20}/i)?.[0]);
+  assert(!/encarregad[oa] de dados como aprovador/.test(text), 'aprovar é da empresa: no encarregado, seria conflito de interesse');
+  assert(/3 dias úteis/.test(TEMPLATES['entrega-politica'].fields.find((f) => f.id === 'incidente').help));
+});
+t('cartão da amostra: as contas dele', () => {
+  const sd = (n) => Math.sqrt((0.12 * 0.88) / n);
+  same([100 / 20, 100 / 2000].join(), '5,0.05');
+  assert(Math.abs(sd(20) / sd(2000) - 10) < 1e-9, '100 vezes mais sorteios, faixa 10 vezes mais estreita');
 });
 t('trabalho escrito: dado corrompido vira vazio, e gravar uma parte não apaga o resto', () => {
   for (const raw of ['{quebrado', 'null', '[]', '7', { rubric: 'x', docs: [] }, { rubric: { a: 'x' }, docs: { b: null, c: 'x' } }]) same(JSON.stringify(loadWork(memory({ [WORK_KEY]: raw }))), '{"rubric":{},"docs":{}}', JSON.stringify(raw));

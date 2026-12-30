@@ -43,6 +43,7 @@ import { CALC_KEY, GOALS } from '../js/calc/state.js';
 import { skillOf } from '../js/calc/skills.js';
 import { solveLogic, solveTrace, solveSum } from './hooks/solve.js';
 import { RUBRICS } from '../js/platform/rubrics.js';
+import { TEMPLATES } from '../js/platform/templates.js';
 import { EOS } from '../js/llm/ngram.js';
 import { CHALLENGES } from '../js/challenges/definitions.js';
 import { COURSE } from '../js/learn/course.js';
@@ -1546,12 +1547,49 @@ const TESTS = [
     assert(/1 explicação escrita, nada para conferir/.test(text('.wrote')), text('.trail-side'));
     namedControls();
   }],
-  ['autocorreção: progresso antigo continua valendo e módulo sem lista fica como era', async () => {
+  ['autocorreção: progresso antigo continua valendo, e a lista nova aparece sem marcar nada sozinha', async () => {
     await boot('index.html', { storage: PHASE0_DONE });
     await ready();
     assert($('[data-item="explica-vetores"]').classList.contains('done'), 'a explicação que já contava continua contando');
-    assert(/4 explicações escritas, 2 para conferir/.test(text('.wrote')), 'só cobra a que tem lista');
-    assert(!$('[data-item="explica-processos"] [data-rubric]') && !/Conferida/.test(text('[data-item="explica-processos"]')), 'sem lista, sem botão');
+    assert(/4 explicações escritas, 4 para conferir/.test(text('.wrote')), text('.wrote'));
+    assert($('[data-item="explica-processos"] [data-rubric-toggle]') && !/Conferida/.test(text('[data-item="explica-processos"]')), 'dá para conferir, e nada diz que já foi');
+  }],
+  ['retorno: em cada explicação da trilha a lista abre, e cada ponto que falta mostra o cartão e leva a um lugar', async () => {
+    const notes = Object.fromEntries(Object.keys(RUBRICS).map((id) => [id, LONG]));
+    await boot('index.html', { storage: { [TRAIL_KEY]: { checks: [], notes } } });
+    await ready();
+    for (const [id, points] of Object.entries(RUBRICS)) {
+      const box = () => $(`[data-item="${id}"] [data-rubric]`);
+      box().querySelector('[data-rubric-toggle]').click();
+      same(box().querySelectorAll('[data-point]').length, points.length, id);
+      for (const more of box().querySelectorAll('details')) {
+        assert(more.querySelector('p b').textContent.endsWith('?') && more.querySelectorAll('p')[1].textContent.length > 60, `${id}: o cartão`);
+        assert(/^(index\.html#item=|vectors\.html#conceito=|gradiente\.html#conceito=)/.test(more.querySelector('a').getAttribute('href')), `${id}: ${more.querySelector('a').getAttribute('href')}`);
+      }
+      box().querySelector('[data-rubric-toggle]').click();
+    }
+    await until(() => Object.keys(saved(WORK_KEY).rubric).length === 14, 'as 14 conferidas');
+    assert(/14 explicações escritas, nada para conferir/.test(text('.wrote')), text('.wrote'));
+    namedControls();
+  }],
+  ['retorno: as oito entregas abrem da trilha, guardam o que se escreve e saem como documento com data', async () => {
+    await boot('index.html');
+    await ready();
+    for (const id of Object.keys(TEMPLATES)) same($(`[data-item="${id}"] .it-model a`)?.getAttribute('href'), `entrega.html#${id}`, id);
+    for (const [k, [id, template]] of Object.entries(TEMPLATES).entries()) {
+      await boot('entrega.html', { hash: `#${id}`, ...(k % 2 ? { width: 360, height: 700 } : { width: 1366, height: 633 }) });
+      await ready();
+      noOverflow();
+      namedControls();
+      same($$('[data-field]').length, template.fields.length, id);
+      const last = template.fields.at(-1).id;
+      type($(`[data-field="${last}"]`), 'escrito agora');
+      const files = captureDownloads();
+      $('[data-download]').click();
+      const doc1 = await files[0].text();
+      assert(/^# .+\n\n_Versão de \d\d\/\d\d\/\d{4}\._\n/.test(doc1) && doc1.includes(`## ${template.fields.at(-1).title}\n\nescrito agora`), doc1.slice(0, 90));
+      await until(() => saved(WORK_KEY)?.docs?.[id]?.[last] === 'escrito agora', `${id} guardado`);
+    }
   }],
   ['autocorreção: duas abas não apagam a marca uma da outra', async () => {
     await boot('index.html', { storage: { [TRAIL_KEY]: { checks: [], notes: { 'explica-vetores': LONG } } } });
