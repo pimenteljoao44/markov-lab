@@ -2032,6 +2032,7 @@ t('sessão/saídas: o laboratório leva a explicar; depois de explicado, ao pró
 });
 // O que a pessoa marca e escreve fica salvo por estes ids: nunca podem sumir nem mudar depois de publicados.
 const PUBLISHED_POINTS = { 'explica-restos': 'conta regra dois-lados ordem evitar', 'explica-vetores': 'direcao tamanho texto-vetor cosseno limite', 'explica-promessas': 'medido base interesse erro decisao' };
+// Toda explicação e toda entrega da trilha dá retorno: quem criar uma nova escreve também a lista ou o modelo dela.
 const PUBLISHED_FIELDS = { 'entrega-ficha': 'numero quem amostra base processo erro perguntas decisao' };
 t('autocorreção: cada lista é de uma explicação da trilha e cada ponto leva a um cartão do mesmo módulo', () => {
   for (const [id, points] of Object.entries(RUBRICS)) {
