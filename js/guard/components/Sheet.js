@@ -113,7 +113,7 @@ export class Sheet extends StorySheet {
       return `<li class="${state === 'passa' ? 'pass' : 'deny'}">${T.REQUEST[id].name}<small>${text}</small></li>`;
     }).join('');
     box.querySelector('[data-tasks-list]').innerHTML = T.TASKS.map((id) => `<li class="${tasks[id] === 'pessoa' ? 'wait' : 'deny'}">${T.TASK[id]}<small>${tasks[id] === 'pessoa' ? 'Espera uma pessoa.' : 'O agente faz sozinho.'}</small></li>`).join('');
-    box.querySelector('[data-about]').textContent = T.CONTROL[this.last || 'prompt'].says;
+    box.querySelector('[data-about]').textContent = T.aboutSays(this.last || 'prompt', on);
     box.querySelector('[data-says]').textContent = T.boardSays(on);
     const next = box.querySelector('[data-advance]');
     if (next) [next.hidden, box.querySelector('[data-show]').hidden] = [!done, done];

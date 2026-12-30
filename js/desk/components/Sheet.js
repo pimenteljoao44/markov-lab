@@ -82,7 +82,7 @@ export class Sheet extends StorySheet {
   render(s, tags) {
     const place = `${s.at}:${s.steps[s.at]}`;
     const other = tags.has('other-tab');
-    if (other && s.at === 2 && place === this.place) return;
+    if (other && s.at === 2 && place === this.place) return this.paintTabs(s);
     this.place = place;
     const back = other && this.desk.cursor();
     super.render(s, tags);

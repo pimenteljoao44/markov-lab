@@ -45,5 +45,5 @@
   .ev-sheet .gd-about { min-height: 0; }
   .gd-foot { bottom: 0; display: block; padding: 2px 0 6px; }
   .ev-sheet .gd-says { min-height: 42px; margin-top: 6px; font-size: 14px; }
-  .gd-control { scroll-margin-bottom: 120px; }
+  .gd-control { scroll-margin: 100px 0 120px; }
 }

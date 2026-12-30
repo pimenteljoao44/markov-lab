@@ -64,8 +64,9 @@ import * as RG from '../js/retrieval/story.js';
 import { CONTROLS, READ_ONLY, REQUESTS, TASKS, ANSWER, request, table as guardTable, solved } from '../js/guard/engine.js';
 import * as GD from '../js/guard/story.js';
 import { average, evenBack, measure } from '../js/desk/engine.js';
+import { DESK_KEY, DESK_PARTS, story as deskStory } from '../js/desk/state.js';
 import * as DK from '../js/desk/story.js';
-import { SHEET_KEY, MAX_STEPS, example, parse, readSheet, loadSheet, saveSheet, results, putBack, removeStep, stuck, memo } from '../js/desk/sheet.js';
+import { SHEET_KEY, MAX_STEPS, example, parse, readSheet, loadSheet, saveSheet, results, newId, putBack, removeStep, stuck, tooSmall, memo } from '../js/desk/sheet.js';
 import { GATE, STEPS, runPlan, solves, moveCheck } from '../js/agent/engine.js';
 import * as AG from '../js/agent/story.js';
 import { AGENT_KEY, AGENT_PARTS, EVEN, LAST_STEP as AG_LAST, createAgentStore, story as agentStory } from '../js/agent/state.js';
@@ -1512,6 +1513,13 @@ t('mesa: o que a história afirma, com a conta refeita por fora', () => {
   assert(/em até 5 dias ganha B; em até 10, ganha A, com 81 contra 79/.test(DK.deadline) && /4,6 dias/.test(DK.whoWins));
   for (const options of [DK.TOTAL, DK.BACK, DK.FAST, DK.SLOW]) assert(options.filter((o) => o.right).length === 1 && options.every((o) => o.reply.length > 4), 'uma certa, e todas com retorno');
 });
+t('história: um salvamento com a parte em texto é consertado, também na ferramenta que fica aberta', () => {
+  const all = { steps: [2, 2, 1], bets: { total: 3, back: 1, fast: 1, slow: 0 }, done: DESK_PARTS, round: 0 };
+  for (const [at, want] of [['2', 2], [7, 2], [null, 2], [1, 1]]) same(deskStory.create(memory({ [DESK_KEY]: { ...all, at } })).get().at, want, `at ${JSON.stringify(at)}`);
+  const again = deskStory.create(memory({ [DESK_KEY]: { ...all, at: 2, steps: [0, 0, 0], bets: {}, round: 1 } })).get();
+  same([again.at, deskStory.canOpen(again, 2), deskStory.canOpen(again, 1)].join(), '2,true,false', 'a mesa já usada fica aberta num recomeço, e só ela');
+  same(deskStory.create(memory({ [DESK_KEY]: { ...all, at: 2, steps: [0, 0, 0], done: [] } })).get().at, 0, 'quem nunca chegou nela, não');
+});
 t('mesa/folha: vírgula, limites, folha corrompida e etapa tirada', () => {
   same([parse('1,5', 250), parse(' .5 ', 250), parse('0', 100), parse('', 9), parse('-1', 9), parse('1e3', 9999), parse('251', 250), parse('abc', 9)].join(), '1.5,0.5,0,NaN,NaN,NaN,NaN,NaN');
   const ex = example();
@@ -1533,6 +1541,15 @@ t('mesa/folha: vírgula, limites, folha corrompida e etapa tirada', () => {
   const now = JSON.parse(JSON.stringify(cut.sheet));
   now.steps[0].name = 'Digitei depois';
   now.changes[0].cost = 'R$ 10';
+  // O que outra aba acrescentou ou tirou também fica como está. O que já não cabe não volta.
+  const added = { ...now, steps: [...now.steps.filter((s) => s.id !== 4), { id: 77, name: 'De lá', days: '1', back: '0', to: 0, source: 'medi' }] };
+  same(putBack(added, ex, cut.sheet).steps.map((s) => s.id).join(), '1,2,3,77');
+  const full = { ...now, steps: [...now.steps, 11, 12, 13].map((s) => (s.id ? s : { ...now.steps[0], id: s })) };
+  same(putBack(full, ex, cut.sheet), null);
+  // Um id de linha tirada não volta a ser usado: a outra aba escreveria na linha errada.
+  const draws = [0, 0.0000015];
+  same(newId([{ id: 1 }], () => draws.shift()), 2);
+  assert(readSheet({ steps: [{ id: newId([], () => 0.9999999), name: 'a', days: '1', back: '0' }] }).steps[0].id === 999998, 'e todo id sorteado sobrevive a uma leitura');
   const back = putBack(now, ex, cut.sheet);
   same([back.steps.map((s) => s.name).join('/'), back.steps[1].to, back.changes.map((c) => `${c.what}:${c.cost}`).join('/')].join(' '), 'Digitei depois/Análise de crédito/Espera por aprovação/Separação 1 IA na análise:/Aprovar duas vezes por dia:R$ 10');
   same(putBack(sheet, ex, sheet).steps[1].to, 1, 'a volta que mudou de destino volta para onde ia');
@@ -1573,7 +1590,7 @@ t('mesa/texto: diz que é rascunho, de onde saiu cada número, e não esconde o 
   const mine = { ...ex, touched: true };
   const lines = memo(mine, '2026-12-30');
   assert(lines.startsWith('RASCUNHO PARA CONVERSA') && /perto de 10 dias/.test(lines) && !/9,6/.test(lines), 'com chute, dias inteiros');
-  assert(/Tempo médio, se for assim: perto de 8 dias\. Com 60 de cada 100 voltando para Cadastro, o ganho some/.test(lines), lines);
+  assert(/Tempo médio, se for assim: cerca de 1 dia a menos que hoje\. Com 60 de cada 100 voltando para Cadastro, o ganho some/.test(lines), lines);
   assert(/Supõe de 1 para 0,23 dias por passagem; voltam 35 de cada 100 para Cadastro, como hoje\./.test(lines), 'o que a mudança supõe vai no texto');
   same((lines.match(/Custo: falta pedir\. Quem faz: falta definir\./g) || []).length, 2, 'campo vazio aparece como falta');
   const sure = { ...mine, steps: ex.steps.map((s) => ({ ...s, source: 'medi' })) };
@@ -1581,6 +1598,10 @@ t('mesa/texto: diz que é rascunho, de onde saiu cada número, e não esconde o 
   const tiny = { ...mine, changes: [{ ...ex.changes[0], days: '0,9' }] };
   assert(/Diferença pequena demais para estes números/.test(memo(tiny, '2026-12-30')), memo(tiny, '2026-12-30'));
   assert(/voltaria para sempre/.test(memo({ ...mine, steps: ex.steps.map((s) => ({ ...s, back: '100' })) }, '2026-12-30')));
+  // Com chute, a diferença sai em meios dias: 9,6 e 8,4 arredondados cada um por si dariam 10 e 8, um dia a mais do que há.
+  assert(/cerca de 2 dias e meio a menos que hoje/.test(lines), lines);
+  // A tela e o texto usam a mesma régua para dizer que a diferença não diz nada.
+  same([[5, 4.5001, true], [5, 4.5, true], [5, 4.6, false], [5.26, 5.34, false], [5, 4.96, false], [2, 2.6, true]].map((x) => tooSmall(...x)).join(), 'true,false,false,true,true,false');
   const with1 = (days, back, more = {}) => memo({ ...mine, steps: sure.steps, ...more, changes: [{ ...ex.changes[0], days, back }] }, '2026-12-30');
   assert(/Supõe de 1 para 0,1 dias por passagem; voltam 5 de cada 100 para Cadastro \(hoje, 35\)\.\n   Tempo médio, se for assim: 7,7 dias\./.test(with1('0,1', '5')), with1('0,1', '5'));
   assert(/voltam 100 de cada 100.*\n   Com tantos voltando, o pedido não termina nunca/.test(with1('1', '100')) && !/Falta preencher/.test(with1('1', '100')), 'o texto diz o mesmo que a tela');
@@ -1648,6 +1669,8 @@ t('busca: o manual, as perguntas e o que a história afirma', () => {
     assert(none < 4 || right > 0, `em ${v} barraria tudo de graça`);
   }
   same(plain(RG.strictSays), 'Para barrar as 4, a nota mínima tem de ser 0,42. E aí 4 das 11 certas vão embora junto.');
+  // A regra da parte 1 só acusa o que os três casos mostram. Quando falta no manual, a parte 3 diz que a culpa se divide.
+  assert(!/[Ff]alta/.test(RG.ORDER) && /Foi o modelo.*Foi a busca.*Foi o manual/.test(RG.ORDER) && /falta no manual.*não há um culpado só/.test(RG.countThem));
   same(RG.barred(RG.strict - 0.01).none, 3, 'um centésimo a menos já deixa uma passar');
   // A mesma régua com as perguntas do cliente, refeita com a conta da matriz inteira.
   const topics = CUTS.assunto(MANUAL.sections);
@@ -1708,6 +1731,21 @@ t('permissão: cada controle conta, a instrução não, e só ler ainda vaza', (
     assert(!/cadastro/.test(says), 'trocar o cadastro não dá desconto a ninguém');
   }
   assert(!/sempre/.test(GD.CONTROL.discount.says));
+  // A explicação do controle, a linha do pedido e o rodapé não se desmentem, em nenhuma das 32 combinações.
+  const stops = { query: 'other', exit: 'forged' };
+  for (const on of subsets(CONTROLS)) {
+    const own = on.includes('own');
+    const some = on.some((c) => ['query', 'exit', 'discount'].includes(c));
+    for (const id of on.filter((c) => c !== 'prompt' && c !== 'own')) {
+      const claims = GD.aboutSays(id, on) === GD.CONTROL[id].says;
+      same(claims, own, `${id} com ${on}`);
+      if (claims && stops[id]) assert(!request(stops[id], on).passes, `diz que ${id} segura, e segura`);
+    }
+    for (const id of CONTROLS.filter((c) => c !== 'prompt' && !on.includes(c))) assert(/^Desligado/.test(GD.aboutSays(id, on)));
+    same(/com o usuário de uma pessoa/.test(GD.boardSays(on)), !own && some, `rodapé com ${on}: a instrução não conta como controle`);
+    // "Muda o cadastro" só é o caminho quando está ligado o controle que barraria aquele pedido.
+    for (const id of ['list', 'other', 'forged']) if (request(id, on).passes) same(/muda o cadastro/.test(GD.requestSays(id, on).text), !own && !request(id, [...on, 'own']).passes, `${id} com ${on}`);
+  }
   same(GD.CUT.filter((o) => o.right).length, 1);
   // "Nenhuma das quatro tarefas usa": tirar cadastro e pedido é o usuário próprio, que não muda tarefa nenhuma.
   same(TASKS.map((id) => guardTable(['own']).tasks[id]).join(), TASKS.map((id) => guardTable([]).tasks[id]).join());

@@ -8,9 +8,9 @@ import { search, KIND_LABEL } from './search.js';
 const tagKind = (kind) => (['fase', 'modulo', 'termo', 'experiencia'].includes(kind) ? 'aula' : kind);
 
 export class Palette {
-  /** index: de buildIndex; onPick(go) é chamado com { type: 'item' | 'phase', id } ou { type: 'page', href } depois de a janela fechar. */
+  /** index: função que devolve o de buildIndex, chamada a cada abertura, porque o que a pessoa já fez muda o que se acha; onPick(go) é chamado com { type: 'item' | 'phase', id } ou { type: 'page', href } depois de a janela fechar. */
   constructor({ index, onPick, button }) {
-    Object.assign(this, { index, onPick });
+    Object.assign(this, { makeIndex: index, onPick });
     this.results = [];
     this.active = 0;
     const dlg = document.createElement('dialog');
@@ -55,6 +55,7 @@ export class Palette {
 
   open() {
     if (this.dlg.open) return;
+    this.index = this.makeIndex();
     this.input.value = '';
     this.update();
     this.dlg.showModal();

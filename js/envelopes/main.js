@@ -1,5 +1,6 @@
 // Ponto de entrada dos três envelopes.
 import { ENV_KEY, createEnvelopeStore, mergeSaved } from './state.js';
+import { envelopesDone } from './progress.js';
 import { Sheet } from './components/Sheet.js';
 import { initShortcuts } from '../platform/Shortcuts.js';
 import { initSiteNav } from '../platform/SiteNav.js';
@@ -16,6 +17,8 @@ const onDone = () => {
   studiedToday();
   syncReview(loadTrail(), currentDay());
 };
+// Quem terminou numa versão antiga do caderno ainda não tem o dia marcado. Quem já tem fica como está.
+if (envelopesDone()) syncReview(loadTrail(), currentDay());
 const reunion = () => reunionText(TERMS.filter((card) => card.after === 'envelopes'), loadReview(), currentDay());
 new Sheet(document.getElementById('envelope'), store, { exit: () => afterLab('markov'), onDone, reunion, newSeed: randomSeed });
 store.subscribe((s, t) => t.has('other-tab') || store.save());

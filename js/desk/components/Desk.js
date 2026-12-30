@@ -3,7 +3,7 @@
 import { deepClone, escapeHtml } from '../../util.js';
 import { dismissActionToasts, toast } from '../../components/Toast.js';
 import { currentDay } from '../../platform/studyDay.js';
-import { MAX_CHANGES, MAX_STEPS, SAME, SHEET_KEY, SOURCES, backOf, daysOf, example, loadSheet, memo, named, placeOf, putBack, removeStep, results, saveSheet, stuck } from '../sheet.js';
+import { MAX_CHANGES, MAX_STEPS, SAME, SHEET_KEY, SOURCES, backOf, daysOf, example, hasGuess, loadSheet, memo, named, newId, placeOf, putBack, removeStep, results, saveSheet, stuck, tooSmall } from '../sheet.js';
 
 const one = (v) => v.toFixed(1).replace('.', ',');
 const e = escapeHtml;
@@ -29,6 +29,8 @@ export class Desk {
     this.el.addEventListener('input', (ev) => this.onInput(ev));
     this.el.addEventListener('change', (ev) => ev.target.tagName === 'SELECT' && this.onInput(ev));
     this.el.addEventListener('click', (ev) => this.onClick(ev));
+    // O segundo clique de um clique duplo não faz nada, e também não pode tirar o cursor do campo que o primeiro abriu.
+    this.el.addEventListener('mousedown', (ev) => ev.detail > 1 && this.tooSoon(ev) && ev.preventDefault());
     // O que se digita é gravado a cada letra, então acompanhar a outra aba não perde nada daqui.
     window.addEventListener('storage', (ev) => (ev.key === SHEET_KEY || ev.key === null) && this.catchUp() && this.redraw());
     this.draw();
@@ -42,24 +44,35 @@ export class Desk {
   /**
    * Outra aba gravou depois de nós? Então a folha dela é a que vale, e o que se faz agora entra por cima. Vem antes de toda
    * gravação: gravar a folha inteira como estava aqui apagaria o que se escreveu lá. O aviso do navegador não basta, porque
-   * uma aba parada pode não recebê-lo.
+   * uma aba parada pode não recebê-lo. Quando a última gravação falhou, o que está na tela só existe aqui: não se troca.
    */
   catchUp() {
-    if (stored() === this.known) return false;
-    dismissActionToasts(); // o que havia para desfazer era da folha antiga
+    if (this.unsaved || stored() === this.known) return false;
     this.load();
+    this.adopted = (this.adopted || 0) + 1;
     return true;
   }
 
-  /** Onde está o cursor. Devolve quem o põe de volta depois de um redesenho, ou null se ele não está na mesa. */
+  /**
+   * Onde está o foco. Devolve quem o põe de volta depois de um redesenho, com o campo na mesma altura da janela, ou null se
+   * ele não está na mesa. Se a linha não existe mais, avisa e fica na vizinha: digitar no vazio perderia o texto calado.
+   */
   cursor() {
     const field = document.activeElement;
-    if (!this.el.contains(field) || !field.id) return null;
+    if (!this.el.contains(field)) return null;
+    const mark = [...field.attributes].find((a) => a.name.startsWith('data-'));
+    const same = field.id ? `#${field.id}` : mark && `[${mark.name}="${mark.value}"]`;
     const [from, to] = field.tagName === 'INPUT' ? [field.selectionStart, field.selectionEnd] : [];
+    const li = field.closest('li');
+    const [kind, k] = li ? [li.dataset.stepId ? 'data-step-id' : 'data-change-id', [...li.parentNode.children].indexOf(li)] : [];
+    const { top } = field.getBoundingClientRect();
     return () => {
-      const again = this.el.querySelector(`#${field.id}`);
-      again?.focus({ preventScroll: true });
-      if (from !== undefined) again?.setSelectionRange(from, to);
+      let again = same && this.el.querySelector(same);
+      if (!again && li) toast('Outra aba tirou esta linha', { type: 'warn', sub: 'A mesa agora mostra o que está lá.' });
+      if (!again) again = (li && [...this.el.querySelectorAll(`[${kind}]`)].slice(0, k + 1).at(-1)) || this.el.querySelector('[data-changes]');
+      again.focus({ preventScroll: true });
+      if (from !== undefined && again.tagName === 'INPUT') again.setSelectionRange(from, to);
+      for (const box of [this.el.closest('.review-main'), document.scrollingElement]) if (box) box.scrollTop += again.getBoundingClientRect().top - top;
     };
   }
 
@@ -72,6 +85,7 @@ export class Desk {
   draw() {
     const { steps, changes } = this.sheet;
     const places = steps.map((s, k) => [s.id, named(s, k)]);
+    const opened = [...this.el.querySelectorAll('.dk-help')].map((d) => d.open);
     this.el.innerHTML = `
       <div class="dk-score" data-score></div>
       <h3>O processo, hoje</h3>
@@ -83,7 +97,7 @@ export class Desk {
           ${steps.length > 1 ? `<button type="button" class="text-btn" data-remove-step="${s.id}" aria-label="Tirar a etapa ${e(named(s, k))}">Tirar</button>` : ''}
           <p class="dk-err" data-err></p></li>`)
         .join('')}</ol>
-      <details class="dk-help"><summary>Só parte dos pedidos passa por uma etapa?</summary><p>Escreva a média de todos, contando zero para quem não passa. Se 30 de cada 100 passam e levam 4 dias, são 1,2. A volta também se conta sobre os 100.</p></details>
+      <details class="dk-help"><summary data-more="parte">Só parte dos pedidos passa por uma etapa?</summary><p>Escreva a média de todos, contando zero para quem não passa. Se 30 de cada 100 passam e levam 4 dias, são 1,2. A volta também se conta sobre os 100.</p></details>
       ${steps.length < MAX_STEPS ? '<p><button type="button" class="btn btn-sm" data-add-step>Mais uma etapa</button></p>' : ''}
       <h3 tabindex="-1" data-changes>O que mudaria</h3>
       <ol class="dk-list">${changes
@@ -97,7 +111,8 @@ export class Desk {
       ${changes.length < MAX_CHANGES ? '<p><button type="button" class="btn btn-sm" data-add-change>Mais uma mudança</button></p>' : ''}
       <p class="ws-privacy"><b>Tempos do processo, pode.</b> Nome de cliente, de colega e valor de proposta, não: escreva “cliente A” e “a proposta”. Fica só neste navegador e na cópia que você guardar.</p>
       <p class="dk-go"><button type="button" class="btn btn-primary btn-flat" data-copy>Copiar para a conversa</button><button type="button" class="text-btn" data-example>Voltar ao exemplo</button></p>
-      <details class="dk-help"><summary>Ver o texto que vai ser copiado</summary><pre data-memo tabindex="0"></pre></details>`;
+      <details class="dk-help"><summary data-more="texto">Ver o texto que vai ser copiado</summary><pre data-memo tabindex="0"></pre></details>`;
+    this.el.querySelectorAll('.dk-help').forEach((d, k) => (d.open = Boolean(opened[k])));
     this.paint();
   }
 
@@ -106,8 +121,10 @@ export class Desk {
     const { steps, changes } = this.sheet;
     const r = results(this.sheet);
     const caught = r.loop ? stuck(steps) : [];
+    const guessed = hasGuess(this.sheet);
+    const small = (mean) => tooSmall(r.today, mean, guessed);
     const cell = (label, mean, good) => `<p class="${good ? 'ok' : ''}"><b>${mean === null ? '–' : one(mean)}</b><span>${label}</span></p>`;
-    this.el.querySelector('[data-score]').innerHTML = cell('dias, hoje', r.today, false) + changes.map((c, k) => cell(`mudança ${k + 1}`, r.changes[k].mean, r.today !== null && r.changes[k].mean !== null && r.today - r.changes[k].mean >= SAME)).join('');
+    this.el.querySelector('[data-score]').innerHTML = cell('dias, hoje', r.today, false) + changes.map((c, k) => cell(`mudança ${k + 1}`, r.changes[k].mean, r.today !== null && r.changes[k].mean !== null && r.changes[k].mean < r.today && !small(r.changes[k].mean))).join('');
     steps.forEach((s) => {
       const li = this.el.querySelector(`[data-step-id="${s.id}"]`);
       const bad = Number.isNaN(daysOf(s.days)) ? 'Escreva os dias, de 0 a 250. Meia hora é 0,06.' : Number.isNaN(backOf(s.back)) ? 'Escreva quantos voltam, de 0 a 100.' : '';
@@ -128,9 +145,10 @@ export class Desk {
       else if (gain !== null) {
         const [back, now, place] = [backOf(c.back), backOf(before.back), placeOf(steps, i)];
         const part = Math.round((100 * Math.abs(gain)) / r.today);
-        const moves = Math.abs(gain) < SAME ? 'fica igual' : r.today < SAME ? `vai de ${one(r.today)} para ${one(mean)} dias` : `${gain > 0 ? 'cai' : 'sobe'} ${part < 1 ? 'menos de 1' : part}%, para ${one(mean)} dias`;
+        const moves = Math.abs(gain) < SAME || (!guessed && small(mean)) ? 'fica igual' : r.today < SAME ? `vai de ${one(r.today)} para ${one(mean)} dias` : `${gain > 0 ? 'cai' : 'sobe'} ${part < 1 ? 'menos de 1' : part}%, para ${one(mean)} dias`;
         says = `Hoje: ${before.days.trim()} ${daysOf(before.days) === 1 ? 'dia' : 'dias'}, e ${now > 0 ? `voltam ${before.back.trim()} de cada 100` : 'ninguém volta'}. O pedido inteiro ${moves}.`;
-        if (even !== null) says += ` Isso supõe que se erra tanto quanto hoje. Se voltarem ${even} de cada 100 para ${place}, o ganho some.`;
+        if (guessed && small(mean) && Math.abs(gain) >= SAME) says += ' Mas há tempo chutado aí em cima, e menos de meio dia de diferença ainda não diz nada.';
+        else if (even !== null) says += ` Isso supõe que se erra tanto quanto hoje. Se voltarem ${even} de cada 100 para ${place}, o ganho some.`;
         else if (back > 0 && !(now > 0)) says += ` A conta supõe que voltam para ${place}.${i ? ' Para trocar, use “Voltam para”, na etapa.' : ''}`;
       }
       this.el.querySelector(`[data-change-id="${c.id}"] [data-res]`).textContent = says;
@@ -142,6 +160,7 @@ export class Desk {
   persist() {
     const kept = saveSheet(this.sheet);
     this.known = stored();
+    this.unsaved = !kept;
     if (kept || this.warned) return;
     this.warned = true;
     toast('Este navegador não guardou a sua mesa', { type: 'warn', sub: 'Copie o texto antes de fechar a página.', timeout: 10000 });
@@ -153,11 +172,7 @@ export class Desk {
     const stale = this.catchUp();
     const li = ev.target.closest('li');
     const row = li.dataset.stepId ? this.sheet.steps.find((s) => s.id === Number(li.dataset.stepId)) : this.sheet.changes.find((c) => c.id === Number(li.dataset.changeId));
-    if (!row) {
-      this.draw();
-      toast('Outra aba tirou esta linha', { type: 'warn', sub: 'A mesa agora mostra o que está lá.' });
-      return;
-    }
+    if (!row) return this.redraw(); // outra aba tirou a linha: o redesenho avisa
     row[name] = name === 'to' || name === 'step' ? Number(ev.target.value) : ev.target.value;
     // Trocar a etapa de uma mudança traz os números de hoje dela: comparar com os da outra não diria nada.
     if (name === 'step') {
@@ -191,8 +206,7 @@ export class Desk {
   }
 
   add(where, row, field) {
-    const id = Math.max(0, ...this.sheet[where].map((x) => x.id)) + 1;
-    dismissActionToasts(); // desfazer só vale enquanto as linhas são as mesmas
+    const id = newId(this.sheet[where]);
     this.sheet[where].push({ id, ...row });
     this.sheet.touched = true;
     this.persist();
@@ -203,6 +217,7 @@ export class Desk {
 
   dropStep(id) {
     const k = this.sheet.steps.findIndex((s) => s.id === id);
+    if (k < 0) return; // outra aba já a tirou, e o redesenho avisou
     const { sheet, moved, lost } = removeStep(this.sheet, id);
     const sub = [lost.length && `${lost.length > 1 ? 'As mudanças' : 'A mudança'} ${list(lost)} ${lost.length > 1 ? 'eram nela, e saíram' : 'era nela, e saiu'} junto.`, moved.length && `A volta de ${list(moved)} mudou de destino. Confira.`].filter(Boolean).join(' ');
     this.swap(sheet, 'Etapa tirada', { sub, focus: `[data-step-id="${sheet.steps[Math.min(k, sheet.steps.length - 1)].id}"]` });
@@ -210,6 +225,7 @@ export class Desk {
 
   dropChange(id) {
     const k = this.sheet.changes.findIndex((c) => c.id === id);
+    if (k < 0) return;
     const changes = this.sheet.changes.filter((c) => c.id !== id);
     this.swap({ ...this.sheet, changes }, 'Mudança tirada', { focus: changes.length ? `[data-change-id="${changes[Math.min(k, changes.length - 1)].id}"]` : '[data-changes]' });
   }
@@ -234,11 +250,15 @@ export class Desk {
     dismissActionToasts();
     show(sheet);
     this.el.querySelector(focus)?.focus({ preventScroll: true });
+    const { adopted } = this;
     const undo = () => {
-      if (this.catchUp()) {
-        this.redraw();
-        toast('A mesa mudou em outra aba', { type: 'warn', sub: 'Desfazer aqui apagaria o que está lá.' });
-      } else show(whole ? before : putBack(this.sheet, before, after));
+      if (this.catchUp()) this.redraw();
+      if (whole && this.adopted !== adopted) return toast('A mesa mudou em outra aba', { type: 'warn', sub: 'Desfazer aqui apagaria o que está lá.' });
+      const next = whole ? before : putBack(this.sheet, before, after);
+      if (next) {
+        show(next);
+        this.el.querySelector(focus)?.focus({ preventScroll: true });
+      } else toast('Não coube de volta', { type: 'warn', sub: 'A mesa já está com o máximo de linhas. Tire uma e refaça à mão.' });
     };
     toast(title, { sub, timeout: 9000, action: { label: 'Desfazer', run: undo } });
   }

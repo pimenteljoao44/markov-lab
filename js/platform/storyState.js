@@ -47,7 +47,7 @@ export function storyState({ key, parts, last, bets: options, needs, fields = {}
     return s;
   }
 
-  const isTool = (s, i) => tools.includes(parts[i]) && s.done.includes(parts[i]);
+  const isTool = (s, i) => int(i, 0, parts.length - 1) && tools.includes(parts[i]) && s.done.includes(parts[i]);
 
   /** Só se está numa parte se as anteriores já foram até o fim, ou se ela é uma ferramenta já usada. */
   function settle(s) {

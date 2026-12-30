@@ -2959,9 +2959,18 @@ const TESTS = [
     // Clique duplo: o segundo não pode tirar a linha que subiu para o lugar da primeira.
     const mouse = (el) => el.dispatchEvent(new (win().MouseEvent)('click', { bubbles: true, detail: 1 }));
     await sleep(650);
-    mouse($('[data-remove-change="3"]'));
+    mouse($$('[data-remove-change]').at(-1));
     mouse($('[data-remove-change="2"]'));
     same($$('[data-change-id]').length, 2);
+    await sleep(650);
+    // Clique duplo em acrescentar: uma linha só, e o cursor fica no nome dela.
+    mouse($('[data-add-change]'));
+    const born = doc().activeElement;
+    const down = new (win().MouseEvent)('mousedown', { bubbles: true, cancelable: true, detail: 2 });
+    $('.dk-list li:last-child').dispatchEvent(down);
+    assert(born.matches('[data-name="what"]') && down.defaultPrevented && $$('[data-change-id]').length === 3, 'o segundo clique não tira o cursor do campo novo');
+    await sleep(650);
+    mouse($$('[data-remove-change]').at(-1));
     await sleep(650);
     mouse($('[data-example]'));
     mouse($('[data-example]'));
@@ -3005,7 +3014,39 @@ const TESTS = [
     localStorage.setItem(SHEET_KEY, JSON.stringify({ ...there, steps: [there.steps[1]] }));
     typed.isConnected || field().dispatchEvent(new (win().Event)('input', { bubbles: true }));
     assert(/Outra aba tirou esta linha/.test(lastToast().textContent) && $$('[data-step-id]').length === 1, 'a linha que não existe mais não volta por engano');
+    // Um gesto na outra aba não leva embora o desfazer daqui, nem o foco de um botão, nem o texto aberto.
+    const tell = (key, value) => {
+      localStorage.setItem(key, JSON.stringify(value));
+      win().dispatchEvent(new (win().StorageEvent)('storage', { key, newValue: JSON.stringify(value) }));
+    };
+    const three = { touched: true, steps: [1, 2, 3].map((id) => ({ id, name: `Etapa ${'ABC'[id - 1]}`, days: '1', back: '0', to: 0, source: 'medi' })), changes: [{ id: 5, step: 2, days: '1', back: '0', what: 'Na B', cost: '', who: '' }] };
+    tell(SHEET_KEY, three);
+    $('[data-remove-step="2"]').click();
+    const cut = saved(SHEET_KEY);
+    tell(SHEET_KEY, { ...cut, steps: cut.steps.map((s) => (s.id === 3 ? { ...s, name: 'Mudou lá' } : s)) });
+    lastToast().querySelector('button').click();
+    same([$$('[data-step-id] [data-name="name"]').map((i) => i.value).join('/'), $('[data-name="what"]').value].join(' '), 'Etapa A/Etapa B/Mudou lá Na B', 'volta o que saiu, e fica o que veio de lá');
+    $$('.dk-help')[1].open = true;
+    $('[data-copy]').focus();
+    tell(SHEET_KEY, { ...three, steps: three.steps.map((s) => ({ ...s, days: '2' })) });
+    assert(doc().activeElement.matches('[data-copy]') && $$('.dk-help')[1].open, 'o foco de um botão e o texto aberto continuam');
+    $('#dk-n3').focus();
+    tell(SHEET_KEY, { ...three, steps: three.steps.slice(0, 2) });
+    assert(/Outra aba tirou esta linha/.test(lastToast().textContent) && doc().activeElement.matches('li[data-step-id="2"]'), 'avisa mesmo quando o navegador já trouxe a mudança, e fica na linha vizinha');
+    // O campo em que se escreve fica na mesma altura quando a outra aba termina a parte.
+    $('#dk-n1').focus();
+    const top = $('#dk-n1').getBoundingClientRect().top;
+    tell(DESK_KEY, { ...saved(DESK_KEY), steps: [2, 2, 1], done: DESK_PARTS });
+    assert($('[data-block="closing"]') && doc().activeElement.id === 'dk-n1' && Math.abs($('#dk-n1').getBoundingClientRect().top - top) < 3, `o campo saiu do lugar: ${top} e ${$('#dk-n1').getBoundingClientRect().top}`);
+    // As abas do alto acompanham mesmo quando a mesa não é redesenhada.
+    tell(DESK_KEY, { at: 0, steps: [0, 0, 1], bets: {}, done: DESK_PARTS, round: 1 });
+    same($$('.ev-tabs button').map((b) => `${b.textContent}${b.disabled ? '-' : ''}`).join(' '), '1 2- ✓');
+    tell(DESK_KEY, { at: 0, steps: [2, 0, 1], bets: { total: 0, back: 1 }, done: DESK_PARTS, round: 1 });
+    same($$('.ev-tabs button').map((b) => `${b.textContent}${b.disabled ? '-' : ''}`).join(' '), '✓ 2 ✓', 'a parte 2 abriu lá, e aqui também');
+    await boot('mesa.html', { storage: { [DESK_KEY]: at, [SHEET_KEY]: there } });
+    await ready();
     // Recomeçar noutra aba, com a pessoa escrevendo aqui: a tela muda de parte junto com o estado.
+    field().focus();
     const restarted = JSON.stringify({ ...at, at: 0, steps: [0, 0, 0], bets: {}, round: 1 });
     localStorage.setItem(DESK_KEY, restarted);
     win().dispatchEvent(new (win().StorageEvent)('storage', { key: DESK_KEY, newValue: restarted }));
@@ -3017,7 +3058,11 @@ const TESTS = [
     win().Storage.prototype.setItem = () => { throw new Error('cheio'); };
     $('[data-remove-change="2"]').click();
     const warned = /não guardou a sua mesa/.test(doc().getElementById('toasts').textContent);
+    // O que não coube na gravação só existe na tela: o que a outra aba grava não pode levá-lo.
+    type($('[data-name="cost"]'), 'Orçamento de 12 mil');
     win().Storage.prototype.setItem = own;
+    tell(SHEET_KEY, there);
+    same($('[data-name="cost"]').value, 'Orçamento de 12 mil');
     assert(warned && $$('[data-change-id]').length === 1);
     for (const [width, height] of [[1366, 633], [375, 667], [335, 640]]) for (const part of [0, 1, 2]) {
       await boot('mesa.html', { width, height, storage: { [DESK_KEY]: { ...at, at: part, steps: [2, 2, 1] } } });
@@ -3156,6 +3201,10 @@ const TESTS = [
           assert(foot.getBoundingClientRect().bottom >= main.getBoundingClientRect().bottom - 1, `a barra encosta embaixo: ${foot.getBoundingClientRect().bottom} de ${main.getBoundingClientRect().bottom}`);
         }
       }
+      if (foot && width <= 720) for (const b of $$('.gd-control')) {
+        b.scrollIntoView({ block: 'start' });
+        assert(b.getBoundingClientRect().top >= $('.gd-score').getBoundingClientRect().bottom - 1, 'o placar não cobre o controle que recebe o foco');
+      }
       for (const p of $$('.gd-score p')) assert(p.scrollWidth <= p.clientWidth && p.querySelector('b').getBoundingClientRect().right <= p.querySelector('span').getBoundingClientRect().left + 1, 'o placar não cobre o texto');
     }
     for (const page of Object.keys(views)) {
@@ -3163,6 +3212,31 @@ const TESTS = [
       await ready();
       assert(!$('#boot-error') && text('.rv-count') === 'Parte 1 de 3', 'salvamento quebrado começa do começo');
     }
+  }],
+  ['Reencontro: quem já tinha terminado os envelopes ganha o dia ao abrir a página, e a busca acompanha a outra aba', async () => {
+    const all = { at: 2, steps: [4, 4, 5], bets: { n1: 1, why1: 2, w2: 0, why2: 0, w3: 1, why3: 0, hidden3: 0 }, done: ENVELOPES, seed: 11 };
+    await boot('envelopes.html', { storage: { [ENV_KEY]: all } });
+    await ready();
+    const dues = () => ['t-filiais-cem', 't-filiais-quatrocentos'].map((id) => saved(REVIEW_KEY)?.cards?.[id]?.due).join();
+    const later = (n) => addDays(todayKey(), n);
+    same(dues(), [later(3), later(3)].join());
+    assert(/em 3 dias/.test(text('.ev-next')));
+    await boot('envelopes.html', { storage: { [ENV_KEY]: all, [REVIEW_KEY]: { cards: { 't-filiais-cem': { box: 3, due: later(23), last: todayKey(), reps: 3, lapses: 0 }, 't-filiais-quatrocentos': { box: 3, due: later(25), last: todayKey(), reps: 3, lapses: 0 } } } } });
+    await ready();
+    same(dues(), [later(23), later(25)].join(), 'quem já tem dia marcado fica como está');
+    assert(/em 23 dias/.test(text('.ev-next')), text('.ev-next'));
+    await boot('index.html');
+    await ready();
+    const find = (query) => {
+      doc().dispatchEvent(new (win().KeyboardEvent)('keydown', { key: 'k', ctrlKey: true, bubbles: true }));
+      type($('#pal-input'), query);
+      const found = $$('#pal-list li b').map((b) => b.textContent);
+      $('.palette').close();
+      return found.filter((title) => /filia/.test(title)).length;
+    };
+    same(find('filial'), 0, 'antes dos envelopes, nada');
+    localStorage.setItem(ENV_KEY, JSON.stringify(all));
+    assert(find('filial') + find('filiais') >= 2, 'feitos em outra aba, sem recarregar esta');
   }],
   // ── Tutor
   ['Tutor: só com a lista aberta, mostra o que vai ser copiado, e copia a resposta de agora', async () => {

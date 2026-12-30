@@ -141,21 +141,47 @@ export function removeStep(sheet, id) {
   return { sheet: { ...sheet, steps, changes: sheet.changes.filter((c) => c.step !== id) }, moved, lost };
 }
 
-/**
- * Desfaz uma retirada sem perder o que se escreveu depois dela: volta o que saiu, e o resto fica como está agora.
- * before e after: a folha logo antes e logo depois da retirada.
- */
-export function putBack(now, before, after) {
-  const rows = (list) => before[list].map((old) => {
-    const mine = now[list].find((x) => x.id === old.id);
-    if (!mine) return old;
-    const then = after[list].find((x) => x.id === old.id);
-    return list === 'steps' && mine.to === then?.to ? { ...mine, to: old.to } : mine;
-  });
-  return { ...now, steps: rows('steps'), changes: rows('changes') };
+/** Um id que nenhuma linha teve: o maior mais um voltaria a usar o de uma linha tirada, e outra aba escreveria na linha errada. */
+export function newId(list, random = Math.random) {
+  let id;
+  do id = 1 + Math.floor(random() * 999998);
+  while (list.some((x) => x.id === id));
+  return id;
 }
 
+/**
+ * Desfaz uma retirada sem perder o que se escreveu depois dela, aqui ou em outra aba: volta o que saiu, e o resto fica como
+ * está agora. before e after: a folha logo antes e logo depois da retirada. Null quando já não cabe.
+ */
+export function putBack(now, before, after) {
+  const rows = (list) => {
+    const out = [...now[list]];
+    for (const [k, old] of before[list].entries()) {
+      if (!after[list].some((x) => x.id === old.id) && !out.some((x) => x.id === old.id)) out.splice(Math.min(k, out.length), 0, old);
+    }
+    return out;
+  };
+  // A volta que mudou de destino por causa da retirada volta para onde ia, a não ser que alguém já a tenha trocado.
+  const steps = rows('steps').map((s) => {
+    const [old, then] = [before, after].map((x) => x.steps.find((y) => y.id === s.id));
+    return old && then && old.to !== then.to && s.to === then.to ? { ...s, to: old.to } : s;
+  });
+  const changes = rows('changes').filter((c) => steps.some((s) => s.id === c.step));
+  return steps.length > MAX_STEPS || changes.length > MAX_CHANGES ? null : { ...now, steps, changes };
+}
+
+/** Algum tempo do processo é palpite: a tela e o texto copiado prometem menos. */
+export const hasGuess = (sheet) => sheet.steps.some((s) => s.source === 'chutei');
+/** A diferença é pequena demais para o que se sabe? Com tempo chutado, menos de meio dia não diz nada. A tela e o texto copiado usam a mesma régua. */
+export const tooSmall = (today, mean, guessed) => Math.abs(mean - today) < (guessed ? 0.5 : SAME) || (!guessed && today.toFixed(1) === mean.toFixed(1));
+
 const one = (v) => v.toFixed(1).replace('.', ',');
+/** Uma diferença em meios dias, por escrito. Arredondar o antes e o depois, cada um por si, inventaria um dia. */
+function inHalves(diff) {
+  const [whole, half] = [Math.floor(Math.round(2 * diff) / 2), Math.round(2 * diff) % 2 === 1];
+  if (!whole) return 'meio dia';
+  return `${whole} ${whole === 1 ? 'dia' : 'dias'}${half ? ' e meio' : ''}`;
+}
 
 /** O que a mudança supõe, de quanto para quanto. Sem isto, quem recebe o texto não tem como refazer nem contestar a conta. */
 function supposes(steps, c) {
@@ -170,12 +196,13 @@ function supposes(steps, c) {
 
 /**
  * O texto que se leva. Diz logo que é rascunho, de onde saiu cada número, o que cada mudança supõe e o que falta: campo
- * vazio aparece como falta. Com algum tempo chutado, a média sai em dias inteiros: uma casa decimal pareceria medida.
+ * vazio aparece como falta. Com algum tempo chutado, a média sai em dias inteiros, e cada mudança em meios dias a menos ou a
+ * mais: uma casa decimal pareceria medida.
  */
 export function memo(sheet, day) {
   const r = results(sheet);
   const { steps } = sheet;
-  const guessed = steps.some((s) => s.source === 'chutei');
+  const guessed = hasGuess(sheet);
   const shown = (v) => (guessed ? Math.round(v) : Number(v.toFixed(1)));
   const near = (v) => (shown(v) === 0 ? 'menos de um dia' : guessed ? `perto de ${shown(v)} ${shown(v) === 1 ? 'dia' : 'dias'}` : `${one(v)} dias`);
   const missing = (v, what) => v.trim() || what;
@@ -197,9 +224,8 @@ export function memo(sheet, day) {
     else {
       lines.push(`   Supõe ${supposes(steps, c)}.`);
       if (loop) lines.push('   Com tantos voltando, o pedido não termina nunca.');
-      // Meio dia, com tempo chutado: abaixo disso o arredondamento inventaria um dia de diferença, ou esconderia um que há.
-      else if (shown(mean) === shown(r.today) || Math.abs(mean - r.today) < (guessed ? 0.5 : SAME)) lines.push(`   Tempo médio, se for assim: ${near(mean)}. Diferença pequena demais para estes números.`);
-      else lines.push(`   Tempo médio, se for assim: ${near(mean)}.${even === null ? '' : ` Com ${even} de cada 100 voltando para ${placeOf(steps, i)}, o ganho some.`}`);
+      else if (tooSmall(r.today, mean, guessed)) lines.push(`   Tempo médio, se for assim: ${guessed ? 'quase o de hoje' : near(mean)}. Diferença pequena demais para estes números.`);
+      else lines.push(`   Tempo médio, se for assim: ${guessed ? `cerca de ${inHalves(Math.abs(mean - r.today))} a ${mean < r.today ? 'menos' : 'mais'} que hoje` : near(mean)}.${even === null ? '' : ` Com ${even} de cada 100 voltando para ${placeOf(steps, i)}, o ganho some.`}`);
     }
     lines.push(`   Custo: ${missing(c.cost, 'falta pedir')}. Quem faz: ${missing(c.who, 'falta definir')}.`);
   });

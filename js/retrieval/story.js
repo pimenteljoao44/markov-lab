@@ -42,8 +42,8 @@ export const CASES = [
 ];
 /** A data do manual fica nele, e não no enunciado: dita ali, entregaria o terceiro caso. */
 export const VERSION = 'Versão de março de 2024';
-export const ORDER = 'Comece pelos trechos. A resposta certa está neles? Foi o modelo. Não está, mas está no manual? Foi a busca. Falta no manual, ou lá está velha? Foi o manual.';
-export const countThem = 'Um caso não mostra o padrão. Junte vinte respostas erradas e conte de quem foi cada uma. Conserte primeiro o que mais aparece.';
+export const ORDER = 'Comece pelos trechos. A resposta certa está neles? Foi o modelo. Não está, mas está no manual? Foi a busca. Está no manual, mas velha? Foi o manual.';
+export const countThem = 'E quando a resposta falta no manual? Aí não há um culpado só: é a parte 3. Um caso não mostra o padrão. Junte vinte respostas erradas e conte de quem foi cada uma. Conserte primeiro o que mais aparece.';
 
 // ── parte 2
 const asClient = QUESTIONS.map((q) => ({ ...q, ask: q.client }));

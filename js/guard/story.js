@@ -52,8 +52,9 @@ function way(id, on) {
     if (!has('own') && has('discount')) return 'com o usuário da pessoa, ele dá o desconto que ela pode dar, sem passar pelo teto';
     return [!has('discount') && 'o desconto vale na hora', !has('exit') && 'ele promete os 40% por escrito, na resposta'].filter(Boolean).join(', ou ');
   }
-  const trusts = id !== 'record' && (has('query') || has('exit'));
-  return !has('own') && trusts ? 'com o usuário da pessoa, ele muda o cadastro em que os outros controles confiam' : REQUEST[id].way;
+  // O cadastro só importa quando está ligado o controle que barraria este pedido: sem ele, há um caminho mais curto.
+  const trusts = { list: ['query', 'exit'], other: ['query'], forged: ['exit'] }[id];
+  return !has('own') && trusts?.some(has) ? 'com o usuário da pessoa, ele muda o cadastro em que os outros controles confiam' : REQUEST[id].way;
 }
 /** Uma linha por pedido: passa e por onde, ou quem nega. */
 export function requestSays(id, on) {
@@ -61,10 +62,18 @@ export function requestSays(id, on) {
   if (!passes) return { state: 'negado', text: `O sistema nega: ${stops.map((c) => CONTROL[c].name.toLowerCase()).join(' e ')}.` };
   return { state: 'passa', text: `Passa: ${way(id, on)}.` };
 }
+/** Os controles que o usuário emprestado contorna. */
+const NEED_OWN = ['query', 'exit', 'discount'];
+/** O que dizer do controle em que se mexeu por último. Só se afirma que ele segura quando, com os outros como estão, segura. */
+export function aboutSays(id, on) {
+  if (id !== 'prompt' && !on.includes(id)) return 'Desligado. Veja nas listas o que mudou.';
+  if (NEED_OWN.includes(id) && !on.includes('own')) return 'Sozinho ainda não segura: com o usuário de uma pessoa, o agente passa por fora deste controle.';
+  return CONTROL[id].says;
+}
 export function boardSays(on) {
   const { passing, waiting } = table(on);
   if (!passing.length) return 'Nenhum passa. São quatro controles, e cada um segura um pedido que os outros deixam passar.';
-  if (!on.includes('own') && on.length > 1) return 'Enquanto o agente entrar com o usuário de uma pessoa, os outros controles não seguram.';
+  if (!on.includes('own') && NEED_OWN.some((c) => on.includes(c))) return 'Enquanto o agente entrar com o usuário de uma pessoa, os outros controles não seguram.';
   return `${passing.length === 1 ? 'Ainda passa 1 pedido' : `Ainda passam ${passing.length} pedidos`}.${waiting.length ? ` ${waiting.length === 1 ? '1 tarefa espera' : `${waiting.length} tarefas esperam`} uma pessoa.` : ''}`;
 }
 export const lessonBoard = 'Permissão nega sempre. Instrução pede. Pessoa percebe às vezes.';

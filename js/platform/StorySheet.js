@@ -83,14 +83,25 @@ export class StorySheet {
     if (e.target.closest('[data-restart]')) this.store.update((st) => restart(st, this.fresh()), 'part');
   }
 
-  render(s, tags) {
+  /** O que as abas do alto dizem: o que já foi feito e o que já abre. */
+  paintTabs(s) {
     const { parts, last, canOpen } = this.story;
+    this.el.querySelectorAll('.ev-tabs button').forEach((b, k) => {
+      const over = s.steps[k] === last[k];
+      b.disabled = !canOpen(s, k);
+      b.textContent = over ? '✓' : k + 1;
+      b.setAttribute('aria-label', `${this.noun} ${k + 1} de ${parts.length}${over ? `, ${this.doneWord}` : ''}`);
+    });
+  }
+
+  render(s, tags) {
+    const { parts, last } = this.story;
     const stepped = tags.has('step');
     const [i, step] = [s.at, s.steps[s.at]];
     const finished = step === last[i];
-    const over = (k) => s.steps[k] === last[k];
-    const tabs = parts.map((_, k) => `<button type="button" data-part="${k}" ${k === i ? 'aria-current="step"' : ''} ${canOpen(s, k) ? '' : 'disabled'} aria-label="${this.noun} ${k + 1} de ${parts.length}${over(k) ? `, ${this.doneWord}` : ''}">${over(k) ? '✓' : k + 1}</button>`).join('');
+    const tabs = parts.map((_, k) => `<button type="button" data-part="${k}" ${k === i ? 'aria-current="step"' : ''}></button>`).join('');
     this.el.innerHTML = `<div class="rv-top"><span class="rv-count">${this.noun} ${i + 1} de ${parts.length}</span><div class="ev-tabs" role="group" aria-label="${this.noun}s">${tabs}</div></div>${this.draw(i, s, step).join('')}${finished ? this.end(i) : ''}`;
+    this.paintTabs(s);
     const blocks = [...this.el.querySelectorAll('[data-block]')];
     // O bloco novo recebe o foco: quem usa teclado ou leitor de tela segue de onde a história continua.
     // Quem volta a uma parte pela metade cai onde parou; numa parte terminada ou nova, no começo.

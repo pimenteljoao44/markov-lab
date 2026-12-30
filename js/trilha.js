@@ -15,7 +15,7 @@ initSiteNav();
 
 // Procurar: leva até o item na trilha (abrindo a fase), até a fase ou à página de uma experiência.
 const palette = new Palette({
-  index: buildIndex({ phases: allPhases(), labs: LABS, terms: TERMS, opened: openedExperiences() }),
+  index: () => buildIndex({ phases: allPhases(), labs: LABS, terms: TERMS, opened: openedExperiences() }),
   button: $('btn-search'),
   onPick: (go) => {
     if (go.type === 'page') location.href = go.href;
