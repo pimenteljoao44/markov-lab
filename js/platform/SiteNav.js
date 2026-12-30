@@ -1,6 +1,8 @@
 // O menu do caderno, igual em todas as páginas. O HTML é o mesmo em cada uma (há teste para isso);
 // aqui só se marca a página atual e se fecha a lista de laboratórios como um menu costuma fechar.
 
+import { accountState, versionsWaiting } from './sync/account.js';
+
 const pageOf = (href) => new URL(href, location.href).pathname.replace(/\/$/, '/index.html');
 
 export function initSiteNav(nav = document.querySelector('.site-nav')) {
@@ -25,6 +27,40 @@ export function initSiteNav(nav = document.querySelector('.site-nav')) {
     labs.open = false;
     labs.querySelector('summary').focus();
   });
+  initAccount(nav.querySelector('.nav-account'));
+}
+
+/**
+ * O link da conta. Com tudo guardado ele só diz "Conta": aviso é para quando há algo a fazer. É também aqui que a
+ * sincronização começa, porque o menu está em toda página, e só para quem entrou: os outros não baixam nada dela.
+ */
+function initAccount(link) {
+  let keeper = null;
+  let status = null;
+  const say = () => {
+    const state = accountState();
+    const others = versionsWaiting();
+    const trouble = state === 'in' && { old: 'Conta: recarregue a página', refused: 'Conta: falta guardar', full: 'Conta: sem espaço' }[status?.state];
+    const todo = { again: 'Entrar de novo', choose: 'Terminar de entrar' }[state] || trouble || (others && `Outra versão (${others})`);
+    const text = todo || (state === 'out' ? 'Entrar' : 'Conta');
+    if (link.textContent !== text) link.textContent = text;
+    link.classList.toggle('todo', Boolean(todo));
+    link.hash = others && todo && !trouble && state !== 'again' && state !== 'choose' ? 'versoes' : '';
+  };
+  const wake = () => {
+    say();
+    if (accountState() !== 'in') return;
+    keeper ??= import('./sync/keeper.js').then((k) => {
+      k.watch((next) => {
+        status = next;
+        say();
+      });
+      return k;
+    });
+    keeper.then((k) => k.start(), () => (keeper = null)); // sem internet para buscar o módulo: a próxima página tenta
+  };
+  window.addEventListener('storage', (e) => (e.key === null || e.key.startsWith('conta:') || e.key === 'trilha:outras') && wake());
+  wake();
 }
 
 /**

@@ -43,6 +43,10 @@ code { font-family: var(--mono); font-size: .92em; background: var(--line-soft);
 .site-nav > a:hover, .site-nav summary:hover, .nav-keys:hover { background: var(--card); color: var(--ink); }
 .site-nav > a[aria-current], .nav-labs.current summary { color: var(--ink); border-radius: 0; background: linear-gradient(var(--ink), var(--ink)) bottom / calc(100% - 14px) 2.5px no-repeat; }
 .nav-keys { margin-left: auto; font-size: 13px; }
+.site-nav > .nav-account { border: 1.5px solid var(--line); border-radius: 999px; background: var(--card); color: var(--ink); }
+.site-nav > .nav-account:hover { border-color: var(--ink-3); }
+.site-nav > .nav-account[aria-current] { border-color: var(--ink); border-radius: 999px; background: var(--card); }
+.site-nav > .nav-account.todo { border-color: var(--ink); background: var(--marker); }
 .nav-labs { position: relative; }
 .nav-pop { position: absolute; left: 0; top: calc(100% + 4px); z-index: 8; display: grid; min-width: 230px; padding: 6px; background: var(--card); border: 1.5px solid var(--ink); border-radius: 10px; box-shadow: 0 3px 0 rgba(31, 42, 68, .2); }
 .nav-pop a { padding: 8px 10px; border-radius: 6px; color: var(--ink); font-weight: 600; text-decoration: none; }
@@ -120,6 +124,11 @@ code { font-family: var(--mono); font-size: .92em; background: var(--line-soft);
   .site-nav > a, .site-nav summary { min-height: 44px; padding: 0 6px; }
   .nav-pop a { min-height: 44px; display: flex; align-items: center; }
   .nav-pop { left: 50%; transform: translateX(-50%); }
+  /* A linha do menu já está cheia no celular: a conta fica na ponta da linha do título. */
+  .site-nav > .nav-account { position: absolute; right: 12px; top: 50px; z-index: 1; min-height: 30px; padding: 0 12px; }
+  .site-nav > .nav-account::after { content: ''; position: absolute; inset: -7px; }
+  .brand { padding-right: 76px; }
+  .topbar:has(.nav-account.todo) .brand { padding-right: 150px; }
   @media (max-width: 359px) { .site-nav { font-size: 12.5px; } .site-nav > a, .site-nav summary { padding: 0 3px; } }
   .brand, .top-actions { padding-bottom: 4px; }
   .top-actions { justify-content: space-between; flex-wrap: wrap; }

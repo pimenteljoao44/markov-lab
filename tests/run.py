@@ -69,6 +69,20 @@ def serve(reports, rpc=None):
             self.raw = self.path.startswith("/__raw/")
             if self.raw:
                 self.path = self.path[len("/__raw"):]
+            # /__with/<gancho>/<página> entrega a página com tests/hooks/<gancho>.js rodando antes de tudo: é como se testa a
+            # conta sem falar com a conta de verdade. Os outros arquivos pedidos por ali chegam como estão.
+            if self.path.startswith("/__with/"):
+                hook, _, self.path = self.path[len("/__with/"):].partition("/")
+                self.path = "/" + self.path
+                name = self.path.split("?")[0]
+                if name.endswith(".html") and hook.isalnum():
+                    page = (ROOT / name.lstrip("/")).read_text(encoding="utf-8").replace("<script", f'<script src="tests/hooks/{hook}.js"></script><script', 1).encode()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Content-Length", str(len(page)))
+                    self.end_headers()
+                    self.wfile.write(page)
+                    return
             super().do_GET()
 
         def guess_type(self, path):

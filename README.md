@@ -2,7 +2,7 @@
 
 Um caderno para melhorar um pouco por dia em duas frentes: **raciocínio** (conta e lógica, do papel até a cabeça) e **profissão** (uma trilha de IA, da matemática ao agente governado). Tudo com laboratórios interativos no navegador. Cada módulo parte de um problema de trabalho, passa por um laboratório ou por algo que você constrói, e termina com você explicando o assunto por escrito.
 
-Funciona direto no navegador. Não tem instalação, conta nem servidor: nada do que você digita ou cola sai do seu computador, e a página só fala com outro site se você clicar para assistir a uma aula no YouTube ou abrir um link de leitura.
+Funciona direto no navegador. Não precisa de instalação nem de conta: sem ela, nada do que você digita ou cola sai do seu computador, e a página só fala com outro site se você clicar para assistir a uma aula no YouTube ou abrir um link de leitura.
 
 ## O que tem aqui
 
@@ -70,9 +70,11 @@ Entender hoje não é lembrar daqui a um mês. Cada módulo em que você marca u
 - Tudo funciona pelo teclado: `Espaço` mostra a resposta, `1` a `4` respondem e `Z` desfaz a última resposta.
 - Pode deixar duas abas abertas, ou a página aberta de um dia para o outro: cada resposta é somada ao que já está gravado, com a data do momento.
 
-O progresso fica guardado só no navegador. **Guardar cópia**, na trilha, gera um arquivo para levar a outro computador, com o progresso, o cronograma de revisão e os dias de estudo. **Abrir cópia** substitui o progresso daqui pelo do arquivo e oferece **Desfazer** por alguns segundos. Marcas e explicações não se somam: ficam as do arquivo. Só continua como estava a parte que ele não traz de todo, como o cronograma numa cópia antiga. **Baixar minhas explicações** junta tudo que você escreveu nos itens "Explique" em um documento só, para ler ou imprimir.
+Sem conta, o progresso fica guardado só no navegador. **Guardar cópia**, na trilha, gera um arquivo para levar a outro computador, com o progresso, o cronograma de revisão e os dias de estudo. **Abrir cópia** substitui o progresso daqui pelo do arquivo e oferece **Desfazer** por alguns segundos. Marcas e explicações não se somam: ficam as do arquivo. Só continua como estava a parte que ele não traz de todo, como o cronograma numa cópia antiga. **Baixar minhas explicações** junta tudo que você escreveu nos itens "Explique" em um documento só, para ler ou imprimir.
 
-**No iPhone e no iPad**, dá para pôr o caderno na Tela de Início: no Safari, Compartilhar e “Adicionar à Tela de Início”. Ele abre em tela cheia, com ícone próprio. O progresso do ícone é separado do progresso do navegador, porque o sistema guarda os dois em lugares diferentes: leve o que já fez com **Guardar cópia** e **Abrir cópia**, e daí em diante estude por um lugar só. Vale a pena porque o Safari pode apagar o que um site guardou depois de 7 dias sem uso, e [o que abre pelo ícone fica fora dessa limpeza](https://webkit.org/tracking-prevention/). A trilha mostra os passos quando percebe que está num iPhone.
+**Conta (em teste).** Quem entra continua o estudo em outro aparelho: o que se escreve no computador aparece no celular. Entra-se com um código por e-mail, sem senha. Se o mesmo texto muda em dois lugares, um fica no campo e o outro espera ao lado, até a pessoa escolher. Dá para recuperar o que havia em cada um dos últimos 14 dias. O texto colado no laboratório de LLM não vai para a conta. Os dados ficam num banco em São Paulo, cada sessão só alcança os da própria pessoa, e quem mantém o banco consegue lê-los. Por enquanto só entra quem já foi cadastrado.
+
+**No iPhone e no iPad**, dá para pôr o caderno na Tela de Início: no Safari, Compartilhar e “Adicionar à Tela de Início”. Ele abre em tela cheia, com ícone próprio. O progresso do ícone é separado do progresso do navegador, porque o sistema guarda os dois em lugares diferentes: entre na mesma **conta** nos dois, ou leve o que já fez com **Guardar cópia** e **Abrir cópia** e daí em diante estude por um lugar só. Vale a pena porque o Safari pode apagar o que um site guardou depois de 7 dias sem uso, e [o que abre pelo ícone fica fora dessa limpeza](https://webkit.org/tracking-prevention/). A trilha mostra os passos quando percebe que está num iPhone.
 
 O código das fases 2 em diante é escrito em Python, no ambiente de verdade: a trilha diz o que precisa ficar pronto e você marca quando ficou.
 
@@ -203,7 +205,8 @@ O padrão de código, de design e de texto, e o passo a passo para criar um labo
 | `js/levels/`, `js/challenges/` | Conteúdo dos três níveis e dos desafios |
 | `js/store.js`, `js/vocab.js` | Estado único do Laboratório de Markov e vocabulário do modelo aberto |
 | `css/` | Estilos; `tokens.css` tem as cores e fontes, `trail.css`, `llm.css` e `vectors.css` o que é próprio de cada página, `mobile.css` o que muda em celular e telas de toque |
-| `vendor/` | Bibliotecas e fontes incluídas no projeto: [D3](https://d3js.org) para o diagrama e os gráficos, [KaTeX](https://katex.org) para as fórmulas e a família Atkinson Hyperlegible. Versões e licenças em [`vendor/README.md`](vendor/README.md) |
+| `supabase/` | O banco da conta: as migrações que estão no ar e a prova delas |
+| `vendor/` | Bibliotecas e fontes incluídas no projeto: [D3](https://d3js.org) para o diagrama e os gráficos, [KaTeX](https://katex.org) para as fórmulas, a família Atkinson Hyperlegible e [supabase-js](https://github.com/supabase/supabase-js), que só carrega para quem entra na conta. Versões e licenças em [`vendor/README.md`](vendor/README.md) |
 
 ## Testes
 
@@ -214,6 +217,12 @@ python tests/run.py
 ```
 
 A cada `push` ou pull request no GitHub, o mesmo comando roda em `.github/workflows/tests.yml`.
+
+O banco da conta tem prova própria, que sobe um Postgres descartável no Docker, tenta invadi-lo com duas contas e roda contra ele os sorteios da sincronização:
+
+```bash
+python supabase/tests/run.py
+```
 
 Alguns programas do computador, como antivírus, acrescentam um script próprio a toda página a caminho do navegador. Os testes que conferem que a página não fala com outro site descontam isso: comparam o HTML que chegou com o arquivo do repositório. Por isso esses testes dependem do servidor de `tests/run.py`.
 

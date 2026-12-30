@@ -28,6 +28,7 @@ import { RAG_KEY, RAG_PARTS } from '../js/retrieval/progress.js';
 import { GUARD_KEY, GUARD_PARTS } from '../js/guard/progress.js';
 import { encodeShare } from '../js/models/share.js';
 import { externalRequests } from './hooks/external.js';
+import { PROJECT } from '../js/platform/sync/session.js';
 import { TRAIL_KEY, TRAIL_UI_KEY, OTHERS_KEY, MIN_EXPLAIN } from '../js/platform/progress.js';
 import { LLM_KEY } from '../js/llm/state.js';
 import { VEC_KEY } from '../js/vectors/state.js';
@@ -53,7 +54,7 @@ import { COURSE } from '../js/learn/course.js';
 
 const NOTEBOOK = 'llmlab:caderno';
 const VEC_NOTEBOOK = 'vectorlab:caderno';
-const KEYS = [TRAIL_KEY, TRAIL_UI_KEY, OTHERS_KEY, REVIEW_KEY, LOG_KEY, WORK_KEY, CALC_KEY, LLM_KEY, NOTEBOOK, VEC_KEY, VEC_NOTEBOOK, GRAD_KEY, 'gradlab:caderno', ENV_KEY, AGENT_KEY, DESK_KEY, SHEET_KEY, RAG_KEY, GUARD_KEY, 'markovlab:v3', 'markovlab:course', 'markovlab:coach'];
+const KEYS = [TRAIL_KEY, TRAIL_UI_KEY, OTHERS_KEY, REVIEW_KEY, LOG_KEY, WORK_KEY, CALC_KEY, LLM_KEY, NOTEBOOK, VEC_KEY, VEC_NOTEBOOK, GRAD_KEY, 'gradlab:caderno', ENV_KEY, AGENT_KEY, DESK_KEY, SHEET_KEY, RAG_KEY, GUARD_KEY, 'markovlab:v3', 'markovlab:course', 'markovlab:coach', 'conta:sync', 'conta:sessao', 'conta:pedido', 'teste:conta'];
 const BASE = new URL('../', location.href).href;
 const out = document.getElementById('out');
 const backup = Object.fromEntries(KEYS.map((k) => [k, localStorage.getItem(k)]));
@@ -82,14 +83,16 @@ const saved = (key) => JSON.parse(localStorage.getItem(key));
 const ready = () => until(() => doc()?.documentElement.dataset.ready === '1', 'a página ficar pronta', 15000);
 
 /** Abre uma página do zero, com os dados salvos pedidos. */
-async function boot(page, { storage = {}, width = 1280, height = 800, hash = '' } = {}) {
+async function boot(page, { storage = {}, width = 1280, height = 800, hash = '', account = null } = {}) {
   frame?.remove();
   await sleep(0);
   for (const k of KEYS) localStorage.removeItem(k);
   localStorage.setItem('markovlab:coach', JSON.stringify({ enabled: false, seen: [] }));
   for (const [k, v] of Object.entries(storage)) localStorage.setItem(k, JSON.stringify(v));
   frame = document.createElement('iframe');
-  frame.src = `${BASE}${page}${hash}`;
+  // Com `account`, a página fala com uma conta de mentira (tests/hooks/account.js) em vez da de verdade.
+  if (account) localStorage.setItem('teste:conta', JSON.stringify(account));
+  frame.src = `${BASE}${account ? '__with/account/' : ''}${page}${hash}`;
   frame.style.width = `${width}px`;
   frame.style.height = `${height}px`;
   const loaded = new Promise((r) => frame.addEventListener('load', r, { once: true }));
@@ -126,7 +129,7 @@ async function answerAll(n, k = '3') {
 }
 /** Os quatro cartões de "promessas" cabem na cota do dia: ninguém fica esperando. */
 /** Todas as páginas do caderno: menu, política de segurança e topo são conferidos em cada uma. */
-const PAGES = ['index.html', 'revisar.html', 'entrega.html', 'raciocinio.html', 'markov.html', 'llm.html', 'vectors.html', 'gradiente.html', 'envelopes.html', 'agente.html', 'mesa.html', 'busca.html', 'permissao.html'];
+const PAGES = ['index.html', 'revisar.html', 'entrega.html', 'raciocinio.html', 'markov.html', 'llm.html', 'vectors.html', 'gradiente.html', 'envelopes.html', 'agente.html', 'mesa.html', 'busca.html', 'permissao.html', 'conta.html'];
 const SMALL = { [TRAIL_KEY]: { checks: ['entrega-ficha'], notes: {} } };
 /** Faz o relógio da página andar, como numa aba deixada aberta de um dia para o outro. */
 function travel(days) {
@@ -233,6 +236,60 @@ function pretendIPhone({ icon, share = async () => {}, canShare = () => true }) 
   win().dispatchEvent(new (win().StorageEvent)('storage', { key: null })); // a trilha se redesenha
   return shared;
 }
+/** A conta de mentira: uma pessoa que já existe, com o que ela tem lá. */
+const ME = 'eu@exemplo.com';
+const NOTE = 'O que eu já tinha escrito neste aparelho.';
+const MINE = { [TRAIL_KEY]: { checks: ['khan-estatistica'], notes: { 'explica-processos': NOTE } } };
+const rowOf = (key, value, rev = 1) => ({ key, text: JSON.stringify(value), rev, format: 1, at: new Date().toISOString(), by: ['outro'] });
+const people = (cloud = {}, days = []) => ({ users: { [ME]: { id: 'u1', days, rows: Object.fromEntries(Object.entries(cloud).map(([key, value]) => [key, rowOf(key, value)])) }, 'outra@exemplo.com': { id: 'u2', rows: {} } } });
+const account = () => ({ log: [], ...saved('teste:conta') });
+const setAccount = (change) => { const s = saved('teste:conta'); change(s); localStorage.setItem('teste:conta', JSON.stringify(s)); };
+/** Outro aparelho da mesma pessoa grava direto na conta. */
+const elsewhere = (key, change) => setAccount((s) => {
+  const { rows } = s.users[ME];
+  const value = JSON.parse(rows[key]?.text ?? '{}');
+  change(value);
+  rows[key] = rowOf(key, value, (rows[key]?.rev ?? 0) + 1);
+});
+/** A tela da conta faz uma coisa por vez, e ignora o toque que chega no meio de outra. */
+const idle = () => until(() => $('#account') && !$('#account').hasAttribute('aria-busy'), 'a tela terminar o que estava fazendo');
+const guarded = async (what) => {
+  await until(() => $('[data-status]')?.dataset.state === 'ok', what);
+  await idle();
+};
+async function submit(form, value) {
+  await idle();
+  const el = $(`[data-form="${form}"]`);
+  type(el.querySelector('input'), value);
+  el.requestSubmit();
+}
+async function logIn(email = ME) {
+  await until(() => $('#ac-email'), 'a tela de entrar');
+  await submit('send', email);
+  await until(() => $('#ac-code'), 'o código');
+  type($('#ac-code'), '12345678');
+}
+/** Entra e abre a página pedida, já com a conta em dia. */
+async function signIn(page, hash = '') {
+  const go = async (to) => {
+    const loaded = new Promise((r) => frame.addEventListener('load', r, { once: true }));
+    win().location.href = `${BASE}__with/account/${to}`;
+    await loaded;
+    await ready();
+  };
+  await go('conta.html');
+  await logIn();
+  await guarded('entrar');
+  await go(page + hash);
+  await until(() => text('.nav-account') === 'Conta', 'o menu');
+  await sleep(300); // a primeira rodada da página
+}
+/** Guarda os arquivos que a página mandaria baixar. */
+function catchDownloads() {
+  const files = [];
+  win().URL.createObjectURL = (blob) => (files.push(blob), '#');
+  return files;
+}
 const refuse = (name) => async () => {
   throw new DOMException('não', name);
 };
@@ -245,6 +302,7 @@ const TESTS = [
       const policy = source.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1] || '';
       assert(/default-src 'self'/.test(policy), `${page}: sem política`);
       assert(!/unsafe-eval|script-src|\*/.test(policy), `${page}: política frouxa (${policy})`);
+      same(policy.match(/connect-src ([^;]+)/)?.[1], `'self' ${PROJECT.url}`, `${page}: só pode falar com ela mesma e com a conta`);
       assert(!/<script(?![^>]*\ssrc=)[^>]*>/.test(source), `${page}: script embutido no HTML`);
       assert(!/\son[a-z]+\s*=/.test(source), `${page}: tratador de evento embutido no HTML`);
       assert(source.indexOf('Content-Security-Policy') < source.indexOf('<script'), `${page}: a política vem antes de qualquer script`);
@@ -1685,6 +1743,271 @@ const TESTS = [
     await boot('index.html', { width: 360, height: 700 });
     await ready();
     noOverflow();
+  }],
+
+  // ── A conta
+  ['conta: quem não entrou não carrega nada dela, e o menu convida', async () => {
+    for (const page of ['index.html', 'markov.html', 'conta.html']) {
+      await boot(page, { account: people() });
+      await ready();
+      await sleep(150);
+      same(text('.nav-account'), 'Entrar', page);
+      const loaded = win().performance.getEntriesByType('resource').map((e) => e.name).filter((url) => /vendor\/supabase|keeper\.js/.test(url) && !(page === 'conta.html' && /keeper\.js/.test(url)));
+      same(loaded.join(), '', page);
+      same(account().log.join(), '', `${page}: nenhum pedido`);
+    }
+  }],
+  ['conta: entrar com o código, com cada erro dizendo o que fazer, e o caderno daqui sobe', async () => {
+    await boot('conta.html', { storage: MINE, account: people() });
+    await ready();
+    assert(/1 marca na trilha e 1 explicação escrita/.test(text('.ac-note')), text('.ac-note'));
+    await submit('send', 'sem-arroba');
+    assert(/parece incompleto/.test(text('[data-error]')), 'e-mail errado nem sai daqui');
+    same(account().log.length, 0);
+    await submit('send', 'ninguem@exemplo.com');
+    await until(() => /Não há conta com esse e-mail/.test(text('[data-error]')), 'dizer que não há conta');
+    for (const [fail, says] of [['often', /Muitos pedidos/], ['down', /não respondeu direito/], ['offline', /Sem conexão/]]) {
+      setAccount((s) => (s.fail = fail));
+      await submit('send', ME);
+      await until(() => says.test(text('[data-error]')), fail);
+    }
+    setAccount((s) => (s.fail = ''));
+    await submit('send', ME);
+    await until(() => $('#ac-code'), 'pedir o código');
+    same(doc().activeElement.id, 'ac-code');
+    // No celular a pessoa sai para ler o e-mail, e a página pode ser fechada.
+    await reload();
+    assert($('#ac-code') && text('#account').includes(ME), 'volta para o código, e não para o começo');
+    await submit('enter', '123');
+    assert(/tem 8 números.*3\./.test(text('[data-error]')), text('[data-error]'));
+    await idle();
+    type($('#ac-code'), '0000-0000');
+    await until(() => /não confere/.test(text('[data-error]')), 'código errado');
+    same($('#ac-code').value, '', 'pronto para outra tentativa');
+    await idle();
+    type($('#ac-code'), ' 1234 5678');
+    await guarded('entrar sozinho no último algarismo');
+    await until(() => /foi para a conta/.test(text('[data-news]')), 'contar o que houve');
+    same(JSON.parse(account().users[ME].rows[TRAIL_KEY].text).notes['explica-processos'], NOTE);
+    same(text('.nav-account'), 'Conta', 'o menu desta página também muda');
+    same(localStorage.getItem('conta:pedido'), null);
+    same((await externalRequests(win(), BASE, 'conta.html')).join(), '');
+  }],
+  ['conta: o que se escreve sobe sozinho, e o que chega de outro aparelho aparece na tela aberta', async () => {
+    await boot('index.html', { storage: MINE, account: people() });
+    await signIn('index.html');
+    const area = () => $('[data-note="explica-processos"]');
+    win().location.hash = 'item=explica-processos';
+    type(area(), 'Escrito agora, sem apertar nada.');
+    await until(() => /Escrito agora/.test(account().users[ME].rows[TRAIL_KEY].text), 'subir sozinho', 9000);
+    // Outro aparelho muda outro campo. Esta aba pergunta ao voltar a ser vista.
+    elsewhere(TRAIL_KEY, (s) => (s.notes['explica-rag'] = 'Veio do celular.'));
+    await sleep(100);
+    win().dispatchEvent(new (win().Event)('online'));
+    await until(() => $('[data-note="explica-rag"]').value === 'Veio do celular.', 'aparecer sem recarregar');
+    same(area().value, 'Escrito agora, sem apertar nada.');
+    // Página que não se redesenha sozinha abre de novo, já em dia, se ninguém mexeu nela.
+    elsewhere(CALC_KEY, (s) => Object.assign(s, { completed: ['ver', 'treino'] }));
+    const twice = new Promise((resolve) => { let n = 0; const on = () => ++n === 2 && resolve(); frame.addEventListener('load', on); });
+    win().location.href = `${BASE}__with/account/raciocinio.html`;
+    await Promise.race([twice, sleep(6000).then(() => { throw new Error('não se atualizou'); })]);
+    same(saved(CALC_KEY).completed.sort().join(), 'treino,ver');
+  }],
+  ['conta: o que se escreve logo antes de trocar de aplicativo, ou no meio de uma conversa com a conta, também sobe', async () => {
+    await boot('index.html', { storage: MINE, account: people() });
+    await signIn('index.html');
+    const cloud = () => account().users[ME].rows[TRAIL_KEY].text;
+    type($('[data-note="explica-processos"]'), 'escrevi e saí');
+    Object.defineProperty(doc(), 'hidden', { configurable: true, value: true });
+    doc().dispatchEvent(new (win().Event)('visibilitychange'));
+    await until(() => cloud().includes('escrevi e saí'), 'subir ao sair', 1500);
+    Object.defineProperty(doc(), 'hidden', { configurable: true, value: false });
+    // A conta demora: enquanto um texto sobe, a pessoa escreve outro, e ele é gravado aqui antes de a resposta chegar.
+    setAccount((s) => (s.wait = 550));
+    type($('[data-note="explica-processos"]'), 'um texto');
+    win().dispatchEvent(new (win().Event)('online'));
+    await sleep(590);
+    type($('[data-note="explica-processos"]'), 'escrevi no meio');
+    await until(() => cloud().includes('escrevi no meio'), 'subir sem esperar um minuto', 9000);
+  }],
+  ['conta: se outra pessoa entra em outra aba, esta para na hora, e nada de uma vai para a outra', async () => {
+    await boot('index.html', { storage: MINE, account: people() });
+    await signIn('index.html');
+    const mine = JSON.stringify(account().users[ME].rows);
+    // É assim que o aparelho fica: a sessão é de outra pessoa, e o caderno ainda é desta.
+    localStorage.setItem('conta:sessao', localStorage.getItem('conta:sessao').replaceAll(ME, 'outra@exemplo.com').replaceAll('u1', 'u2'));
+    type($('[data-note="explica-rag"]'), 'escrito depois da troca');
+    await sleep(500);
+    win().dispatchEvent(new (win().Event)('online'));
+    await sleep(600);
+    same(JSON.stringify(account().users['outra@exemplo.com'].rows), '{}', 'nada foi para a conta da outra pessoa');
+    same(JSON.stringify(account().users[ME].rows), mine);
+    same(text('.nav-account'), 'Terminar de entrar');
+    same(saved(TRAIL_KEY).notes['explica-rag'], 'escrito depois da troca', 'e o texto continua aqui');
+  }],
+  ['conta: pedido de código vencido não prende a pessoa nem deixa o e-mail guardado', async () => {
+    for (const at of [Date.now() - 11 * 60000, Date.now() + 36e5]) {
+      await boot('conta.html', { storage: { 'conta:pedido': { email: ME, at } }, account: people() });
+      await ready();
+      assert($('#ac-email') && !$('#ac-code'));
+      same(localStorage.getItem('conta:pedido'), null);
+    }
+  }],
+  ['conta: caderno aqui e outro lá, a pessoa escolhe; juntar guarda os dois textos', async () => {
+    const cloud = { [TRAIL_KEY]: { checks: ['entrega-ficha'], notes: { 'explica-processos': 'O que estava na conta.' } } };
+    await boot('conta.html', { storage: MINE, account: people(cloud) });
+    await logIn();
+    await until(() => $('[data-do="join"]'), 'perguntar');
+    same(account().users[ME].rows[TRAIL_KEY].rev, 1, 'nada subiu antes da resposta');
+    same(saved(TRAIL_KEY).notes['explica-processos'], NOTE, 'nem desceu');
+    same(text('.nav-account'), 'Terminar de entrar');
+    // Recarregar no meio volta à mesma pergunta; em outra página, nada sincroniza.
+    await reload();
+    await until(() => $('[data-do="join"]'), 'perguntar de novo');
+    $('[data-do="join"]').click();
+    await guarded('juntar');
+    await until(() => $$('.other').length === 1, 'mostrar o texto que perdeu a vez');
+    same(saved(TRAIL_KEY).checks.sort().join(), 'entrega-ficha,khan-estatistica');
+    same(text('.nav-account'), 'Outra versão (1)');
+    assert(/#versoes$/.test($('.nav-account').href), 'o aviso leva até ela');
+    const other = Object.values(saved(OTHERS_KEY))[0].text;
+    const now = saved(TRAIL_KEY).notes['explica-processos'];
+    same([other, now].sort().join('|'), ['O que estava na conta.', NOTE].sort().join('|'));
+    $('[data-version-use]').click();
+    same(saved(TRAIL_KEY).notes['explica-processos'], other, 'as duas trocam de lugar');
+    same(Object.values(saved(OTHERS_KEY))[0].text, now, 'e nenhuma se perde');
+    $('[data-version-drop]').click();
+    same($$('.other').length, 1, 'descartar pede um segundo toque');
+    $('[data-version-drop]').click();
+    same(Object.keys(saved(OTHERS_KEY)).length, 0);
+    same(text('.nav-account'), 'Conta');
+  }],
+  ['conta: usar só o da conta baixa o daqui antes, e outra pessoa nunca mistura os cadernos', async () => {
+    const cloud = { [TRAIL_KEY]: { checks: ['entrega-ficha'], notes: {} } };
+    await boot('conta.html', { storage: MINE, account: people(cloud) });
+    const files = catchDownloads();
+    await logIn();
+    await until(() => $('[data-do="take"]'), 'perguntar');
+    $('[data-do="take"]').click();
+    await guarded('ficar com o da conta');
+    assert((await files[0].text()).includes(NOTE), 'o daqui saiu num arquivo');
+    same(JSON.stringify(saved(TRAIL_KEY).notes), '{}');
+    same(saved(TRAIL_KEY).checks.join(), 'entrega-ficha');
+    // A sessão desta pessoa acaba, ela deixa algo por subir, e outra pessoa entra no mesmo aparelho.
+    localStorage.removeItem('conta:sessao');
+    localStorage.setItem(TRAIL_KEY, JSON.stringify({ checks: ['entrega-ficha'], notes: { 'explica-rag': 'de quem estava aqui' } }));
+    await reload();
+    same(text('.nav-account'), 'Entrar de novo');
+    await logIn('outra@exemplo.com');
+    await until(() => /caderno de outra conta/.test(text('#account h2')), 'avisar');
+    assert(/ainda não foi para a conta/.test(text('.ws-privacy')), 'e que há algo que só existe aqui');
+    same(Object.keys(account().users['outra@exemplo.com'].rows).length, 0, 'nada foi para a conta errada');
+    await idle();
+    $('[data-do="back-out"]').click();
+    await until(() => /Você saiu/.test(text('#account h2')), 'sair');
+    same(saved(TRAIL_KEY).notes['explica-rag'], 'de quem estava aqui', 'como estava');
+    same(text('.nav-account'), 'Entrar de novo', 'o caderno continua sendo da primeira pessoa');
+  }],
+  ['conta: sair só limpa o aparelho depois de guardar, e sem rede a pessoa decide', async () => {
+    await boot('conta.html', { storage: { ...MINE, [LLM_KEY]: { corpus: 'proprio', custom: 'um texto colado só aqui' } }, account: people() });
+    await logIn();
+    await guarded('entrar');
+    assert(!JSON.stringify(account().users[ME].rows).includes('colado só aqui'), 'o texto colado não sobe');
+    setAccount((s) => (s.fail = 'offline'));
+    localStorage.setItem(TRAIL_KEY, JSON.stringify({ checks: [], notes: { 'explica-processos': 'mudei sem rede' } }));
+    await idle();
+    $('[data-do="leave"]').click();
+    await until(() => /não foram para a conta/.test(text('#account h2')), 'avisar');
+    assert(/marcas e explicações/.test(text('#account .rv-lead')), text('#account .rv-lead'));
+    await idle();
+    $('[data-do="stay"]').click();
+    await until(() => $('[data-status]')?.dataset.state === 'offline', 'voltar');
+    same(saved(TRAIL_KEY).notes['explica-processos'], 'mudei sem rede');
+    setAccount((s) => (s.fail = ''));
+    await idle();
+    $('[data-do="leave"]').click();
+    await until(() => /só existe aqui/.test(text('#account h2')), 'avisar do texto que não vai para a conta');
+    const files = catchDownloads();
+    await idle();
+    $('[data-do="leave-copy"]').click();
+    await until(() => /Você saiu/.test(text('#account h2')), 'sair');
+    assert((await files[0].text()).includes('colado só aqui'));
+    same(KEYS.filter((k) => localStorage.getItem(k) !== null).join(), 'teste:conta', 'não sobra nada no aparelho');
+    same(JSON.parse(account().users[ME].rows[TRAIL_KEY].text).notes['explica-processos'], 'mudei sem rede', 'e a conta tem tudo');
+  }],
+  ['conta: recuperar um dia traz o que sumiu; excluir pede código novo e deixa o caderno aqui', async () => {
+    const then = [{ key: TRAIL_KEY, text: JSON.stringify({ checks: [], notes: { 'explica-processos': 'o daquele dia', 'explica-rag': 'apagado sem querer' } }), format: 1 }];
+    await boot('conta.html', { storage: MINE, account: people({}, [{ day: '2020-01-02', rows: then }]) });
+    await logIn();
+    await guarded('entrar');
+    await idle();
+    $('[data-do="days"]').click();
+    const first = await until(() => $('[data-do="day"]'), 'os dias');
+    await idle();
+    first.click();
+    await until(() => /O que faltava voltou: marcas e explicações/.test(text('[data-recovered]')), 'recuperar');
+    same(saved(TRAIL_KEY).notes['explica-rag'], 'apagado sem querer');
+    same(saved(TRAIL_KEY).notes['explica-processos'], NOTE, 'o de agora fica');
+    same($$('.other').length, 1, 'e o daquele dia espera ao lado');
+    await idle();
+    $('[data-do="erase"]').click();
+    await until(() => $('[data-form="erase-now"]'), 'pedir o código');
+    assert(account().users[ME], 'ainda não apagou');
+    await idle();
+    type($('#ac-code'), '11111111');
+    await until(() => /não confere/.test(text('[data-error]')), 'código errado não apaga');
+    assert(account().users[ME]);
+    await idle();
+    type($('#ac-code'), '12345678');
+    await until(() => /Conta excluída/.test(text('#account h2')), 'excluir');
+    same(account().users[ME], undefined);
+    same(saved(TRAIL_KEY).notes['explica-rag'], 'apagado sem querer', 'o caderno continua aqui');
+    same(['conta:sync', 'conta:sessao'].map((k) => localStorage.getItem(k)).join(), ',');
+    same(text('.nav-account'), 'Outra versão (1)', 'a versão guardada é do caderno, e não da conta');
+  }],
+  ['conta: sessão que acabou avisa em toda página, sem perder nada, e o que não coube também', async () => {
+    await boot('index.html', { storage: MINE, account: people() });
+    await signIn('index.html');
+    setAccount((s) => (s.fail = 'size'));
+    type($('[data-note="explica-processos"]'), 'mais do que cabe');
+    await until(() => /falta guardar/.test(text('.nav-account')), 'dizer que uma parte não coube', 9000);
+    setAccount((s) => (s.fail = 'signedout'));
+    win().dispatchEvent(new (win().Event)('online'));
+    await until(() => text('.nav-account') === 'Entrar de novo', 'avisar');
+    same(saved(TRAIL_KEY).notes['explica-processos'], 'mais do que cabe');
+    setAccount((s) => (s.fail = ''));
+    win().location.href = `${BASE}__with/account/conta.html`;
+    await until(() => $('#ac-email'), 'a tela da conta');
+    assert(/Seu caderno está aqui, inteiro/.test(text('#account')), text('#account'));
+    await logIn();
+    await guarded('voltar sem perguntar nada: o caderno é da mesma pessoa');
+    same(JSON.parse(account().users[ME].rows[TRAIL_KEY].text).notes['explica-processos'], 'mais do que cabe');
+  }],
+  ['conta: as frases sobre onde o texto fica mudam para quem entrou, e no celular nada passa da borda', async () => {
+    const phrase = () => text('.ws-privacy');
+    await boot('entrega.html', { hash: '#entrega-ficha', account: people() });
+    await ready();
+    assert(/Fica só neste aparelho/.test(phrase()), phrase());
+    await signIn('entrega.html', '#entrega-ficha');
+    assert(/Fica neste aparelho e na sua conta/.test(phrase()), phrase());
+    // Outra versão de um campo da entrega aparece embaixo dele, como texto e nunca como marcação.
+    const path = `${WORK_KEY}/docs/entrega-ficha/${TEMPLATES['entrega-ficha'].fields[0].id}`;
+    localStorage.setItem(OTHERS_KEY, JSON.stringify({ v: { path, text: '<img src=x onerror=alert(1)> de lá' } }));
+    win().dispatchEvent(new (win().StorageEvent)('storage', { key: OTHERS_KEY }));
+    same($$('.other').length, 1);
+    assert(!$('.other img') && /<img src=x/.test(text('.other-text')));
+    $('[data-version-use]').click();
+    same($('[data-field]').value, '<img src=x onerror=alert(1)> de lá');
+    same(doc().activeElement, $('[data-field]'), 'o foco volta para o campo');
+    for (const width of [360, 1366]) {
+      await boot('conta.html', { storage: { ...MINE, [OTHERS_KEY]: { v: { path: `${TRAIL_KEY}/notes/explica-processos`, text: 'x'.repeat(300) } } }, account: people(), width, height: 700 });
+      await logIn();
+      await guarded('entrar');
+      await until(() => $('.other'), 'a versão');
+      $('.other details').open = true;
+      noOverflow();
+      for (const el of $$('#account button, #account a, #account summary')) assert(el.textContent.trim() || el.getAttribute('aria-label'), 'controle sem nome');
+    }
   }],
 
   // ── A jornada: uma tela leva à outra, sem beco e sem procurar

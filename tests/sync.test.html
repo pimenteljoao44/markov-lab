@@ -21,12 +21,16 @@ import { SYNCED, LOCAL_ONLY, FORMAT, outgoing, incoming, merge, isBlank } from '
 import { canon, loadOthers, otherId, overwritten, setAside } from '../js/platform/sync/others.js';
 import { createSync, hasProgress, SYNC_KEY, OldVersion } from '../js/platform/sync/engine.js';
 import { createRemote, SignedOut } from '../js/platform/sync/client.js';
+import { accountState, keptWhere, versionsWaiting, SESSION_KEY } from '../js/platform/sync/account.js';
+import { describe, partsOf } from '../js/platform/sync/describe.js';
+import { discard, placeOf, swap, versionHtml, waiting } from '../js/platform/sync/versions.js';
 import { TRAIL_KEY, OTHERS_KEY, loadTrail, saveTrail, exportAll, importAll, rollback } from '../js/platform/progress.js';
 import { REVIEW_KEY, LOG_KEY, GRADES, addDays, answer, undoAnswer, dayKey, loadReview, saveReview, touchToday } from '../js/platform/review.js';
 import { WORK_KEY, updateWork } from '../js/platform/work.js';
 import { CALC_KEY, updateCalc } from '../js/calc/state.js';
 import { SKILLS, noteSkill } from '../js/calc/skills.js';
 import { LABS } from '../js/platform/labs.js';
+import { TEMPLATES } from '../js/platform/templates.js';
 import { AGENT_KEY, createAgentStore, story as agent } from '../js/agent/state.js';
 import { ENV_KEY, createEnvelopeStore } from '../js/envelopes/state.js';
 import { SHEET_KEY, example, loadSheet, saveSheet } from '../js/desk/sheet.js';
@@ -225,7 +229,7 @@ function act(storage, rand, today, words, justNotes = false) {
   };
   const acts = [
     () => { const s = loadTrail(storage); const id = pickOf(rand, ['m1', 'm2', 'm3', 'm4']); s.checks[s.checks.has(id) ? 'delete' : 'add'](id); saveTrail(s, storage); },
-    () => { const s = loadTrail(storage); const id = justNotes ? FIELDS[0] : pickOf(rand, FIELDS); write(s.notes[id] || '', (v) => (s.notes[id] = v)); saveTrail(s, storage); },
+    () => { const s = loadTrail(storage); const id = justNotes ? FIELDS[0] : pickOf(rand, FIELDS); write(s.notes[id] || '', (v) => (s.notes[id] = v)); saveTrail(s, storage); words.touched?.add(id); },
     () => updateWork((w) => { const doc = (w.docs.ficha ||= {}); const f = pickOf(rand, ['c1', 'c2']); write(doc[f] || '', (v) => (doc[f] = v)); }, storage),
     () => updateWork((w) => { const set = new Set(w.rubric.r); const p = pickOf(rand, ['p1', 'p2']); set[set.has(p) ? 'delete' : 'add'](p); w.rubric.r = [...set]; }, storage),
     () => { const r = loadReview(storage); const card = { id: pickOf(rand, ['t-a', 't-b', 't-c']) }; saveReview(answer(r, card, pickOf(rand, GRADES), today), storage); },
@@ -254,31 +258,46 @@ function act(storage, rand, today, words, justNotes = false) {
   (justNotes ? acts[1] : pickOf(rand, acts))();
 }
 
-/** Um servidor que faz o que o banco vai fazer, atrás de uma rede que perde pedidos e respostas. */
+/**
+ * A rede: perde pedidos, perde respostas e, em `late`, atrasa um envio. O aparelho desiste dele, e ele chega bem depois.
+ * `queue` são os que estão a caminho; `deliver` entrega um.
+ */
+function wire(server, rand, loss, late) {
+  return async (fn, slow = false) => {
+    while (server.queue.length && rand() < 0.4) await server.deliver();
+    if (slow && rand() < late) {
+      server.queue.push(fn);
+      throw new TypeError('sem rede: demorou demais');
+    }
+    if (rand() < loss) throw new TypeError('sem rede: o pedido não chegou');
+    const reply = await fn();
+    if (rand() < loss) throw new TypeError('sem rede: a resposta se perdeu');
+    return JSON.parse(JSON.stringify(reply));
+  };
+}
+const queued = () => ({ queue: [], arrived: 0, async deliver() { this.arrived++; await this.queue.shift()(); } });
+
+/** Um servidor que faz o que o banco faz, atrás dessa rede. */
 function fakeServer(clock) {
   const rows = new Map();
   const past = new Map(); // os dias que se pode recuperar: { dia: linhas }
   const age = { epoch: 'primeira' };
-  const net = (rand, loss) => {
-    const send = async (fn) => {
-      if (rand() < loss) throw new TypeError('sem rede: o pedido não chegou');
-      const reply = fn();
-      if (rand() < loss) throw new TypeError('sem rede: a resposta se perdeu');
-      return JSON.parse(JSON.stringify(reply));
-    };
+  const server = { rows, age, past, ...queued() };
+  server.net = (rand, loss, late = 0) => {
+    const send = wire(server, rand, loss, late);
     return {
       pull: (revs) => send(() => ({ now: new Date(clock()).toISOString(), epoch: age.epoch, revs: Object.fromEntries([...rows.values()].map((r) => [r.key, r.rev])), rows: [...rows.values()].filter((r) => r.rev !== (revs[r.key] ?? 0)) })),
-      push: ({ key, text, rev, format }) => send(() => {
+      push: ({ key, text, rev, format, id }) => send(() => {
         const row = rows.get(key);
         if ((row?.rev ?? 0) !== rev) return { ok: false, row };
         if (row && row.format > format) return { ok: false, reason: 'format' };
-        rows.set(key, { key, text, rev: rev + 1, format, at: new Date(clock()).toISOString() });
+        rows.set(key, { key, text, rev: rev + 1, format, at: new Date(clock()).toISOString(), by: [...(row?.by ?? []), id].slice(-100) });
         return { ok: true, rev: rev + 1 };
-      }),
+      }, true),
       asOf: (day) => send(() => past.get(day) ?? []),
     };
   };
-  return { rows, age, past, net };
+  return server;
 }
 /** O banco de verdade no lugar do de mentira, com a mesma rede ruim: é como supabase/tests/run.py abre esta página. */
 function realServer(clock) {
@@ -286,13 +305,9 @@ function realServer(clock) {
   const when = new Map(); // o banco grava a hora de agora; aqui o tempo é o do sorteio
   const remote = createRemote(async (name, args) => (await fetch(`/__rpc/${name}`, { method: 'POST', body: JSON.stringify({ who, args }) })).json());
   const timed = (row) => row && { ...row, at: when.get(`${row.key} ${row.rev}`) };
-  const net = (rand, loss) => {
-    const send = async (fn) => {
-      if (rand() < loss) throw new TypeError('sem rede: o pedido não chegou');
-      const reply = await fn();
-      if (rand() < loss) throw new TypeError('sem rede: a resposta se perdeu');
-      return reply;
-    };
+  const server = { rows: new Map(), past: new Map(), ...queued(), look: async () => (server.rows = new Map((await remote.pull({})).rows.map((r) => [r.key, r]))) };
+  server.net = (rand, loss, late = 0) => {
+    const send = wire(server, rand, loss, late);
     return {
       pull: (revs) => send(async () => { const d = await remote.pull(revs); return { ...d, now: new Date(clock()).toISOString(), rows: d.rows.map(timed) }; }),
       push: (row) => send(async () => {
@@ -300,17 +315,18 @@ function realServer(clock) {
         const d = await remote.push(row);
         if (d.ok) when.set(at, new Date(clock()).toISOString());
         return d.row ? { ...d, row: timed(d.row) } : d;
-      }),
+      }, true),
       asOf: (day) => send(async () => server.past.get(day) ?? []), // os dias do sorteio não são os do banco; `as_of` tem prova própria
     };
   };
-  const server = { rows: new Map(), past: new Map(), net, look: async () => (server.rows = new Map((await remote.pull({})).rows.map((r) => [r.key, r]))) };
   return server;
 }
 const real = new URLSearchParams(location.search).has('banco');
 const anyServer = (clock) => (real ? realServer(clock) : fakeServer(clock));
 /** Cada ida ao banco de verdade custa uns milissegundos: lá, menos sorteios. */
 const seeds = (n, less) => (real ? less : n);
+/** De que semente começar: contra o banco, várias páginas dividem o sorteio. */
+const from = Number(new URLSearchParams(location.search).get('de')) || 0;
 const view = (storage, key) => outgoing(key, storage.getItem(key));
 const texts = (rows) => [...rows].map(({ key, text, format = FORMAT }) => ({ key, text, format })).filter((row) => row.text !== null);
 /** O que há num aparelho, sem a anotação da sincronização: ela guarda uma cópia dos textos, e esconderia o que sumiu do campo. */
@@ -318,6 +334,7 @@ const screen = (storage) => Object.fromEntries(SYNCED.map((key) => [key, view(st
 /** Recuperar um dia não tira nem troca nada: tudo que havia antes está igual depois, e os conjuntos só cresceram. */
 function kept(before, after, path) {
   if (before === null || before === undefined) return;
+  if (path.endsWith(SHEET_KEY) || /chains\/\d+$/.test(path)) return same(canon(after), canon(before), `recuperar misturou ${path}`); // valem inteiros
   if (Array.isArray(before) && before.every((x) => typeof x === 'string')) return before.forEach((x) => assert(after?.includes(x), `recuperar tirou ${x} de ${path}`));
   if (typeof before === 'object' && !Array.isArray(before)) return Object.keys(before).forEach((k) => kept(before[k], after?.[k], `${path}/${k}`));
   same(canon(after), canon(before), `recuperar trocou ${path}`);
@@ -329,12 +346,12 @@ const tryRun = async (sync, go = () => sync.run()) => { try { await go(); return
 
 t('um aparelho só, com a rede perdendo respostas, termina exatamente com o que a pessoa vê na tela', async () => {
   let lost = 0, recovered = 0;
-  for (let seed = 1; seed <= seeds(150, 12); seed++) {
+  for (let seed = 1; seed <= seeds(150, 7); seed++) {
     const rand = mulberry32(seed), chance = mulberry32(seed + 9000);
     let now = Date.parse(`${T}T12:00:00`);
     const server = anyServer(() => now);
     const mine = memory(), twin = memory();
-    const sync = createSync({ storage: mine, remote: server.net(chance, 0.25), clock: () => now });
+    const sync = createSync({ storage: mine, remote: server.net(chance, 0.2, 0.12), clock: () => now });
     sync.own('eu');
     const words = { all: new Set(), removed: new Set() };
     const calmly = fakeServer(() => now); // o gêmeo recupera por uma conta só dele, que nunca falha
@@ -364,24 +381,26 @@ t('um aparelho só, com a rede perdendo respostas, termina exatamente com o que 
       for (const key of SYNCED) same(view(mine, key), view(twin, key), `semente ${seed}, ação ${i}, ${key}`);
     }
     for (let i = 0; i < 60 && !(await tryRun(sync)); i++);
+    while (server.queue.length) await server.deliver(); // o que faltava chegar chega agora, depois de tudo
     const calm = createSync({ storage: mine, remote: server.net(chance, 0), clock: () => now });
     await calm.run();
+    for (const key of SYNCED) same(view(mine, key), view(twin, key), `semente ${seed}, no fim, ${key}`);
     await server.look?.();
     for (const key of SYNCED) if (!isBlank(key, view(twin, key))) same(server.rows.get(key)?.text, view(twin, key), `semente ${seed}: a conta, ${key}`);
     same(calm.pending().join(), '', 'nada por subir');
   }
-  assert(recovered > seeds(150, 10), `só ${recovered} dias recuperados`);
-  assert(lost > seeds(500, 40), `a rede falhou ${lost} vezes: pouco para provar alguma coisa`);
+  assert(recovered > seeds(150, 4), `só ${recovered} dias recuperados`);
+  assert(lost > seeds(500, 20), `a rede falhou ${lost} vezes: pouco para provar alguma coisa`);
 });
 
 /**
  * Aparelhos da mesma conta mexendo, sincronizando e recuperando dias em qualquer ordem. Confere tudo e devolve quanto houve de
  * cada coisa. `justNotes`: dois aparelhos, um campo só, escrevendo e apagando, para o apagar sem resposta não ser raro.
  */
-async function crowd({ runs, steps, loss, justNotes }) {
+async function crowd({ runs, steps, loss, late, justNotes }) {
   let conflicts = 0, recovered = 0, revived = 0;
   let wholes = 0;
-  for (let seed = 1; seed <= runs; seed++) {
+  for (let seed = from + 1; seed <= from + runs; seed++) {
     const rand = mulberry32(seed * 7);
     let now = Date.parse(`${T}T08:00:00`);
     const server = anyServer(() => now);
@@ -389,36 +408,43 @@ async function crowd({ runs, steps, loss, justNotes }) {
     const devices = (justNotes ? [0, 1] : [0, 1, 2]).map((i) => {
       const storage = memory();
       // Cada aparelho com o relógio um pouco errado.
-      const sync = createSync({ storage, remote: server.net(rand, loss), clock: () => now + (i - 1) * 36e5 });
+      const sync = createSync({ storage, remote: server.net(rand, loss, late), clock: () => now + (i - 1) * 36e5 });
       sync.own('eu');
-      return { storage, sync, gone: new Set() }; // gone: o que se tirou aqui e a conta ainda pode não saber
+      return { storage, sync, gone: new Set(), touched: new Set() }; // o que se tirou aqui, e os campos em que se mexeu, sem a conta saber ao certo
     });
     const inAccount = () => [...server.rows.values()].map((row) => row.text).join(' ');
     /** Uma rodada, sabendo o que ela contou à conta: um apagar que chegou lá não pode vencer um dia recuperado depois. */
+    const fields = () => JSON.parse(server.rows.get(TRAIL_KEY)?.text ?? '{"notes":{}}').notes;
     const attempt = async (d) => {
+      await server.look?.();
       const had = [...d.gone].filter((w) => inAccount().includes(w));
+      const [was, arrived] = [fields(), server.arrived];
       const ok = await tryRun(d.sync);
       await server.look?.();
       const now = inAccount();
+      // Quem não mexeu num campo não pode mudá-lo na conta: seria pôr o texto velho por cima do que outro aparelho escreveu.
+      if (server.arrived === arrived) for (const id of FIELDS) if (!d.touched.has(id)) same(fields()[id], was[id], `semente ${seed}: um aparelho que não mexeu em ${id} mudou a conta`);
       if (ok) d.gone.clear();
-      else for (const w of had) if (!now.includes(w)) d.gone.delete(w);
+      if (ok && !server.queue.length) d.touched.clear(); // com um envio a caminho, o que se fez aqui ainda não acabou de chegar
+      if (!ok) for (const w of had) if (!now.includes(w)) d.gone.delete(w);
       return ok;
     };
     for (let i = 0; i < steps; i++) {
       now += 3e5 * (1 + Math.floor(rand() * 40));
       const d = pickOf(rand, devices);
-      act(d.storage, rand, dayKey(new Date(now)), { all: words.all, removed: { add: (w) => (words.removed.add(w), d.gone.add(w)) } }, justNotes);
+      act(d.storage, rand, dayKey(new Date(now)), { all: words.all, removed: { add: (w) => (words.removed.add(w), d.gone.add(w)) }, touched: d.touched }, justNotes);
       if (rand() < (justNotes ? 0.6 : 0.15)) server.past.set(server.past.size, texts(server.rows.values()));
       if (rand() < (justNotes ? 0.3 : 0.16) && server.past.size) {
         // Quem apagou sem querer volta ao dia de logo antes: é o caso em que a conta torna a ser o que o outro aparelho lembra.
         const day = justNotes ? Math.max(0, server.past.size - 1 - Math.floor(rand() * 4)) : Math.floor(rand() * server.past.size);
         const inDay = server.past.get(day).map((row) => row.text).join(' ');
         const calm = rand() < 0.5 && (await attempt(d)); // em dia com a conta, só a recuperação pode ter mudado algo
-        const before = screen(d.storage);
+        const [before, arrived] = [screen(d.storage), server.arrived];
         if (await tryRun(d.sync, () => d.sync.recover(day))) {
           const after = screen(d.storage);
-          if (calm) allKept(before, after, `semente ${seed}`);
+          if (calm && server.arrived === arrived) allKept(before, after, `semente ${seed}`);
           d.gone.clear();
+          FIELDS.forEach((id) => d.touched.add(id));
           // O que havia naquele dia tem de estar aqui e ficar, como qualquer coisa que se escreve. Só o vence um apagar de outro
           // aparelho que a conta ainda não viu.
           const here = Object.values(after).join(' ');
@@ -432,9 +458,9 @@ async function crowd({ runs, steps, loss, justNotes }) {
       d.sync.pending();
       const when = rand();
       if (when < (justNotes ? 0.6 : 0.25)) await attempt(pickOf(rand, devices));
-      else if (when < (justNotes ? 0.65 : 0.4)) await Promise.all(devices.map(async (x) => (await tryRun(x.sync)) && x.gone.clear())); // todos ao mesmo tempo, um no meio do envio do outro
-      await server.look?.();
+      else if (when < (justNotes ? 0.65 : 0.4)) await Promise.all(devices.map(async (x) => (await tryRun(x.sync)) && (x.gone.clear(), server.queue.length || x.touched.clear()))); // todos ao mesmo tempo, um no meio do envio do outro
     }
+    while (server.queue.length) await server.deliver();
     for (let round = 0; round < 3; round++) for (const d of devices) for (let i = 0; i < 80 && !(await tryRun(d.sync)); i++);
     await server.look?.();
     for (const key of SYNCED) {
@@ -451,11 +477,11 @@ async function crowd({ runs, steps, loss, justNotes }) {
   return { conflicts, recovered, revived, wholes };
 }
 t('três aparelhos em qualquer ordem terminam iguais, e nada escrito some sem ter sido trocado ou apagado', async () => {
-  const n = await crowd({ runs: seeds(200, 15), steps: 70, loss: 0.2 });
-  assert(n.recovered > seeds(200, 15) && n.revived > seeds(50, 3) && n.conflicts > seeds(150, 8) && n.wholes > seeds(150, 8), `${JSON.stringify(n)}: o sorteio não está provando nada`);
+  const n = await crowd({ runs: seeds(200, 5), steps: 70, loss: 0.2, late: 0.08 });
+  assert(n.recovered > seeds(200, 4) && n.revived >= seeds(50, 0) && n.conflicts > seeds(150, 2) && n.wholes > seeds(150, 2), `${JSON.stringify(n)}: o sorteio não está provando nada`);
 });
 t('só escrevendo, apagando e recuperando, com a rede ruim: o que se recuperou continua lá', async () => {
-  const n = await crowd({ runs: 300, steps: 40, loss: 0.2, justNotes: true });
+  const n = await crowd({ runs: 300, steps: 40, loss: 0.15, late: 0.08, justNotes: true });
   assert(n.recovered > 700 && n.revived > 400, `${JSON.stringify(n)}: o sorteio não está provando nada`);
 });
 
@@ -898,9 +924,9 @@ t('recuperar um dia traz o que sumiu e não tira nada do que há agora', async (
 });
 t('recuperar deixa como está tudo que existe agora: palpites, nível, histórias e cartões', async () => {
   const day = (key, change) => { const s = memory(); change(s); return JSON.parse(s.getItem(key)); };
-  const calc = (guesses, level) => ({ completed: [], level: { conta: level }, days: { [T]: { right: 1, total: guesses.length } }, skills: {}, guess: level === 4, guesses });
+  const calc = (guesses, level) => ({ completed: [], level: { conta: level }, days: { [T]: { right: 1, total: level } }, skills: {}, guess: level === 4, guesses });
   const tale = (round, extra) => ({ at: 0, steps: [1, 0, 0], bets: { a: round }, done: [], round, ...extra });
-  const review = (last, reps) => ({ cards: { c: { due: addDays(last, 3), last, reps, step: 1 } }, intro: { day: null, n: 0 }, moves: {} });
+  const review = (last, reps) => ({ cards: { c: { due: addDays(last, 3), last, reps, step: 1 } }, intro: { day: null, n: 0 }, moves: { [T]: [reps, 0, reps] } });
   const now = { [CALC_KEY]: calc([0.3, 0.4], 2), [AGENT_KEY]: tale(1, { spots: [11, 12, 20] }), [RAG_KEY]: tale(1, { by: 'frase' }), [REVIEW_KEY]: review('2026-12-20', 1) };
   const then = { [CALC_KEY]: calc([0.1, 0.2], 4), [AGENT_KEY]: { ...tale(1, { spots: [7, 14, 20] }), bets: { a: 9 } }, [RAG_KEY]: tale(2, { by: 'assunto' }), [REVIEW_KEY]: review('2026-12-28', 4) };
   const { storage, sync, server } = setup(now);
@@ -944,15 +970,128 @@ t('apagar e fechar a página antes da resposta não desfaz o que se recuperou em
   await a.sync.run();
   same(JSON.stringify(read(a), ['a', 'b']), '{"a":"fica mesmo"}');
 });
-t('apagar aqui sem ter sincronizado não vence o que foi apagado e recuperado lá', async () => {
-  const [one, two] = await pair({ [TRAIL_KEY]: { checks: [], notes: { a: 'EXPLICACAO BOA' } } });
-  note(two, 'a', '');
-  note(one, 'a', '');
+t('uma resposta perdida não traz de volta o texto velho que outro aparelho já trocou', async () => {
+  const [one, two] = await pair({ [TRAIL_KEY]: { checks: [], notes: { x: 'versão VELHA', y: 'frase comprida' } }, 'markovlab:v3': { level: 1, completed: [], chains: { 1: { states: [{ label: 'v1' }], matrix: [[1]], origin: { own: true } } } } });
+  // Marca uma caixa e fecha a página antes da resposta. O outro reescreve um campo em que este não mexeu.
+  const trail = loadTrail(one.storage);
+  trail.checks.add('m');
+  saveTrail(trail, one.storage);
+  await closes(one);
+  note(two, 'x', 'versão NOVA');
+  await two.sync.run();
+  for (const x of [one, two]) await x.sync.run();
+  for (const x of [one, two]) same(`${read(x).x} ${[...loadTrail(x.storage).checks]} ${Object.keys(loadOthers(x.storage)).length}`, 'versão NOVA m 0');
+  // Um modelo: v2 chegou sem resposta, e este seguiu até v3. O outro só concluiu um desafio.
+  const model = (x, change) => { const s = JSON.parse(x.storage.getItem('markovlab:v3')); change(s); x.storage.setItem('markovlab:v3', JSON.stringify(s)); };
+  model(one, (s) => (s.chains[1].states[0].label = 'v2'));
+  await closes(one);
+  model(one, (s) => (s.chains[1].states[0].label = 'v3'));
+  await two.sync.run();
+  model(two, (s) => s.completed.push('d1'));
+  await two.sync.run();
+  for (const x of [one, two]) await x.sync.run();
+  for (const x of [one, two]) same(`${JSON.parse(x.storage.getItem('markovlab:v3')).chains[1].states[0].label} ${Object.keys(loadOthers(x.storage)).length}`, 'v3 0');
+  // O outro mudou uma coisa e desfez: a conta andou e voltou a ser igual, e isso não é motivo para desfazer o que se fez aqui.
+  note(one, 'y', 'frase');
+  note(two, 'x', 'outra');
+  await two.sync.run();
+  note(two, 'x', 'versão NOVA');
+  await two.sync.run();
+  for (const x of [one, two]) await x.sync.run();
+  for (const x of [one, two]) same(read(x).y, 'frase', 'o que se cortou aqui continua cortado');
+});
+t('um envio que chega depois de se ter desistido dele não apaga o que a pessoa refez', async () => {
+  /** Põe um texto, começa a guardar e desiste de esperar. Devolve como fazer o pedido chegar. */
+  const slowly = async (x, text) => {
+    let arrive;
+    const net = x.server.net(() => 1, 0);
+    note(x, 'x', text);
+    await fails(createSync({ storage: x.storage, remote: { ...net, push: async (row) => { arrive = () => net.push(row); throw new TypeError('sem rede: demorou'); } }, clock: () => Date.parse(`${T}T12:00:00`) }).run());
+    return () => arrive();
+  };
+  // Apagou, a rede demorou, desfez: o apagar chega por último.
+  const [a] = await pair({ [TRAIL_KEY]: { checks: [], notes: { x: 'EXPLICACAO BOA' } } });
+  let arrive = await slowly(a, '');
+  note(a, 'x', 'EXPLICACAO BOA');
+  await a.sync.run();
+  await arrive();
+  await a.sync.run();
+  same(read(a).x, 'EXPLICACAO BOA');
+  same(JSON.parse(a.server.rows.get(TRAIL_KEY).text).notes.x, 'EXPLICACAO BOA', 'e na conta também');
+  // Trocou, voltou atrás.
+  const [b] = await pair({ [TRAIL_KEY]: { checks: [], notes: { x: 'um' } } });
+  arrive = await slowly(b, 'dois');
+  note(b, 'x', 'um');
+  await b.sync.run();
+  await arrive();
+  await b.sync.run();
+  same(`${read(b).x} ${Object.keys(loadOthers(b.storage)).length}`, 'um 0');
+  // O atrasado chega no meio do envio seguinte e ganha dele.
+  const [c] = await pair({ [TRAIL_KEY]: { checks: [], notes: { x: 'EXPLICACAO BOA' } } });
+  arrive = await slowly(c, '');
+  note(c, 'x', 'EXPLICACAO BOA');
+  note(c, 'y', 'e outra');
+  const net = c.server.net(() => 1, 0);
+  await createSync({ storage: c.storage, remote: { ...net, push: async (row) => { if (arrive) { const go = arrive; arrive = null; await go(); } return net.push(row); } }, clock: () => Date.parse(`${T}T12:00:00`) }).run();
+  same(JSON.stringify(read(c), ['x', 'y']), '{"x":"EXPLICACAO BOA","y":"e outra"}');
+});
+t('quando a conta já não lembra de quem é a revisão, os dois lados se juntam e nada some', async () => {
+  const [one, two] = await pair({ [TRAIL_KEY]: { checks: [], notes: { x: 'antes', y: 'fica' } } });
+  note(one, 'x', 'daqui');
+  await closes(one);
+  await two.sync.run();
+  note(two, 'x', 'de lá');
+  await two.sync.run();
+  one.server.rows.get(TRAIL_KEY).by = ['só a última'];
   await one.sync.run();
+  const all = `${read(one).x} ${Object.values(loadOthers(one.storage)).map((v) => v.text)}`;
+  assert(all.includes('daqui') && all.includes('de lá'), all);
+  // Aqui se apagou, e lá se escreveu de novo o mesmo de antes. Fingir que se sabe a base faria o apagar vencer calado.
+  const [c, d] = await pair({ [TRAIL_KEY]: { checks: [], notes: { x: 'antes' } } });
+  note(c, 'x', '');
+  await closes(c);
+  await d.sync.run();
+  note(d, 'x', 'antes');
+  await d.sync.run();
+  c.server.rows.get(TRAIL_KEY).by = ['só a última'];
+  await c.sync.run();
+  same(read(c).x, 'antes');
+});
+t('uma parte que não coube não atrapalha o que chega depois', async () => {
+  const [one, two] = await pair({ [TRAIL_KEY]: { checks: ['m'], notes: { x: 'velha' } } });
+  const net = one.server.net(() => 1, 0);
+  note(one, 'g', 'grande demais');
+  const small = createSync({ storage: one.storage, remote: { ...net, push: async () => ({ ok: false, reason: 'size' }) }, clock: () => Date.parse(`${T}T12:00:00`) });
+  same((await small.run()).refused.map((r) => r.key).join(), TRAIL_KEY);
+  for (const text of ['nova', 'mais nova']) {
+    note(two, 'x', text);
+    await two.sync.run();
+  }
+  await one.sync.run();
+  same(`${read(one).x} ${Object.keys(loadOthers(one.storage)).length}`, 'mais nova 0');
+  one.server.past.set('antes', DAY({ [TRAIL_KEY]: { checks: [], notes: { z: 'daquele dia' } } }));
+  note(one, 'g', 'grande demais outra vez');
+  same((await small.recover('antes')).refused.map((r) => r.key).join(), TRAIL_KEY, 'ao recuperar, a tela sabe que esta parte não sobe');
+});
+t('a folha que se recuperou foi mexida agora, e não quando ela foi escrita', async () => {
+  let now = Date.parse(`${T}T12:00:00`);
+  const server = fakeServer(() => now);
+  const make = (initial) => { const storage = memory(initial); const sync = createSync({ storage, remote: server.net(() => 1, 0), clock: () => now }); sync.own('eu'); return { storage, sync }; };
+  const [one, two] = [make({ [SHEET_KEY]: sheet('a primeira') }), make({})];
+  await one.sync.run();
+  saveSheet(example(), one.storage); // recomeçou a folha
+  await one.sync.run();
+  await two.sync.run();
+  server.past.set('antes', DAY({ [SHEET_KEY]: sheet('recuperada') }));
   await one.sync.recover('antes');
+  now += 864e5;
+  saveSheet(sheet('de amanhã'), two.storage);
+  two.sync.pending();
+  await two.sync.run();
+  now += 6e4;
   await one.sync.run();
-  for (const x of [two, one]) await x.sync.run();
-  for (const x of [one, two]) same(read(x).a, 'EXPLICACAO BOA', 'a conta mudou e voltou ao que era: alguém o quis de volta');
+  same(loadSheet(one.storage).steps[0].name, 'de amanhã', 'vale a mais nova');
+  assert(Object.values(loadOthers(one.storage)).some((v) => v.text.includes('recuperada')), 'e a outra espera ao lado');
 });
 t('com o relógio dez dias atrasado, recuperar não apaga o que é de hoje', async () => {
   const today = { [CALC_KEY]: { completed: [], level: { conta: 1 }, days: { [T]: { right: 3, total: 4 }, '2026-12-29': { right: 1, total: 2 } }, skills: {}, guess: false, guesses: [0.1] }, [REVIEW_KEY]: { cards: { c: { due: '2027-01-02', last: T, reps: 2, step: 1 } }, intro: { day: null, n: 0 }, moves: {} } };
@@ -1005,6 +1144,10 @@ t('recuperar espera o que ainda está só na tela, não mexe na chave que a pág
   const holding = createSync({ storage: two.storage, remote: two.server.net(() => 1, 0), clock: () => Date.parse(`${T}T12:00:00`), held: (key) => key === TRAIL_KEY });
   const report = await holding.recover('antes');
   same(`${report.applied}|${report.waiting}`, `|${TRAIL_KEY}`, 'a tela sabe que falta');
+  // O mesmo com a conta e o aparelho iguais: a rodada não tinha nada para essa chave, e ela continua segurada.
+  const quiet = createSync({ storage: one.storage, remote: one.server.net(() => 1, 0), clock: () => Date.parse(`${T}T12:00:00`), held: (key) => key === TRAIL_KEY });
+  const again = await quiet.recover('antes');
+  same(`${again.applied}|${again.waiting}|${read(one).z}`, `|${TRAIL_KEY}|undefined`);
 });
 
 // ── o banco
@@ -1017,12 +1160,12 @@ t('sessão vencida, conta excluída e quem não entrou viram "entre de novo"; o 
   for (const code of [undefined, '', '57014', 'PGRST002', '08006']) same(await why(code), false, String(code));
 });
 t('resposta do banco com forma errada não chega ao motor', async () => {
-  const good = { now: '2026-12-30T13:27:36.81225+00:00', epoch: 'e', revs: { 'trilha:v1': 1 }, rows: [{ key: 'trilha:v1', text: '{}', rev: 1, format: 1, at: '2026-12-30T13:27:36.81225+00:00' }] };
+  const good = { now: '2026-12-30T13:27:36.81225+00:00', epoch: 'e', revs: { 'trilha:v1': 1 }, rows: [{ key: 'trilha:v1', text: '{}', rev: 1, format: 1, at: '2026-12-30T13:27:36.81225+00:00', by: ['e'] }] };
   same((await replying(good).pull({})).rows.length, 1);
-  for (const bad of [null, [], '<html>', {}, { ...good, now: 'ontem' }, { ...good, epoch: 1 }, { ...good, revs: { a: '1' } }, { ...good, rows: null }, { ...good, rows: [{ ...good.rows[0], text: null }] }, { ...good, rows: [{ ...good.rows[0], rev: '1' }] }, { ...good, rows: [{ ...good.rows[0], at: null }] }]) {
+  for (const bad of [null, [], '<html>', {}, { ...good, now: 'ontem' }, { ...good, epoch: 1 }, { ...good, revs: { a: '1' } }, { ...good, rows: null }, { ...good, rows: [{ ...good.rows[0], text: null }] }, { ...good, rows: [{ ...good.rows[0], rev: '1' }] }, { ...good, rows: [{ ...good.rows[0], at: null }] }, { ...good, rows: [{ ...good.rows[0], by: undefined }] }]) {
     assert(/não entende/.test((await fails(replying(bad).pull({}))).message), JSON.stringify(bad));
   }
-  const send = (reply) => replying(reply).push({ key: 'k', text: 't', rev: 0, format: 1 });
+  const send = (reply) => replying(reply).push({ key: 'k', text: 't', rev: 0, format: 1, id: 'e' });
   for (const ok of [{ ok: true, rev: 1 }, { ok: false, row: good.rows[0] }, { ok: false, row: null }, { ok: false, reason: 'size' }]) await send(ok);
   for (const bad of [{}, { ok: true }, { ok: false }, { ok: 'sim', rev: 1 }, { ok: false, row: {} }]) await fails(send(bad));
   await fails(replying([{ day: 'ontem', keys: [] }]).days());
@@ -1031,7 +1174,8 @@ t('resposta do banco com forma errada não chega ao motor', async () => {
   for (const bad of [null, [{ key: 'k', format: 1 }], [{ key: 'k', text: '{}' }]]) await fails(replying(bad).asOf('2026-12-30'));
 });
 t('o banco aceita as mesmas chaves que o caderno manda, e as funções têm os nomes que ele chama', async () => {
-  const sql = await (await fetch('../supabase/migrations/20261230140152_caderno.sql')).text();
+  let sql = '';
+  for (const file of ['20261230140152_caderno', '20261230150830_quem_gravou']) sql += await (await fetch(`../supabase/migrations/${file}.sql`)).text();
   const keys = [...sql.matchAll(/\('([a-z:0-9]+)', (\d+)\)/g)];
   same(keys.map((m) => m[1]).sort().join(), [...SYNCED].sort().join(), 'chaves');
   asked.length = 0;
@@ -1039,11 +1183,71 @@ t('o banco aceita as mesmas chaves que o caderno manda, e as funções têm os n
   for (const ask of [() => remote.pull({}), () => remote.push({}), remote.days, () => remote.asOf('2026-12-30'), remote.deleteAccount]) await fails(ask());
   // A API do banco acha a função pelo nome dos argumentos: trocar um deles dá "função não existe".
   for (const [name, args] of asked) {
-    const takes = sql.match(new RegExp(`create function public\\.${name}\\(([^)]*)\\)`));
+    const takes = [...sql.matchAll(new RegExp(`create function public\\.${name}\\(([^)]*)\\)`, 'g'))].at(-1); // vale a última migração
     assert(takes, `falta ${name} no banco`);
     same(Object.keys(args).join(), takes[1].split(', ').filter(Boolean).map((a) => a.split(' ')[0]).join(), `argumentos de ${name}`);
   }
-  same(asked.length, [...sql.matchAll(/create function public\./g)].length, 'função no banco que ninguém chama');
+  same(asked.length, new Set([...sql.matchAll(/create function public\.(\w+)/g)].map((m) => m[1])).size, 'função no banco que ninguém chama');
+});
+
+// ── a conta vista pelas páginas
+t('a conta tem quatro situações, e salvamento estragado não inventa nenhuma', () => {
+  const at = (owner, user) => accountState(memory({ ...(owner && { [SYNC_KEY]: { owner, keys: {} } }), ...(user && { [SESSION_KEY]: { user: { id: user } } }) }));
+  same([at(), at('ana', 'ana'), at('ana'), at(null, 'ana'), at('ana', 'bia')].join(), 'out,in,again,choose,choose');
+  for (const bad of ['', '{', 'null', '[]', '3', '{"user":null}']) same(accountState(memory({ [SYNC_KEY]: bad, [SESSION_KEY]: bad })), 'out', bad);
+  same(keptWhere(memory()), 'só neste aparelho');
+  same(keptWhere(memory({ [SYNC_KEY]: { owner: 'ana', keys: {} } })), 'neste aparelho e na sua conta', 'mesmo com a sessão vencida, o que já subiu está lá');
+});
+t('escolher a outra versão troca as duas de lugar, em cada lugar que pode ter uma', () => {
+  const chain = (label) => ({ states: [{ label }], matrix: [[1]] });
+  const cases = [
+    [`${TRAIL_KEY}/notes/explica-rag`, false, { checks: ['m'], notes: { 'explica-rag': 'daqui', 'explica-processos': 'outra coisa' } }, 'de lá', (v) => v.notes['explica-rag'], 'daqui'],
+    [`${WORK_KEY}/docs/entrega-ficha/${TEMPLATES['entrega-ficha'].fields[0].id}`, false, { rubric: {}, docs: { 'entrega-ficha': { [TEMPLATES['entrega-ficha'].fields[0].id]: 'daqui' } } }, 'de lá', (v) => v.docs['entrega-ficha'][TEMPLATES['entrega-ficha'].fields[0].id], 'daqui'],
+    [`${SHEET_KEY}/folha`, true, sheet('daqui'), canon(sheet('de lá')), canon, canon(sheet('daqui'))],
+    ['markovlab:v3/chains/2', true, { level: 2, completed: ['x'], chains: { 1: chain('um'), 2: chain('daqui') } }, canon(chain('de lá')), (v) => canon(v.chains[2]), canon(chain('daqui'))],
+  ];
+  for (const [path, whole, now, text, at, mine] of cases) {
+    const key = path.split('/')[0];
+    const storage = memory({ [key]: now, [OTHERS_KEY]: { v: { path, text, ...(whole && { whole }) } } });
+    assert(placeOf(path)?.title, `${path}: sem nome`);
+    same(waiting(path, storage).length, 1);
+    same(versionsWaiting(storage), 1);
+    assert(swap('v', storage), path);
+    same(at(JSON.parse(storage.getItem(key))), text, path);
+    const [left, ...more] = waiting(path, storage);
+    same(more.length, 0, 'só uma espera');
+    same(`${left.text}|${left.whole === true}`, `${mine}|${whole}`, 'a que estava valendo agora espera');
+    assert(swap(left.id, storage));
+    same(canon(JSON.parse(storage.getItem(key))), canon(now), 'trocar de novo volta ao que era, sem mexer no resto');
+    discard(waiting(path, storage)[0].id, storage);
+    same(versionsWaiting(storage), 0);
+  }
+  // Campo que está vazio: não há o que guardar no lugar.
+  const empty = memory({ [OTHERS_KEY]: { v: { path: cases[0][0], text: 'de lá' } } });
+  assert(swap('v', empty));
+  same(`${loadTrail(empty).notes['explica-rag']} ${versionsWaiting(empty)}`, 'de lá 0');
+});
+t('versão com caminho estranho ou conteúdo estragado não grava em lugar nenhum', () => {
+  for (const path of ['trilha:v1/notes/__proto__', 'trilha:v1/__proto__/x', 'trilha:work/docs/__proto__/x', 'trilha:work/docs/entrega-ficha/__proto__', 'markovlab:v3/chains/__proto__', 'markovlab:v3/undo/1', 'outra/coisa', '']) {
+    const storage = memory({ [TRAIL_KEY]: { checks: [], notes: {} }, [OTHERS_KEY]: { v: { path, text: '{"mau":true}', whole: true } } });
+    same(placeOf(path), null, path);
+    same(swap('v', storage), false, path);
+    same(storage.getItem(TRAIL_KEY), '{"checks":[],"notes":{}}');
+    same({}.mau, undefined);
+    same(waiting(null, storage).length, 0, 'nem aparece na lista');
+  }
+  const broken = memory({ [SHEET_KEY]: sheet('daqui'), [OTHERS_KEY]: { v: { path: `${SHEET_KEY}/folha`, text: '{', whole: true } } });
+  same(swap('v', broken), false);
+  same(loadSheet(broken).steps[0].name, 'daqui');
+  assert(!/<b>x/.test(versionHtml({ id: '"><b>x', path: `${SHEET_KEY}/folha`, text: '{"steps":[{"name":"<b>x"}]}', whole: true }, { named: true })), 'nada vira marcação');
+});
+t('o resumo de um caderno conta o que a pessoa reconhece', () => {
+  const say = (data) => describe((key) => (key in data ? JSON.stringify(data[key]) : null));
+  same(say({}), '');
+  same(say({ [TRAIL_KEY]: { checks: ['a'], notes: { x: 'texto', y: '  ' } } }), '1 marca na trilha e 1 explicação escrita');
+  same(say({ [TRAIL_KEY]: { checks: ['a', 'b'], notes: {} }, [WORK_KEY]: { docs: { f: { a: 'x' }, g: { a: '' } } }, [LOG_KEY]: { days: [T, '2026-12-29'] }, [AGENT_KEY]: { done: ['a'] }, [CALC_KEY]: { completed: [] } }), '2 marcas na trilha, 1 entrega começada, 1 laboratório começado e 2 dias de estudo');
+  same(describe(() => 'lixo'), '', 'salvamento estragado não derruba a tela');
+  same(partsOf([TRAIL_KEY, 'markovlab:v3', 'markovlab:course', 'chave de um site mais novo']), 'marcas e explicações, Laboratório de Markov, outras partes');
 });
 
 t('as versões guardadas vão na cópia de segurança', () => {

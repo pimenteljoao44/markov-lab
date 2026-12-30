@@ -3,11 +3,13 @@
 import { escapeHtml } from '../util.js';
 import { saveFile } from './homeScreen.js';
 import { setAside, overwritten } from './sync/others.js';
+import { keptWhere, whenLeaving } from './sync/account.js';
+import { onVersions, versionsHtml } from './sync/versions.js';
 import { toast } from '../components/Toast.js';
 import { TEMPLATES, docProgress, docMarkdown } from './templates.js';
 import { WORK_KEY, loadWork, updateWork } from './work.js';
 import { allItems } from './syllabus.js';
-import { loadTrail, saveTrail } from './progress.js';
+import { loadTrail, saveTrail, OTHERS_KEY } from './progress.js';
 import { afterItem } from './session.js';
 import { currentDay, studiedToday, watchTyping } from './studyDay.js';
 
@@ -33,9 +35,13 @@ export class WorkSheet {
       if (e.target.closest('[data-download]')) saveFile(`${itemId}.md`, this.markdown(), 'text/markdown');
       if (e.target.closest('[data-done]')) this.finish();
     });
-    window.addEventListener('pagehide', () => this.flush());
+    whenLeaving(() => this.flush());
     window.addEventListener('storage', (e) => {
-      if (e.key === WORK_KEY || e.key === null) this.onOtherTab();
+      if ([WORK_KEY, OTHERS_KEY, null].includes(e.key)) this.onOtherTab();
+    });
+    onVersions(el, {
+      before: () => this.flush(),
+      after: (what, path) => el.querySelector(`[data-field="${CSS.escape(path.split('/').pop())}"]`)?.focus(),
     });
   }
 
@@ -46,12 +52,13 @@ export class WorkSheet {
       <p class="next-label">Entrega · Fase ${phase.num} · ${escapeHtml(module.title)}</p>
       <h2 class="rv-done">${escapeHtml(item.title)}</h2>
       <p class="rv-lead">${escapeHtml(template.when)}</p>
-      <p class="ws-privacy"><b>Não escreva</b> nome de cliente, senha nem dado interno. Fica só neste aparelho, mas a cópia que você baixar pode circular.</p>
+      <p class="ws-privacy"><b>Não escreva</b> nome de cliente, senha nem dado interno. Fica ${keptWhere()}, e a cópia que você baixar pode circular.</p>
       ${template.fields
         .map(
           (f) => `<div class="ws-field"><label for="ws-${f.id}">${escapeHtml(f.title)}</label>
           <small id="ws-${f.id}-help">${escapeHtml(f.help)} <span class="ws-ex">Exemplo: ${escapeHtml(f.example)}</span></small>
-          <textarea class="field area" id="ws-${f.id}" data-field="${f.id}" rows="2" maxlength="6000" aria-describedby="ws-${f.id}-help">${escapeHtml(this.fields[f.id] || '')}</textarea></div>`
+          <textarea class="field area" id="ws-${f.id}" data-field="${f.id}" rows="2" maxlength="6000" aria-describedby="ws-${f.id}-help">${escapeHtml(this.fields[f.id] || '')}</textarea>
+          <div data-others="${f.id}">${this.othersHtml(f.id)}</div></div>`
         )
         .join('')}
       <section class="ws-ready"><h3>Pronta quando</h3><ul>${template.ready.map((r) => `<li>${escapeHtml(r)}</li>`).join('')}</ul></section>
@@ -62,6 +69,10 @@ export class WorkSheet {
         <button type="button" class="btn btn-quiet" data-download>Baixar</button>
       </div>`;
     this.showStatus();
+  }
+
+  othersHtml(field) {
+    return versionsHtml(`${WORK_KEY}/docs/${this.id}/${field}`);
   }
 
   showStatus() {
@@ -113,6 +124,10 @@ export class WorkSheet {
       const [from, to] = [area.selectionStart, area.selectionEnd];
       this.fields[id] = area.value = saved[id] || '';
       if (area === document.activeElement) area.setSelectionRange(from, to);
+    }
+    for (const box of this.el.querySelectorAll('[data-others]')) {
+      const html = this.othersHtml(box.dataset.others);
+      if (html || box.innerHTML) box.innerHTML = html;
     }
     this.showStatus();
   }

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <!-- A página só carrega o que é dela. É o navegador que garante, não só os testes. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://yuvgdhmmuoehoitlvxvq.supabase.co; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'">
   <title>Entrega: do estudo para o trabalho</title>
   <meta name="description" content="Modelos para preencher e levar ao trabalho o que você estudou.">
   <script src="js/boot.js"></script>
@@ -47,6 +47,7 @@
         <a href="revisar.html">Revisão</a>
         <a href="index.html#procurar" id="btn-search" title="Procurar na trilha (Ctrl+K ou / na página Hoje)">Procurar</a>
         <button type="button" class="nav-keys" id="btn-shortcuts" title="Atalhos de teclado (tecla ?)">Atalhos</button>
+        <a href="conta.html" class="nav-account">Entrar</a>
       </nav>
       <div class="brand">
         <h1>Entrega</h1>

@@ -10,6 +10,8 @@ import {
   exportAll, importAll, rollback, notesMarkdown, syncReview, trailText, isProgressKey, MIN_EXPLAIN, TRAIL_KEY, TRAIL_UI_KEY,
 } from './progress.js';
 import { setAside, overwritten } from './sync/others.js';
+import { accountState, whenLeaving } from './sync/account.js';
+import { onVersions, versionsHtml } from './sync/versions.js';
 import { todaySteps, studyLink } from './session.js';
 import { TERMS } from './cards.js';
 import { RUBRICS } from './rubrics.js';
@@ -97,7 +99,11 @@ export class Trail {
       if (e.persisted) this.reload();
     });
     window.addEventListener('storage', (e) => isProgressKey(e.key) && this.reload());
-    window.addEventListener('pagehide', () => this.flush());
+    whenLeaving(() => this.flush());
+    onVersions(listEl, {
+      before: () => this.flush(),
+      after: (what, path) => this.listEl.querySelector(`[data-note="${CSS.escape(path.split('/').pop())}"]`)?.focus(),
+    });
     onNewDay(() => this.refresh());
   }
 
@@ -119,6 +125,10 @@ export class Trail {
     else this.render();
   }
 
+  othersHtml(id) {
+    return versionsHtml(`${TRAIL_KEY}/notes/${id}`);
+  }
+
   /**
    * Atualiza a lista sem refazê-la. O campo com o cursor também mostra o que chegou: escondê-lo faria a próxima tecla apagar
    * o que a pessoa nem viu. O que ela já estava digitando foi gravado antes, em `reload`.
@@ -130,6 +140,10 @@ export class Trail {
       const [from, to] = [area.selectionStart, area.selectionEnd];
       area.value = text;
       if (area === document.activeElement) area.setSelectionRange(from, to);
+    }
+    for (const box of this.listEl.querySelectorAll('[data-others]')) {
+      const html = this.othersHtml(box.dataset.others);
+      if (html || box.innerHTML) box.innerHTML = html;
     }
     for (const box of this.listEl.querySelectorAll('[data-check]')) box.checked = this.trail.checks.has(box.dataset.check);
     this.refresh();
@@ -199,6 +213,7 @@ export class Trail {
       const id = `note-${item.id}`;
       return `${open}<label for="${id}"><b>${escapeHtml(item.title)}</b></label>
         <textarea id="${id}" class="field area" rows="3" maxlength="4000" data-note="${item.id}" placeholder="Com as suas palavras, sem consultar.">${escapeHtml(this.trail.notes[item.id] || '')}</textarea>
+        <div data-others="${item.id}">${this.othersHtml(item.id)}</div>
         <small class="it-count" data-note-count></small>${RUBRICS[item.id] ? '<div class="rb-box" data-rubric></div>' : ''}</div></li>`;
     }
     const id = `check-${item.id}`;
@@ -385,7 +400,9 @@ export class Trail {
       <section class="card" data-backup>
         <div class="card-head"><h2 tabindex="-1">Seu progresso é seu</h2></div>
         <p class="card-sub">${
-          apart()
+          accountState() !== 'out'
+            ? 'O caderno está neste aparelho e na sua conta. Ela não é cópia de segurança: de vez em quando, guarde uma num arquivo.'
+            : apart()
             ? 'Tudo fica guardado só aqui, no caderno que abre pelo ícone. Guarde uma cópia de vez em quando: apagar o ícone pode apagar o caderno junto.'
             : 'Tudo fica guardado só neste navegador. Guarde uma cópia de vez em quando: limpar os dados do navegador apaga o caderno.'
         }</p>
@@ -439,7 +456,7 @@ export class Trail {
         <ol class="ss-steps">${steps.map((step, i) => this.stepHtml(step, i, now)).join('')}</ol>
         ${finished ? `<div class="tool-row"><button type="button" class="btn ${now ? '' : 'btn-primary btn-flat'}" data-notes>Baixar minhas explicações</button></div>` : ''}
         ${revision ? `<p class="rv-line">${revision}</p>` : ''}
-        ${newcomer && apart() ? '<p class="rv-line">Já estudava em outro lugar? <button type="button" class="text-btn" data-bring>Traga o seu progresso</button></p>' : ''}
+        ${newcomer && accountState() === 'out' ? `<p class="rv-line">Já tem caderno em outro aparelho? <a class="text-btn" href="conta.html">Entrar na conta</a>${apart() ? ' ou <button type="button" class="text-btn" data-bring>abrir uma cópia</button>' : ''}</p>` : ''}
       </div>
       <div class="ss-side" data-today>
         ${this.weekHtml(days, today)}
@@ -513,11 +530,11 @@ export class Trail {
     let warn = false;
     if (!backupAt && touched) {
       text = 'Você ainda não guardou uma cópia.';
-      warn = true;
+      warn = accountState() === 'out'; // com a conta, o caderno já está em mais de um lugar
     } else if (backupAt) {
       const days = Math.max(0, Math.floor((Date.now() - backupAt) / 86400000));
       text = `Última cópia guardada ${days === 0 ? 'hoje' : days === 1 ? 'ontem' : `há ${days} dias`}.`;
-      warn = days >= 14 && touched;
+      warn = days >= 14 && touched && accountState() === 'out';
     }
     return `<p class="backup-note ${warn ? 'warn' : ''}" role="status">${text}${warn ? ' Vale guardar agora.' : ''}</p>`;
   }
@@ -527,17 +544,21 @@ export class Trail {
    * mudar para o ícone; aberto pelo ícone, o progresso começa vazio e precisa dizer de onde trazê-lo.
    */
   homeScreenHtml() {
-    if (apart()) return '<p class="card-sub notes-sub"><b>Já estudava em outro lugar?</b> O caderno do ícone não enxerga o que está no navegador nem em outro aparelho. Guarde uma cópia lá e toque em “Abrir cópia” aqui. Ela substitui o que já estiver aqui: os dois não se somam.</p>';
+    const joined = accountState() !== 'out';
+    if (apart()) return joined ? '' : '<p class="card-sub notes-sub"><b>Já estudava em outro lugar?</b> O caderno do ícone não enxerga o que está no navegador nem em outro aparelho. <a href="conta.html">Entre na conta</a> nos dois, e eles viram um só. Sem conta, guarde uma cópia lá e toque em “Abrir cópia” aqui: ela substitui o que já estiver aqui, e os dois não se somam.</p>';
     if (!inAppleBrowser()) return '';
     // Aberta ou fechada, a lista fica como a pessoa deixou quando a ficha é redesenhada.
     const open = this.sideEl.querySelector('.home-how')?.open;
     return `<p class="card-sub notes-sub"><b>No iPhone e no iPad</b>, depois de 7 dias sem você usar o caderno, o navegador pode apagar o que está guardado aqui. O caderno que abre pelo ícone da Tela de Início não passa por essa limpeza.</p>
       <details class="ss-how home-how" ${open ? 'open' : ''}><summary>Pôr o caderno na Tela de Início</summary>
         <ol class="method">
-          <li><b>Leve o que já fez.</b> Se já há progresso aqui, toque em “Guardar cópia” e salve o arquivo.</li>
+          ${joined ? '' : '<li><b>Leve o que já fez.</b> Se já há progresso aqui, toque em “Guardar cópia” e salve o arquivo. Ou entre na conta, e pule este passo.</li>'}
           <li><b>Crie o ícone.</b> No Safari, toque em Compartilhar (às vezes dentro do botão “…”) e em “Adicionar à Tela de Início”. Se aparecer “Abrir como App da Web”, deixe ligado.</li>
-          <li><b>Abra pelo ícone.</b> Ele começa vazio. Se você guardou uma cópia, volte a esta ficha e toque em “Abrir cópia”. Se não, é só começar.</li>
-          <li><b>Estude sempre por ele.</b> O que você fizer aqui no navegador não aparece lá.</li>
+          ${
+            joined
+              ? '<li><b>Abra pelo ícone e entre de novo.</b> Ele começa vazio: toque em Entrar e use o mesmo e-mail.</li><li><b>Estude por onde quiser.</b> O que você fizer em um aparece no outro.</li>'
+              : '<li><b>Abra pelo ícone.</b> Ele começa vazio. Se você guardou uma cópia, volte a esta ficha e toque em “Abrir cópia”. Se não, é só começar.</li><li><b>Estude sempre por ele.</b> O que você fizer aqui no navegador não aparece lá.</li>'
+          }
         </ol>
       </details>`;
   }

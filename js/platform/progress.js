@@ -169,6 +169,11 @@ const platformKeys = () => [...OWN_KEYS, ...Object.values(LABS).flatMap((lab) =>
  */
 export const isProgressKey = (key) => key === null || key === TRAIL_UI_KEY || platformKeys().includes(key);
 
+/** Tira o caderno deste aparelho. Só depois de ele estar guardado em outro lugar: na conta ou num arquivo. */
+export function clearDevice(storage = localStorage) {
+  for (const key of [...platformKeys(), TRAIL_UI_KEY]) storage.removeItem(key);
+}
+
 /** Vazio de propósito: é um recado para a conta (veja `rollback`). Num arquivo, apagaria essa parte do caderno de quem o abrisse. */
 const EMPTIED = '{}';
 

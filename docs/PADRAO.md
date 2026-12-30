@@ -30,8 +30,8 @@ Toda tela responde a três perguntas: **onde estou, o que faço agora, o que vem
 | Regra | Por quê |
 |---|---|
 | Sem etapa de build, sem dependência instalada. Módulos ES servidos por qualquer servidor estático. | O projeto tem que abrir daqui a cinco anos, e no GitHub Pages, sem manutenção. |
-| A página não fala com outro site. Bibliotecas e fontes ficam em `vendor/`. A única exceção é o vídeo do YouTube, pedido só depois do clique. | Nada do que a pessoa digita ou cola pode sair do computador dela. Os testes de fluxo conferem isso. |
-| Cada página traz uma política de segurança de conteúdo (`Content-Security-Policy`) que só deixa carregar o que é dela. Por isso não há script embutido no HTML nem atributo `on...=`: script vai em arquivo, evento vai em `addEventListener`. | A regra de cima deixa de depender só dos testes: é o navegador que barra o que vier de fora, inclusive se um texto colado escapar da validação. |
+| A página não fala com outro site. Bibliotecas e fontes ficam em `vendor/`. Há duas exceções, e as duas dependem de um gesto: o vídeo do YouTube, depois do clique, e o banco da conta, depois de a pessoa entrar ou pedir para entrar. | O que a pessoa digita ou cola só sai do computador dela se ela quiser uma conta, e o texto colado no laboratório de LLM não sai nem assim. Os testes de fluxo conferem isso. |
+| Cada página traz uma política de segurança de conteúdo (`Content-Security-Policy`) que só deixa carregar o que é dela e, em `connect-src`, falar com o banco da conta. Por isso não há script embutido no HTML nem atributo `on...=`: script vai em arquivo, evento vai em `addEventListener`. | A regra de cima deixa de depender só dos testes: é o navegador que barra o que vier de fora, inclusive se um texto colado escapar da validação. |
 | Tudo que vem de fora (arquivo, link, texto colado, `localStorage`) é validado ao entrar e escapado ao ir para a tela (`escapeHtml`). | Salvamento corrompido ou texto com marcação não pode quebrar nem injetar nada na página. |
 | Nenhum dado de empresa, pessoa ou cliente no repositório. Exemplos falam de "uma indústria com ERP". | O site é público. Há um teste que falha se um nome de empresa entrar no conteúdo. |
 | O motor de cada laboratório é função pura, sem tocar na tela, e tem teste. | É o que permite confiar no número que aparece para quem está aprendendo. |
@@ -53,10 +53,13 @@ mesa.html           Mesa de decisão: quanto uma mudança vale no processo intei
 busca.html          Busca em documentos: de quem foi o erro, e como medir a busca
 permissao.html      Simulador de permissão: o que passa se um e-mail enganar o agente
 entrega.html        Folha para preencher uma entrega
+conta.html          Entrar, recuperar um dia, escolher entre versões, sair e excluir
 manifest.webmanifest, icons/  nome e ícone de quem põe o caderno na tela de início
 js/platform/        o que é comum: trilha, progresso, registro de laboratórios, store, caderno e dock
 js/llm/, js/vectors/, js/gradient/ um laboratório cada: motor, estado, desafios, caderno, componentes
-js/platform/sync/   a conta: merge.js junta, engine.js sincroniza, client.js faz os pedidos, others.js guarda o texto que perdeu a vez
+js/platform/sync/   a conta. account.js é leve e vai em toda página; o resto só carrega para quem entrou: merge.js junta, engine.js
+                    sincroniza, client.js faz os pedidos, session.js fala com a biblioteca, keeper.js decide quando, versions.js e
+                    others.js cuidam do texto que perdeu a vez, AccountPage.js é a tela
 supabase/           o banco da conta: migrations/ é o que está no ar, tests/run.py o prova num Postgres descartável (Docker)
 js/math, js/models, js/coach, js/components, js/levels, js/challenges, js/learn
                     o Laboratório de Markov (anterior à plataforma; mantém a estrutura original)
@@ -205,6 +208,11 @@ Vale já para duas abas, e a conta torna rotina. O que está gravado é a verdad
 - **Uma aba parada não grava.** O que ela atualiza por causa de outra leva a tag `other-tab`.
 - **A junção (`merge.js`) é função pura e dá o mesmo quando aplicada duas vezes**, porque a resposta da rede se perde. Por isso contagem fica com o maior valor, e nunca com a soma.
 - **Chave nova** entra em `RULES` ou em `LOCAL_ONLY`, em `merge.js`. Há teste. O texto colado no laboratório de LLM não sobe nunca: a tela promete.
+- **Nunca adivinhe se um envio chegou.** A resposta se perde, e o próprio envio pode chegar minutos depois de se ter desistido dele. Cada envio leva uma etiqueta, e a conta diz de quem é cada revisão (`common`, em `engine.js`). Duas regras de adivinhação passaram nos testes daqui: uma perdia texto, e a outra trazia o velho de volta em todos os aparelhos.
+- **As páginas não sabem que a conta existe.** Gravam no aparelho como sempre e escutam o aviso `storage`, que `keeper.js` dispara para a própria aba. Página nova que não se redesenha com esse aviso entra em `STILL`, em `keeper.js`. O que ainda está só na tela é gravado em `whenLeaving`.
+- **Tudo guardado é silêncio.** O menu diz só "Conta"; texto e cor aparecem quando há algo a fazer (`initAccount`, em `SiteNav.js`).
+- **Frase que diz onde o texto fica usa `keptWhere()`**: "só neste aparelho" é mentira para quem tem conta.
+- Para testar uma tela com conta, `boot(página, { account })` em `tests/pages.test.html`: a biblioteca de verdade roda contra uma conta de mentira (`tests/hooks/account.js`), e nada sai do computador.
 - Mudou o formato de algo gravado, aumente `FORMAT`: um aparelho com o site velho não pode apagar da conta o que não conhece.
 - `tests/sync.test.html` sorteia três aparelhos em qualquer ordem e um sozinho com a rede perdendo respostas. Regra nova entra no sorteio (`act`), senão ele fica verde sem provar nada.
 

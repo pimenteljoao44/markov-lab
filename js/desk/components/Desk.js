@@ -1,5 +1,6 @@
 // A ferramenta: o processo da pessoa, até três mudanças e a média de cada uma. Os campos são desenhados uma vez; a cada
 // letra só se refazem os números, senão o cursor sairia do lugar.
+import { keptWhere } from '../../platform/sync/account.js';
 import { deepClone, escapeHtml } from '../../util.js';
 import { dismissActionToasts, toast } from '../../components/Toast.js';
 import { currentDay } from '../../platform/studyDay.js';
@@ -109,7 +110,7 @@ export class Desk {
           <p class="dk-res" data-res></p></li>`)
         .join('')}</ol>
       ${changes.length < MAX_CHANGES ? '<p><button type="button" class="btn btn-sm" data-add-change>Mais uma mudança</button></p>' : ''}
-      <p class="ws-privacy"><b>Tempos do processo, pode.</b> Nome de cliente, de colega e valor de proposta, não: escreva “cliente A” e “a proposta”. Fica só neste aparelho e na cópia que você guardar.</p>
+      <p class="ws-privacy"><b>Tempos do processo, pode.</b> Nome de cliente, de colega e valor de proposta, não: escreva “cliente A” e “a proposta”. Fica ${keptWhere()}, e na cópia que você guardar.</p>
       <p class="dk-go"><button type="button" class="btn btn-primary btn-flat" data-copy>Copiar para a conversa</button><button type="button" class="text-btn" data-example>Voltar ao exemplo</button></p>
       <details class="dk-help"><summary data-more="texto">Ver o texto que vai ser copiado</summary><pre data-memo tabindex="0"></pre></details>`;
     this.el.querySelectorAll('.dk-help').forEach((d, k) => (d.open = Boolean(opened[k])));

@@ -20,7 +20,7 @@ spec.loader.exec_module(pages)
 NAME = 'caderno-prova'
 WHO = '00000000-0000-4000-8000-000000000001'
 # Oito aparelhos da mesma conta, cada um lendo a revisão e gravando em cima, sem combinar nada.
-RACE = "select coalesce((public.pull() -> 'revs' ->> 'trilha:log')::bigint, 0) as rev \\gset\ninsert into won select (public.push('trilha:log', '{}', :rev, 1) ->> 'rev')::bigint;\n"
+RACE = "select coalesce((public.pull() -> 'revs' ->> 'trilha:log')::bigint, 0) as rev \\gset\ninsert into won select (public.push('trilha:log', '{}', :rev, 1, 'e') ->> 'rev')::bigint;\n"
 
 
 def docker(*args, text=None):
@@ -83,16 +83,22 @@ class Bridge:
             return {'data': json.loads(lines[0]), 'error': None}
         return {'data': None, 'error': {'code': 'teste', 'message': ' '.join(lines)}}
 
+    def close(self):
+        self.psql.stdin.close()
+        self.psql.wait()
+
 
 def draw(name):
     """Um dos sorteios de tests/sync.test.html com este banco do outro lado. Devolve a falha, ou nada."""
     reports = queue.Queue()
-    server = pages.serve(reports, Bridge())
+    bridge = Bridge()
+    server = pages.serve(reports, bridge)
     try:
         base = f'http://127.0.0.1:{server.server_address[1]}'
         report = pages.run_page(pages.find_browser(), base, f'tests/sync.test.html?banco=1&only={name}', reports)
     finally:
         server.shutdown()
+        bridge.close()
     if not report:
         return f'sorteio {name}: não terminou'
     if report['failed'] or report['passed'] != 1:
@@ -115,7 +121,7 @@ def main():
         if not fail:
             # Um aparelho com a rede caindo, e três ao mesmo tempo. Cada um com o seu navegador e a sua ligação ao banco.
             with concurrent.futures.ThreadPoolExecutor() as pool:
-                fail = next(filter(None, pool.map(draw, ['^um%20aparelho', '^tr%C3%AAs%20aparelhos'])), None)
+                fail = next(filter(None, pool.map(draw, ['^um%20aparelho', *(f'^tr%C3%AAs%20aparelhos&de={n}' for n in (0, 200, 400))])), None)
     finally:
         docker('rm', '-f', NAME)
     if fail:

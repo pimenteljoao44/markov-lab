@@ -25,6 +25,7 @@ import { initShortcuts } from './platform/Shortcuts.js';
 import { completedEverywhere } from './platform/tinyStore.js';
 import { watchLab } from './platform/studyDay.js';
 import { initSiteNav, placeDock } from './platform/SiteNav.js';
+import { whenLeaving } from './platform/sync/account.js';
 import { afterLab } from './platform/session.js';
 import { envelopesDone } from './envelopes/progress.js';
 import { COURSE } from './learn/course.js';
@@ -299,7 +300,7 @@ subscribe((s, t) => {
   }, 300);
 });
 // Fechar ou recarregar logo depois de editar não pode perder a última mudança.
-window.addEventListener('pagehide', () => {
+whenLeaving(() => {
   if (saveTimer === null) return;
   clearTimeout(saveTimer);
   saveTimer = null;
