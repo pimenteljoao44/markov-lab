@@ -22,6 +22,7 @@
 </script>
 <script type="module">
 import { ENV_KEY, ENVELOPES } from '../js/envelopes/progress.js';
+import { AGENT_KEY, AGENT_PARTS } from '../js/agent/progress.js';
 import { encodeShare } from '../js/models/share.js';
 import { externalRequests } from './hooks/external.js';
 import { TRAIL_KEY, TRAIL_UI_KEY, MIN_EXPLAIN } from '../js/platform/progress.js';
@@ -48,7 +49,7 @@ import { COURSE } from '../js/learn/course.js';
 
 const NOTEBOOK = 'llmlab:caderno';
 const VEC_NOTEBOOK = 'vectorlab:caderno';
-const KEYS = [TRAIL_KEY, TRAIL_UI_KEY, REVIEW_KEY, LOG_KEY, WORK_KEY, CALC_KEY, LLM_KEY, NOTEBOOK, VEC_KEY, VEC_NOTEBOOK, GRAD_KEY, 'gradlab:caderno', ENV_KEY, 'markovlab:v3', 'markovlab:course', 'markovlab:coach'];
+const KEYS = [TRAIL_KEY, TRAIL_UI_KEY, REVIEW_KEY, LOG_KEY, WORK_KEY, CALC_KEY, LLM_KEY, NOTEBOOK, VEC_KEY, VEC_NOTEBOOK, GRAD_KEY, 'gradlab:caderno', ENV_KEY, AGENT_KEY, 'markovlab:v3', 'markovlab:course', 'markovlab:coach'];
 const BASE = new URL('../', location.href).href;
 const out = document.getElementById('out');
 const backup = Object.fromEntries(KEYS.map((k) => [k, localStorage.getItem(k)]));
@@ -212,7 +213,7 @@ function captureDownloads() {
 const TESTS = [
   // ── 0. Só o que é da página
   ['as páginas trazem a política que barra conteúdo de fora', async () => {
-    for (const page of ['index.html', 'markov.html', 'llm.html', 'vectors.html', 'gradiente.html', 'revisar.html', 'entrega.html', 'raciocinio.html', 'envelopes.html']) {
+    for (const page of ['index.html', 'markov.html', 'llm.html', 'vectors.html', 'gradiente.html', 'revisar.html', 'entrega.html', 'raciocinio.html', 'envelopes.html', 'agente.html']) {
       const source = await (await fetch(`${BASE}${page}`)).text();
       const policy = source.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1] || '';
       assert(/default-src 'self'/.test(policy), `${page}: sem política`);
@@ -1314,7 +1315,7 @@ const TESTS = [
     assert($('[data-check="lgpd"]').checked, 'o progresso continua');
   }],
   ['topo: nenhum link fica escondido atrás de outra peça, em nenhuma largura de computador', async () => {
-    for (const page of ['index.html', 'markov.html', 'llm.html', 'vectors.html', 'gradiente.html', 'revisar.html', 'entrega.html', 'raciocinio.html', 'envelopes.html']) {
+    for (const page of ['index.html', 'markov.html', 'llm.html', 'vectors.html', 'gradiente.html', 'revisar.html', 'entrega.html', 'raciocinio.html', 'envelopes.html', 'agente.html']) {
       await boot(page);
       await ready();
       await doc().fonts.ready;
@@ -1342,7 +1343,7 @@ const TESTS = [
 
   // ── A jornada: uma tela leva à outra, sem beco e sem procurar
   ['menu: é o mesmo em todas as páginas, diz onde a pessoa está e fecha como um menu', async () => {
-    const pages = ['index.html', 'revisar.html', 'entrega.html', 'raciocinio.html', 'markov.html', 'llm.html', 'vectors.html', 'gradiente.html', 'envelopes.html'];
+    const pages = ['index.html', 'revisar.html', 'entrega.html', 'raciocinio.html', 'markov.html', 'llm.html', 'vectors.html', 'gradiente.html', 'envelopes.html', 'agente.html'];
     const navs = [];
     for (const page of pages) navs.push((await (await fetch(`${BASE.replace(location.origin, `${location.origin}/__raw`)}${page}`)).text()).match(/<nav class="site-nav"[\s\S]*?<\/nav>/)?.[0].replace(/\r/g, ''));
     for (const [i, nav] of navs.entries()) same(nav, navs[0], `menu de ${pages[i]}`);
@@ -2631,6 +2632,136 @@ const TESTS = [
     await boot('envelopes.html', { storage: { [ENV_KEY]: '{quebrado' } });
     await ready();
     assert(!$('#boot-error') && $('[data-answer="n1"]'), 'salvamento quebrado começa do começo');
+  }],
+  // ── O agente de 95%
+  ['Agente: da trilha até explicar, apostando, mudando uma conferência e decidindo', async () => {
+    await boot('index.html');
+    await ready();
+    const card = $('[data-item="lab-agente"]');
+    same(card.querySelector('[data-open]')?.getAttribute('href'), 'agente.html');
+    assert(/0 de 3 partes concluídas/.test(card.textContent), card.textContent);
+    await boot('agente.html');
+    await ready();
+    await noExternalRequests('agente.html');
+    namedControls();
+    const press = (sel) => {
+      const el = $(sel);
+      assert(el && !el.disabled && el.getClientRects().length, `falta ${sel}`);
+      el.focus();
+      el.click();
+    };
+    const focused = (id) => same(doc().activeElement?.dataset.block, id, 'o foco segue a história');
+    assert(!/36|49|caminhão/.test(text('#agente')), 'nada entrega a resposta antes da aposta');
+    press('[data-answer="alone"][data-choice="4"]');
+    focused('fall');
+    assert(/Você disse perto de 90\. Saem 36\./.test(text('[data-block="fall"]')));
+    same($$('[data-block="fall"] .ag-val').map((x) => parseInt(x.textContent, 10)).join(), Array.from({ length: 20 }, (_, k) => Math.round(100 * 0.95 ** (k + 1))).join(), 'a escada desce passo a passo');
+    press('.btn[data-part="1"]');
+    assert(!$('[data-steps]') && !/\b(26|74|18)\b/.test(text('#agente')), 'a lista de passos entregaria os 26: ela só vem depois da aposta');
+    press('[data-answer="truck"][data-choice="-1"]');
+    focused('truck');
+    assert(/^Saem errados 26\./.test(text('[data-block="truck"]').trim()), 'quem só quis ver não ouve "você disse"');
+    press('[data-advance]');
+    focused('move');
+    const score = () => [$('[data-out]').textContent, $('[data-right]').textContent].join();
+    same(score(), '26,89');
+    assert($('[data-advance]').hidden && !$('[data-show]').hidden, 'ainda não resolveu');
+    press('[data-step="17"]'); // 14 e 20 estão à mesma distância: vai a de antes
+    same($$('[data-step][aria-pressed="true"]').map((b) => b.dataset.step).join(), '7,17,20');
+    press('[data-step="14"]');
+    press('[data-step="12"]');
+    same(score(), '7,89');
+    same(doc().activeElement?.dataset.step, '12', 'o foco fica no passo tocado');
+    assert(/Conseguiu/.test(text('[data-says]')) && !$('[data-advance]').hidden && $('[data-show]').hidden);
+    press('[data-step="18"]');
+    assert(/O caminhão está protegido\. Mas, no sistema, do 19 ao 20 ninguém confere/.test(text('[data-says]')) && $('[data-advance]').hidden, text('[data-says]'));
+    press('[data-show]');
+    same(score(), '7,89', 'mostrar um jeito resolve');
+    assert(doc().activeElement === $('[data-advance]'), 'e o foco não se perde com o botão que saiu');
+    press('[data-advance]');
+    focused('lesson');
+    assert(/de 26 para 7/.test(text('[data-block="lesson"]')));
+    press('.btn[data-part="2"]');
+    press('[data-answer="offer"][data-choice="0"]');
+    assert($('[data-answer="offer"].right')?.textContent.startsWith('O novo, sozinho'));
+    same($$('.ev-table tbody tr').map((tr) => [...tr.children].slice(1).map((c) => c.textContent).join('/')).join(' '), '82/11/0 89/7/27 98/1/22');
+    press('[data-advance]');
+    assert(/Conferência que ninguém lê é carimbo/.test(text('[data-block="tired"]')));
+    const pocket = (id, v) => {
+      $(id).value = v;
+      $(id).dispatchEvent(new (win().Event)('input', { bubbles: true }));
+      return text('[data-pocket]');
+    };
+    assert(/cerca de 36 de cada 100/.test(text('[data-pocket]')));
+    assert(/cerca de 60 de cada 100/.test(pocket('#ag-steps', '10')) && /cerca de 82 de cada 100/.test((pocket('#ag-steps', '20'), pocket('#ag-hits', '99'))), text('[data-pocket]'));
+    for (const bad of ['', '101', '-1']) assert(/^escreva/.test(pocket('#ag-hits', bad)), `acertos "${bad}"`);
+    pocket('#ag-hits', '95');
+    for (const bad of ['', '0', '2.5', '1001']) assert(/^escreva/.test(pocket('#ag-steps', bad)), `passos "${bad}"`);
+    for (const a of $$('.ag-src a')) assert(a.target === '_blank' && a.rel === 'noopener', 'estudo abre fora');
+    same([$('[data-exit]').getAttribute('href'), $('[data-exit]').textContent].join(), 'index.html#item=explica-agentes,Explicar o que você viu');
+    same(saved(AGENT_KEY).done.join(), AGENT_PARTS.join());
+    const kept = saved(AGENT_KEY);
+    await boot('index.html', { storage: { [AGENT_KEY]: kept } });
+    await ready();
+    assert(/3 de 3 partes concluídas/.test($('[data-item="lab-agente"]').textContent));
+  }],
+  ['Agente: mexer rápido na lista vale os dois toques, a página não pula, e recarregar guarda o lugar', async () => {
+    const at = { at: 1, steps: [1, 2, 0], bets: { alone: 4, truck: 1 }, done: ['sozinho'], round: 0, plan: [7, 14, 20] };
+    for (const [width, height] of [[1366, 633], [375, 667]]) {
+      await boot('agente.html', { width, height, storage: { [AGENT_KEY]: at } });
+      await ready();
+      await sleep(100);
+      const mouse = (el) => el.dispatchEvent(new (win().MouseEvent)('click', { bubbles: true, detail: 1 }));
+      const where = () => $$('[data-step]').map((b) => Math.round(b.getBoundingClientRect().top)).join();
+      const before = where();
+      mouse($('[data-step="16"]'));
+      mouse($('[data-step="12"]'));
+      same($$('[data-step][aria-pressed="true"]').map((b) => b.dataset.step).join(), '7,12,20', 'os dois toques valeram');
+      await sleep(350);
+      same(where(), before, `${width}: nenhum passo muda de lugar embaixo do dedo`);
+      await reload();
+      same($$('[data-step][aria-pressed="true"]').map((b) => b.dataset.step).join(), '7,12,20', 'o plano fica guardado');
+      same($('[data-out]').textContent, '7');
+    }
+    $('[data-advance]').click();
+    $('.btn[data-part="2"]').click();
+    $('[data-answer="offer"][data-choice="1"]').click();
+    $('[data-advance]').click();
+    $('[data-restart]').click();
+    same(text('.rv-count'), 'Parte 1 de 3');
+    await until(() => saved(AGENT_KEY).steps.join() === '0,0,0' && saved(AGENT_KEY).plan.join() === '7,14,20', 'recomeçar devolve as conferências do colega');
+    same(saved(AGENT_KEY).done.length, 3, 'o que foi feito continua feito');
+  }],
+  ['Agente: o caminhão, o placar e o aviso cabem juntos, no notebook e no celular', async () => {
+    const all = { at: 1, steps: [1, 2, 0], bets: { alone: 0, truck: 3 }, done: ['sozinho'], round: 0, plan: [7, 14, 20] };
+    await boot('agente.html', { width: 1366, height: 633, storage: { [AGENT_KEY]: all } });
+    await ready();
+    await sleep(100);
+    const inside = (sel) => {
+      const r = $(sel).getBoundingClientRect();
+      return r.top >= 0 && r.bottom <= win().innerHeight + 1;
+    };
+    for (const sel of ['.ag-score', '[data-step="1"]', '.ag-gate', '[data-says]', '[data-show]']) assert(inside(sel), `notebook: ${sel} fora da tela, em ${$(sel).getBoundingClientRect().bottom}`);
+    const page = doc().scrollingElement;
+    assert(page.scrollHeight <= page.clientHeight + 1, 'no notebook só a folha rola');
+    for (const [width, height] of [[375, 667], [360, 700]]) {
+      await boot('agente.html', { width, height, storage: { [AGENT_KEY]: all } });
+      await ready();
+      await sleep(100);
+      noOverflow();
+      $('.ag-gate').scrollIntoView({ block: 'center' });
+      for (const sel of ['.ag-score', '[data-step="12"]', '.ag-gate', '[data-says]', '[data-show]']) assert(inside(sel), `${width}: ${sel} fora da tela`);
+      for (const b of $$('[data-step], .ag-go button')) if (b.getClientRects().length) assert(b.getBoundingClientRect().height >= 40, `${b.textContent}: ${b.getBoundingClientRect().height}px`);
+      for (const p of $$('.ag-score p')) assert(p.scrollWidth <= p.clientWidth, 'o placar cabe na caixa');
+      for (const [at, steps] of [[0, [1, 0, 0]], [2, [1, 3, 2]]]) {
+        await boot('agente.html', { width, height, storage: { [AGENT_KEY]: { ...all, at, steps, bets: { alone: 0, truck: 3, offer: 2 } } } });
+        await ready();
+        noOverflow();
+      }
+    }
+    await boot('agente.html', { storage: { [AGENT_KEY]: '{quebrado' } });
+    await ready();
+    assert(!$('#boot-error') && $('[data-answer="alone"]'), 'salvamento quebrado começa do começo');
   }],
   ['página que juntou versões: busca tudo de novo e abre sozinha; se o defeito é outro, avisa', async () => {
     const forget = () => Object.keys(sessionStorage).filter((k) => k.startsWith('caderno:renovado')).forEach((k) => sessionStorage.removeItem(k));

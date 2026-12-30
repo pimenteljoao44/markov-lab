@@ -17,6 +17,7 @@ Funciona direto no navegador. Não tem instalação, conta nem servidor: nada do
 | **Vetores e similaridade** (`vectors.html`) | Arraste setas no plano, compare produto escalar, cosseno e distância e faça uma busca por significado entre dez textos. |
 | **Descida de gradiente** (`gradiente.html`) | Ajuste uma reta a cinco pedidos, veja o erro virar uma curva e depois uma tigela em 3D, e desça até o fundo passo a passo, com a conta à mostra. |
 | **Três envelopes** (`envelopes.html`) | Aposte quantos clientes ficarão inadimplentes, abra o envelope e explique a diferença: quanto um número balança por acaso, e o que levar para a reunião. |
+| **O agente de 95%** (`agente.html`) | Um agente acerta 95 de cada 100 em cada passo, e a tarefa tem 20. Aposte quantos pedidos saem certos, mude as conferências de lugar e veja o que não tem volta. |
 
 ### A trilha
 
@@ -68,7 +69,7 @@ Entender hoje não é lembrar daqui a um mês. Cada módulo que você começa li
 
 O progresso fica guardado só no navegador. **Guardar cópia**, na trilha, gera um arquivo para levar a outro computador, com o progresso, o cronograma de revisão e os dias de estudo. **Abrir cópia** põe o que veio no arquivo no lugar do que estava no navegador, mantém o que o arquivo não tem e oferece **Desfazer** por alguns segundos. **Baixar minhas explicações** junta tudo que você escreveu nos itens "Explique" em um documento só, para ler ou imprimir.
 
-Os laboratórios de recuperação, laço do agente e permissões aparecem na trilha como "em construção" e entram um por vez. O código das fases 2 em diante é escrito em Python, no ambiente de verdade: a trilha diz o que precisa ficar pronto e você marca quando ficou.
+Os laboratórios de recuperação e permissões aparecem na trilha como "em construção" e entram um por vez. O código das fases 2 em diante é escrito em Python, no ambiente de verdade: a trilha diz o que precisa ficar pronto e você marca quando ficou.
 
 ### Do Markov ao LLM
 

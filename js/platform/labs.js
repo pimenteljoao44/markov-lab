@@ -11,6 +11,7 @@ import { VEC_KEY } from '../vectors/state.js';
 import { GRAD_IDS, GRAD_KEY } from '../gradient/progress.js';
 import { CALC_KEY, GOALS } from '../calc/state.js';
 import { ENV_KEY } from '../envelopes/progress.js';
+import { AGENT_KEY, AGENT_PARTS } from '../agent/progress.js';
 
 export const LABS = {
   raciocinio: {
@@ -20,7 +21,7 @@ export const LABS = {
     tags: 'divisão, multiplicação, soma, subtração, tabuada, porcentagem, cálculo mental, raciocínio lógico, condição, resto',
     storage: [CALC_KEY],
     daily: true, // usado todo dia no aquecimento: isso não quer dizer que a pessoa começou o módulo dele
-    counts: 'metas',
+    counts: 'metas concluídas',
     progress: [{ key: CALC_KEY, field: 'completed', ids: GOALS.map((g) => g.id), essential: ['ver', 'treino'] }],
   },
   markov: {
@@ -29,7 +30,7 @@ export const LABS = {
     blurb: 'Modele um processo como estados e chances, simule e pergunte ao modelo.',
     tags: 'matriz de transição, probabilidade, estado absorvente, distribuição estacionária, simulação',
     storage: ['markovlab:v3', 'markovlab:course', 'markovlab:coach', ENV_KEY], // os envelopes usam a regra de um modelo daqui
-    counts: 'desafios e etapas de aula',
+    counts: 'desafios e etapas de aula concluídos',
     progress: [
       { key: 'markovlab:v3', field: 'completed', ids: CHALLENGES.map((c) => c.id), essential: CHALLENGES.filter((c) => c.level === 1).map((c) => c.id) },
       { key: 'markovlab:course', field: 'done', ids: COURSE.map((s) => s.id), essential: [COURSE[0].id] },
@@ -41,7 +42,7 @@ export const LABS = {
     blurb: 'Treine um modelo de linguagem contando palavras e veja temperatura, top-k e top-p mudarem o sorteio.',
     tags: 'token, bigrama, contexto, semente, alucinação, entropia',
     storage: [LLM_KEY, 'llmlab:caderno'],
-    counts: 'desafios',
+    counts: 'desafios concluídos',
     progress: [{ key: LLM_KEY, field: 'completed', ids: LLM_CHALLENGES.map((c) => c.id) }],
   },
   vetores: {
@@ -50,7 +51,7 @@ export const LABS = {
     blurb: 'Arraste setas no plano, compare produto escalar, cosseno e distância, e faça uma busca por significado.',
     tags: 'embedding, busca semântica, norma, álgebra linear, similaridade',
     storage: [VEC_KEY, 'vectorlab:caderno'],
-    counts: 'desafios',
+    counts: 'desafios concluídos',
     progress: [{ key: VEC_KEY, field: 'completed', ids: VEC_CHALLENGES.map((c) => c.id) }],
   },
   gradiente: {
@@ -59,10 +60,19 @@ export const LABS = {
     blurb: 'Ajuste uma reta a cinco pedidos, veja o erro virar uma tigela em 3D e desça até o fundo passo a passo.',
     tags: 'treinar modelo, derivada, taxa de aprendizado, perda, loss, mínimo local, regressão, peso, parâmetro',
     storage: [GRAD_KEY, 'gradlab:caderno'],
-    counts: 'desafios',
+    counts: 'desafios concluídos',
     progress: [{ key: GRAD_KEY, field: 'completed', ids: GRAD_IDS, essential: ['na-mao', 'sinal', 'em-25', 'explode', 'quem-ajusta'] }],
   },
   recuperacao: { title: 'Recuperação de brinquedo', blurb: 'Cortar um documento em trechos, buscar os mais parecidos e ver onde o RAG erra.' },
-  agente: { title: 'O laço do agente', blurb: 'Pensar, chamar ferramenta, observar: o agente como máquina de estados.' },
+  agente: {
+    title: 'O agente de 95%',
+    href: 'agente.html',
+    blurb: 'Aposte quantos pedidos um agente acerta sozinho e decida onde uma pessoa entra, antes do que não tem volta.',
+    tags: 'laço do agente, aprovação humana, human in the loop, erro acumulado, irreversível, conferência, confiabilidade, automação',
+    storage: [AGENT_KEY],
+    opensCards: false, // apostar aqui não é ter estudado o módulo: os cartões entram quando a pessoa escreve ou marca algo dele
+    counts: 'partes concluídas',
+    progress: [{ key: AGENT_KEY, field: 'done', ids: AGENT_PARTS }],
+  },
   permissao: { title: 'Simulador de permissão', blurb: 'Perfil herdado contra perfil dedicado, e o que acontece quando entrada não confiável encontra poder de ação.' },
 };

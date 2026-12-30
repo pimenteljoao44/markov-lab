@@ -48,6 +48,7 @@ gradiente.html      Descida de gradiente
 raciocinio.html     Conta e lógica: treino diário e contas no papel
 revisar.html        Revisão espaçada
 envelopes.html      Três envelopes: apostar, abrir e explicar a diferença
+agente.html         O agente de 95%: apostar, mudar as conferências de lugar e decidir
 entrega.html        Folha para preencher uma entrega
 js/platform/        o que é comum: trilha, progresso, registro de laboratórios, store, caderno e dock
 js/llm/, js/vectors/, js/gradient/ um laboratório cada: motor, estado, desafios, caderno, componentes
@@ -154,7 +155,19 @@ A faixa (`band`) sai da fórmula, e o envelope (`openEnvelope`), de um sorteio c
 
 As contagens são sempre até o mês, nunca só do mês, e a frase diz isso ("ao todo"). A régua de bolso (`pocketBand`) parte dos casos **esperados**. Comparar um mês com outro é outra conta (`BETWEEN`), porque os dois balançam; com a folga da primeira, um em cada quatro meses iguais pareceria diferente. As duas acertam em umas 9 de cada 10 vezes, e a segunda só com praticamente o mesmo total de clientes nos dois meses: com 10% a mais, em 2.000, já erra uma em cada três. Há teste para os dois lados da condição. "Casos", na ficha, são sempre os inadimplentes; o total se chama clientes.
 
+A mecânica é comum às histórias em partes: `js/platform/storyState.js` guarda (primeira aposta, passo, duas abas, recomeçar) e `js/platform/StorySheet.js` desenha (abas, foco, rolagem, clique duplo). Uma história nova só escreve o motor, os textos, `draw(i, s, step)` e `end(i)`.
+
 Duas abas se juntam ao gravar (`mergeSaved`): vale o passo mais adiantado e a primeira aposta de cada pergunta; recomeçar numa vale para as duas. Logo depois que a folha muda, cliques do mouse são ignorados por pouco mais de meio segundo (`SETTLE`), menos nas abas do topo: a folha rola, e o resto de um clique duplo cairia numa resposta que a pessoa não leu.
+
+### O agente de 95%: o que muda
+
+É laboratório (tem id na trilha e conta no progresso), no formato dos envelopes: três partes, aposta de um toque, sem dock e sem desafios. Fazer as três não abre os cartões do módulo na revisão (`opensCards: false`, em `labs.js`): apostar não é ter estudado.
+
+A conta (`js/agent/engine.js`) é fechada, e o teste a confere em todos os 1.140 jeitos de pôr três conferências, andando a tarefa passo a passo, e com um sorteio pedido a pedido. "Percebe 9 de cada 10 vezes" fala da parte conferida, não de cada erro: são contas diferentes. O caminhão sai uma vez só, na primeira vez que o passo 12 termina, ou depois da conferência posta ali.
+
+São sempre três conferências, e tocar num passo traz a mais próxima. Mexer nelas não passa pelo `render` da folha: ela rolaria, trocaria o foco e engoliria o toque seguinte. A meta cobra as duas contas, caminhão e sistema, e usa os números arredondados que a pessoa lê. A lista de passos só aparece depois da aposta, porque a barra do passo 12 entrega a resposta.
+
+A ordem dos passos é a de um ERP: a nota vem antes do caminhão, e nada que não tenha volta aparece antes dele. Quem mudar um nome confere isso.
 
 ### Quando não criar um laboratório
 

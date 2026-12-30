@@ -81,7 +81,7 @@ export function startedModules(trail, storage = localStorage) {
   const started = new Set();
   for (const phase of allPhases()) {
     for (const module of phase.modules) {
-      const touched = module.items.some((item) => (itemProgress(item, trail, storage) > 0 && !LABS[item.lab]?.daily) || (item.kind === 'explica' && (trail.notes[item.id] || '').trim()));
+      const touched = module.items.some((item) => (itemProgress(item, trail, storage) > 0 && !LABS[item.lab]?.daily && LABS[item.lab]?.opensCards !== false) || (item.kind === 'explica' && (trail.notes[item.id] || '').trim()));
       if (touched) started.add(module.id);
     }
   }

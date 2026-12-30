@@ -197,7 +197,7 @@ export class Trail {
       const basic = labEssential(item.lab);
       // Só fala do essencial quando ele é menor que o todo: é o que diz que já dá para seguir.
       const enough = basic.total === total || done === total ? '' : basic.done === basic.total ? ' · essencial feito, dá para seguir' : ` · essencial: ${basic.done} de ${basic.total}`;
-      el.querySelector('[data-lab-count]').textContent = `${done} de ${total} ${LABS[item.lab].counts} concluídos${enough}`;
+      el.querySelector('[data-lab-count]').textContent = `${done} de ${total} ${LABS[item.lab].counts}${enough}`;
     }
     if (item.kind === 'explica') {
       const length = (this.trail.notes[item.id] || '').trim().length;
