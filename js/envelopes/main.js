@@ -11,7 +11,7 @@ const store = createEnvelopeStore(localStorage, randomSeed());
 new Sheet(document.getElementById('envelope'), store, { exit: () => afterLab('markov'), onDone: studiedToday, newSeed: randomSeed });
 store.subscribe((s, t) => t.has('other-tab') || store.save());
 // Outra aba andou: esta acompanha, em vez de gravar por cima depois.
-window.addEventListener('storage', (e) => e.key === ENV_KEY && store.update((s) => mergeSaved(s, localStorage), 'other-tab'));
+window.addEventListener('storage', (e) => e.key === ENV_KEY && store.update((s) => mergeSaved(s, localStorage, { follow: true }), 'other-tab'));
 
 initSiteNav();
 initShortcuts([{ title: 'Envelopes', items: [{ keys: ['Tab'], what: 'Passa pelas respostas e botões' }, { keys: ['Enter'], what: 'Escolhe' }] }], document.getElementById('btn-shortcuts'));

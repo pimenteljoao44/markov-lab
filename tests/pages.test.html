@@ -2502,7 +2502,7 @@ const TESTS = [
     assert(/A conta está certa/.test(text('[data-block="why"]')) && $('[data-answer="why1"].right'), 'errar explica, e mostra a resposta');
     press('[data-advance]');
     same($$('[data-block="many"] .ev-dot').length, 50, 'um ponto por envelope');
-    press('.btn[data-envelope="1"]');
+    press('.btn[data-part="1"]');
     press('[data-answer="w2"][data-choice="-1"]');
     assert(!/Você disse/.test(text('[data-block="model"]')), 'quem só quis ver não ouve "você disse"');
     press('[data-advance]');
@@ -2510,7 +2510,7 @@ const TESTS = [
     press('[data-answer="why2"][data-choice="1"]');
     press('[data-advance]');
     assert(/de 0 a 25 de cada 100/.test(text('[data-block="tiny"]')), text('[data-block="tiny"]'));
-    press('.btn[data-envelope="2"]');
+    press('.btn[data-part="2"]');
     press('[data-answer="w3"][data-choice="0"]');
     assert(!/391|302/.test(doc().body.innerText), 'um mês por vez');
     assert(/levar o número junto/.test(text('[data-block="month1"]')), 'a escolha do que levar recebe resposta');
@@ -2536,9 +2536,9 @@ const TESTS = [
     same(text('[data-block="many"]'), said, 'os mesmos cinquenta');
     assert($('.review-main').scrollTop > 100, 'e a página abre onde a pessoa parou');
     same($$('.ev-tabs button').map((b) => b.disabled).join(), 'false,false,true');
-    $('.ev-tabs [data-envelope="1"]').click();
+    $('.ev-tabs [data-part="1"]').click();
     same(text('.rv-count'), 'Envelope 2 de 3');
-    $('.ev-tabs [data-envelope="0"]').click();
+    $('.ev-tabs [data-part="0"]').click();
     same(text('[data-block="many"]'), said, 'dá para voltar e reler');
     await boot('envelopes.html', { storage: { [ENV_KEY]: { at: 2, steps: [4, 4, 5], bets: { n1: 1, why1: 2, w2: 0, why2: 0, w3: 1, why3: 0, hidden3: 0 }, done: ENVELOPES, seed: 11 } } });
     await ready();
@@ -2570,10 +2570,10 @@ const TESTS = [
     // Seguir e recomeçar também trocam o que está embaixo do ponteiro.
     await boot('envelopes.html', { storage: { [ENV_KEY]: { at: 0, steps: [4, 0, 0], bets: { n1: 1, why1: 2 }, done: ['cem'], seed: 11 } } });
     await ready();
-    mouse($('.btn[data-envelope="1"]'));
+    mouse($('.btn[data-part="1"]'));
     mouse($('[data-answer="w2"]'));
     assert(!$('[data-answer="w2"]').disabled, 'seguir: a aposta do segundo continua aberta');
-    mouse($('.ev-tabs [data-envelope="0"]'));
+    mouse($('.ev-tabs [data-part="0"]'));
     same(text('.rv-count'), 'Envelope 1 de 3', 'as abas do topo não esperam');
     await boot('envelopes.html', { storage: { [ENV_KEY]: { at: 2, steps: [4, 4, 5], bets: { n1: 1, why1: 2, w2: 0, why2: 0, w3: 1, why3: 0, hidden3: 0 }, done: ENVELOPES, seed: 11 } } });
     await ready();
@@ -2583,10 +2583,10 @@ const TESTS = [
   }],
   ['Envelopes: quem foi rever outro volta para onde tinha parado', async () => {
     const half = { at: 1, steps: [4, 3, 0], bets: { n1: 1, why1: 2, w2: 0, why2: 0 }, done: ['cem'], seed: 11 };
-    for (const back of ['.ev-tabs [data-envelope="1"]', '.btn[data-envelope="1"]']) {
+    for (const back of ['.ev-tabs [data-part="1"]', '.btn[data-part="1"]']) {
       await boot('envelopes.html', { storage: { [ENV_KEY]: half } });
       await ready();
-      $('.ev-tabs [data-envelope="0"]').click();
+      $('.ev-tabs [data-part="0"]').click();
       same(doc().activeElement.dataset.block, $$('[data-block]')[0].dataset.block, 'um envelope terminado abre no começo');
       $(back).click();
       same(doc().activeElement.dataset.block, $$('[data-block]').at(-1).dataset.block, `${back}: o que falta fazer`);

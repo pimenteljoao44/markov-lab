@@ -1,31 +1,11 @@
-// A folha dos envelopes. Cada envelope é uma conversa que cresce para baixo: a aposta continua à vista quando o resultado
-// chega, porque a lição é a distância entre os dois.
+// A folha dos envelopes: o que cada um diz e desenha. As abas, o foco e o clique são de platform/StorySheet.js.
 import { MONTHS, RULE } from '../engine.js';
 import * as T from '../story.js';
-import { ENVELOPES, LAST_STEP, SKIPPED, advance, answer, canOpen, restart } from '../state.js';
-import { calm, drawCrowd, rulerAxis, rulerRow } from './charts.js';
+import { SKIPPED, story } from '../state.js';
+import { StorySheet, ask, block, calm, go, reply } from '../../platform/StorySheet.js';
+import { drawCrowd, rulerAxis, rulerRow } from './charts.js';
 
-/** Depois de um passo, quanto tempo um clique ainda pode ser o resto do anterior. */
-const SETTLE = 600;
 const PACE = 750; // um mês por vez: ver o número crescer é o conteúdo
-const block = (id, html, cls = '') => `<section class="ev-step ${cls}" data-block="${id}" tabindex="-1">${html}</section>`;
-const go = (label, main = true) => `<button type="button" class="btn ${main ? 'btn-primary' : ''}" data-advance>${label}</button>`;
-
-/** Uma pergunta de um toque. Depois de respondida, mostra a escolha e o retorno, sem deixar trocar. */
-function ask(s, id, question, options, { skip = false } = {}) {
-  const chosen = s.bets[id];
-  const open = chosen === undefined;
-  const list = options
-    .map((o, k) => {
-      const state = open ? '' : k === chosen ? 'chosen' : o.right ? 'right' : 'other';
-      const tag = open ? '' : k === chosen ? '<span class="sr"> (sua resposta)</span>' : o.right ? '<span class="sr"> (a resposta)</span>' : '';
-      return `<button type="button" class="${state}" data-answer="${id}" data-choice="${k}" ${open ? '' : 'disabled'}>${o.label}${tag}</button>`;
-    })
-    .join('');
-  return `<fieldset class="ev-ask"><legend>${question}</legend><div class="quiz-opts">${list}</div>
-    ${open && skip ? `<button type="button" class="text-btn" data-answer="${id}" data-choice="${SKIPPED}">Só me mostre</button>` : ''}</fieldset>`;
-}
-const reply = (options, k) => (k === SKIPPED || k === undefined ? '' : `<p class="ev-reply">${options[k].reply}</p>`);
 
 const rule = () => {
   const [late, talking] = [RULE[1], RULE[2]].map((r) => r.map((p) => Math.round(p * 100)));
@@ -121,64 +101,33 @@ function closing(s) {
 const DRAW = [first, second, third];
 const crowdOf = { small: [T.SMALL, T.OPENED.small], big: [T.BIG, T.OPENED.big] };
 
-export class Sheet {
-  /** exit() → { href, label }: para onde a pessoa vai quando termina. onDone é chamado ao fim de cada envelope. */
+export class Sheet extends StorySheet {
+  /** exit() → { href, label }: para onde a pessoa vai quando termina. */
   constructor(el, store, { exit, onDone, newSeed }) {
-    Object.assign(this, { el, store, exit, onDone, newSeed });
-    el.addEventListener('click', (e) => this.onClick(e));
+    super(el, store, { story, noun: 'Envelope', done: 'aberto', onDone });
+    Object.assign(this, { exit, newSeed });
     el.addEventListener('input', (e) => e.target.id === 'ev-cases' && this.pocket());
     window.addEventListener('resize', () => this.crowds());
-    store.subscribe((s, t) => this.render(s, t));
   }
 
-  onClick(e) {
-    // A folha rola a cada passo, e o segundo clique de um clique duplo cairia numa resposta que a pessoa nem leu.
-    // Teclado (detail 0) não tem esse problema: o foco só muda quando ela quer. As abas do topo não respondem a nada.
-    if (e.detail && performance.now() - this.steppedAt < SETTLE && !e.target.closest('.ev-tabs')) return;
-    const s = this.store.get();
-    const before = s.done.length;
-    const step = (fn) => {
-      this.store.update(fn, 'step');
-      if (this.store.get().done.length > before) this.onDone();
-    };
-    const bet = e.target.closest('[data-answer]');
-    if (bet) return step((st) => answer(st, bet.dataset.answer, Number(bet.dataset.choice)));
-    if (e.target.closest('[data-advance]')) return step(advance);
-    const tab = e.target.closest('[data-envelope]');
-    if (tab && canOpen(s, Number(tab.dataset.envelope))) return this.store.update((st) => (st.at = Number(tab.dataset.envelope)), 'envelope');
-    if (e.target.closest('[data-restart]')) this.store.update((st) => restart(st, this.newSeed()), 'envelope');
+  fresh() {
+    return { seed: this.newSeed() };
   }
 
-  render(s, tags) {
-    const stepped = tags.has('step');
+  draw(i, s, step) {
     clearTimeout(this.timer);
-    const [i, step] = [s.at, s.steps[s.at]];
-    const finished = step === LAST_STEP[i];
+    return DRAW[i](s, step);
+  }
+
+  end(i) {
+    if (i < 2) return `<p class="ev-next"><button type="button" class="btn btn-primary" data-part="${i + 1}">${i ? 'Seguir: o trimestre seguinte' : `Seguir: ${T.big(T.BIG)} clientes`}</button> <a class="text-btn" href="index.html">Parar aqui</a><small>O próximo fica guardado.</small></p>`;
     const out = this.exit();
-    const tabs = ENVELOPES.map((_, k) => `<button type="button" data-envelope="${k}" ${k === i ? 'aria-current="step"' : ''} ${canOpen(s, k) ? '' : 'disabled'} aria-label="Envelope ${k + 1} de 3${s.steps[k] === LAST_STEP[k] ? ', aberto' : ''}">${s.steps[k] === LAST_STEP[k] ? '✓' : k + 1}</button>`).join('');
-    const end = !finished
-      ? ''
-      : i < 2
-        ? `<p class="ev-next"><button type="button" class="btn btn-primary" data-envelope="${i + 1}">${i ? 'Seguir: o trimestre seguinte' : `Seguir: ${T.big(T.BIG)} clientes`}</button> <a class="text-btn" href="index.html">Parar aqui</a><small>O próximo fica guardado.</small></p>`
-        : `<p class="ev-next"><a class="btn btn-primary" href="${out.href}" data-exit>${out.label}</a> <button type="button" class="text-btn" data-restart>Começar de novo</button><small>Os três envelopes são sempre os mesmos. Os 50 de cada vez, não.</small></p>`;
-    this.el.innerHTML = `<div class="rv-top"><span class="rv-count">Envelope ${i + 1} de 3</span><div class="ev-tabs" role="group" aria-label="Envelopes">${tabs}</div></div>${DRAW[i](s, step).join('')}${end}`;
+    return `<p class="ev-next"><a class="btn btn-primary" href="${out.href}" data-exit>${out.label}</a> <button type="button" class="text-btn" data-restart>Começar de novo</button><small>Os três envelopes são sempre os mesmos. Os 50 de cada vez, não.</small></p>`;
+  }
+
+  drawn({ block: fresh, stepped }) {
     this.pocket();
-    const blocks = [...this.el.querySelectorAll('[data-block]')];
-    // O bloco novo recebe o foco: quem usa teclado ou leitor de tela segue de onde a história continua.
-    // Quem volta a um envelope pela metade cai onde parou; num envelope terminado ou novo, no começo.
-    const fresh = stepped ? blocks.find((b) => !this.seen?.has(b.dataset.block)) : step && !finished ? blocks.at(-1) : blocks[0];
-    this.seen = new Set(blocks.map((b) => b.dataset.block));
     this.crowds();
-    // Toda folha que muda por um clique arma a espera, não só os passos: seguir e recomeçar também trocam o que está
-    // embaixo do ponteiro.
-    this.steppedAt = this.started ? performance.now() : -SETTLE;
-    if (this.started && !tags.has('other-tab')) {
-      fresh?.focus({ preventScroll: true });
-      fresh?.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'start' });
-    }
-    // Recarregar também volta para onde a pessoa parou.
-    else if (step) blocks.at(-1).scrollIntoView({ block: 'start' });
-    this.started = true;
     if (stepped && fresh?.dataset.block === 'open') this.play(fresh);
   }
 

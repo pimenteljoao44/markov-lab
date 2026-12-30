@@ -3,7 +3,6 @@
 import { mulberry32 } from '../../math/rng.js';
 
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Que cliente cai primeiro, sempre na mesma ordem espalhada: em fila, pareceria que os primeiros da lista é que caem. */
 function shuffled(n) {
