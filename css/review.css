@@ -46,7 +46,7 @@
 .rv-stats b { font-family: var(--mono); }
 
 @media (max-width: 720px) {
-  .review-main { overflow: visible; padding: 0 10px 18px; } /* aqui quem rola é a página: com rolagem própria, nada ficaria preso no alto dela */
+  .review-main { grid-template-columns: minmax(0, 1fr); min-width: 0; overflow: visible; padding: 0 10px 18px; } /* aqui quem rola é a página: com rolagem própria, nada ficaria preso no alto dela */
   .review-sheet { padding: 14px 12px 18px; }
   .rv-q { font-size: 19px; }
   .rv-grades { grid-template-columns: repeat(2, minmax(0, 1fr)); }

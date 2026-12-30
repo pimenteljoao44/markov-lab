@@ -50,10 +50,22 @@ export class StorySheet {
 
   drawn() {}
 
+  /** O que está embaixo do ponteiro acabou de mudar. */
+  settle() {
+    this.steppedAt = performance.now();
+  }
+
+  /**
+   * A folha rola a cada passo, e o segundo clique de um clique duplo cairia numa resposta que a pessoa nem leu.
+   * Teclado (detail 0) não tem esse problema: o foco só muda quando ela quer. As abas do topo não respondem a nada.
+   * Quem trata cliques próprios pergunta isto antes de tudo.
+   */
+  tooSoon(e) {
+    return e.detail > 0 && performance.now() - this.steppedAt < SETTLE && !e.target.closest('.ev-tabs');
+  }
+
   onClick(e) {
-    // A folha rola a cada passo, e o segundo clique de um clique duplo cairia numa resposta que a pessoa nem leu.
-    // Teclado (detail 0) não tem esse problema: o foco só muda quando ela quer. As abas do topo não respondem a nada.
-    if (e.detail && performance.now() - this.steppedAt < SETTLE && !e.target.closest('.ev-tabs')) return;
+    if (this.tooSoon(e)) return;
     const { advance, answer, canOpen, restart } = this.story;
     const s = this.store.get();
     const before = s.done.length;
@@ -84,7 +96,8 @@ export class StorySheet {
     this.seen = new Set(blocks.map((b) => b.dataset.block));
     // Toda folha que muda por um clique arma a espera, não só os passos: seguir e recomeçar também trocam o que está
     // embaixo do ponteiro.
-    this.steppedAt = this.started ? performance.now() : -SETTLE;
+    if (this.started) this.settle();
+    else this.steppedAt = -SETTLE;
     this.drawn({ block: fresh, stepped });
     if (this.started && !tags.has('other-tab')) {
       fresh?.focus({ preventScroll: true });

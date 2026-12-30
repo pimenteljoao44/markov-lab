@@ -2,11 +2,11 @@
 import { BETTER, GATE, HIT, STEPS, TIRED, of100, runPlan, solves, wholeTask } from './engine.js';
 import { EVEN } from './state.js';
 
-/** Os passos, na ordem de um ERP: a nota vem antes do caminhão, e nada que não tenha volta aparece antes do portão. */
+/** Os passos, na ordem de um ERP: a nota é emitida antes do caminhão, e nada que não tenha volta aparece antes do portão. */
 export const STEP_NAMES = [
   'abrir o e-mail', 'conferir quem mandou', 'achar o pedido', 'achar o item', 'ler a quantidade nova', 'acertar a unidade', 'ver o estoque',
-  'ver o limite de crédito', 'recalcular preço e imposto', 'gravar a alteração', 'preparar a nota', 'preparar a carga',
-  'dar baixa no estoque', 'lançar o valor a receber', 'atualizar o prazo', 'calcular a comissão', 'avisar o vendedor', 'anotar no histórico', 'anexar os documentos', 'fechar o chamado',
+  'recalcular preço e imposto', 'ver o limite de crédito', 'gravar a alteração', 'emitir a nota', 'montar a carga',
+  'registrar a saída', 'lançar o frete', 'calcular a comissão', 'somar na meta do mês', 'avisar o vendedor', 'anotar no histórico', 'anexar os documentos', 'fechar o chamado',
 ];
 
 /** 7, 12 e 20 */
@@ -35,32 +35,31 @@ export const TRUCK = [
   { value: 25, reply: 'É por aí.' },
   { value: 45, reply: 'Seria assim sem ninguém conferindo. A conferência do passo 7 segurou uma parte.' },
 ];
-export const truckWhy = `Depois da conferência do passo ${EVEN[0]}, o agente fez mais ${GATE - EVEN[0] === 5 ? 'cinco' : GATE - EVEN[0]} passos, e o caminhão saiu. Quando a conferência do ${EVEN[1]} achou o erro, a carga já estava na rua.`;
-export const truckLate = `No fim, o sistema mostra ${of100(even.right)} pedidos certos. <b>Em ${of100(even.late)} deles o caminhão tinha saído errado</b>: corrigiram a tela, não a carga.`;
+export const truckWhy = `Depois da conferência do passo ${EVEN[0]}, o agente fez mais ${GATE - EVEN[0] === 5 ? 'cinco' : GATE - EVEN[0]} passos, e o caminhão saiu. Quando a conferência do ${EVEN[1]} achou o erro, ele já estava na rua.`;
+export const truckLate = `No fim, ${of100(even.right)} pedidos estão certos no sistema. <b>Em ${of100(even.late)} deles o caminhão tinha saído errado</b>: corrigiram a tela, não o que já estava na rua.`;
 
-const span = (a, b) => (a === b ? `no passo ${a} ninguém confere` : `do ${a} ao ${b} ninguém confere`);
-/** O que o plano deixa sem ninguém olhando. É o que aparece embaixo da lista a cada mudança. */
+const span = (a, b) => (a === b ? `o passo ${a}` : `do ${a} ao ${b}`);
+/** O que o plano deixa sem ninguém olhando. Aparece embaixo da lista a cada mudança, sempre em até duas linhas no celular. */
 export function planSays(plan) {
-  if (solves(plan)) return 'Conseguiu. Alguém confere logo antes de o caminhão sair, e alguém confere o fim.';
-  const before = plan.filter((c) => c <= GATE).at(-1);
+  if (solves(plan)) return 'Conseguiu. Alguém confere antes de o caminhão sair, e alguém confere o fim.';
+  const before = plan.filter((c) => c <= GATE).at(-1) ?? 0;
   const last = plan.at(-1);
-  const truck = before === GATE ? '' : before ? `Antes de o caminhão sair, ${span(before + 1, GATE)}.` : 'Ninguém confere antes de o caminhão sair.';
-  const end = last === STEPS ? '' : `${before === GATE ? 'O caminhão está protegido. Mas, no sistema, ' : 'Depois, '}${span(last + 1, STEPS)}.`;
-  return [truck, end].filter(Boolean).join(' ');
+  if (before === GATE) return `O caminhão está protegido. Mas ninguém confere ${span(last + 1, STEPS)}.`;
+  return `Ninguém confere ${span(before + 1, GATE)}, antes de o caminhão sair${last === STEPS ? '' : `, nem ${span(Math.max(last, GATE) + 1, STEPS)}`}.`;
 }
 /** O antes e o depois. Quem seguiu e depois mexeu de novo na lista ouve o plano que resolve, e não o que ficou lá. */
 export function truckAfter(plan) {
   const now = runPlan(solves(plan) ? plan : FIXED);
   return `As mesmas três conferências. Caminhões errados: de ${of100(even.out)} para <b>${of100(now.out)}</b>. Certos no sistema: ${of100(even.right)} antes, ${of100(now.right)} agora. E nenhum pedido certo na tela com o caminhão errado.`;
 }
-export const lessonTruck = 'Se um assistente responde errado, você corrige a resposta. Se um agente age errado, a correção pode chegar depois do caminhão.';
+export const lessonTruck = 'Entre a resposta de um assistente e o pedido ainda há uma pessoa, que pode perceber o erro. O agente age direto: a correção pode chegar depois do caminhão.';
 export const stopRule = 'Por isso, antes do que não tem volta, o agente prepara e o sistema para. Só segue quando uma pessoa aceita. E alguém confere o fim: o que vem depois da última conferência, ninguém olha.';
 
 // ── parte 3
 const pair = [GATE, STEPS];
 export const offer = { alone: runPlan([], { hit: BETTER }), old: runPlan(FIXED), both: runPlan(pair, { hit: BETTER }), tired: runPlan(pair, { hit: BETTER, notice: TIRED }) };
 export const OFFER = [
-  { label: 'O antigo, com as três conferências', reply: 'O antigo erra mais. Mas alguém olha logo antes de o caminhão sair.' },
+  { label: 'O antigo, conferido antes do caminhão e no fim', reply: 'O antigo erra mais. Mas alguém olha logo antes de o caminhão sair.' },
   { label: 'O novo, sozinho', right: true, reply: `Isso. ${of100(1 - BETTER)} de cada 100 por passo parece nada, mas são ${GATE} passos até o caminhão, sem ninguém olhando.` },
   { label: 'Dá na mesma', reply: `São ${of100(offer.alone.out)} contra ${of100(offer.old.out)}. O novo erra menos, e ninguém olha antes de o caminhão sair.` },
 ];
@@ -70,12 +69,14 @@ export const OFFER_ROWS = [
   [`O antigo, com conferência em ${list(FIXED)}`, offer.old],
   [`O novo, com conferência em ${list(pair)}`, offer.both],
 ].map(([name, r]) => [name, of100(r.right), of100(r.out), Math.round(r.read)]);
-export const offerRead = `O agente melhor não dispensou quem confere. Dispensou um pouco do trabalho: a pessoa lê ${Math.round(offer.both.read)} passos por pedido, e não ${Math.round(offer.old.read)}.`;
+export const offerRead = `O agente melhor não dispensou quem confere. Com as conferências em ${list(pair)}, a pessoa ainda lê ${Math.round(offer.both.read)} passos por pedido. Com o antigo eram ${Math.round(offer.old.read)}.`;
 /** Em quantas conferências do agente novo não há erro nenhum para achar, contando as duas. */
 export const nothingToFind = [offer.both.first[GATE - 1], BETTER ** (STEPS - GATE)];
-export const tiredSays = `Com o agente novo, em cerca de 9 de cada 10 conferências não há nada para achar. A pessoa para de procurar e começa a aprovar sem ler. Se ela passar a perceber só ${Math.round(10 * TIRED)} de cada 10 vezes, o novo dá ${of100(offer.tired.right)} certos e ${of100(offer.tired.out)} caminhões errados. É pior que o antigo bem conferido, com ${of100(offer.old.right)} e ${of100(offer.old.out)}.`;
+/** Com quantas percebidas em 10 o agente novo volta a ganhar nas duas contas. O empate fica entre 4 e 5. */
+export const RECOVERS = 5;
+export const tiredSays = `Com o agente novo, em cerca de 9 de cada 10 conferências não há nada para achar. A pessoa para de procurar e começa a aprovar quase sem ler. Se ela passar a perceber só ${Math.round(10 * TIRED)} de cada 10 vezes, o novo dá ${of100(offer.tired.right)} certos e ${of100(offer.tired.out)} caminhões errados, e perde para o antigo bem conferido, com ${of100(offer.old.right)} e ${of100(offer.old.out)}. Percebendo ${RECOVERS} de cada 10, já volta a ganhar.`;
 export const lessonTired = 'Conferência que ninguém lê é carimbo.';
-export const tiredTip = 'De vez em quando, ponha um erro de propósito e veja se alguém pega.';
+export const tiredTip = 'De vez em quando, ponha na fila um pedido de teste com um erro conhecido, com alguém pronto para tirá-lo antes do caminhão. Veja se quem confere pega.';
 
 // ── no trabalho
 export const ASK_FIRST = [
@@ -100,4 +101,4 @@ export const SOURCES = [
   { href: 'https://arxiv.org/abs/2608.29128', name: 'APIFlow-Bench', says: 'com 19 modelos, em tarefas de 20 partes, a conta previa 41 de cada 100 e vieram 74. Os acertos andavam juntos, e a correção da tarefa inteira era menos exigente.' },
   { href: 'https://arxiv.org/abs/2609.01660', name: 'How Fast Do Agents Rot?', says: 'com nove modelos, a queda teve o formato da conta em 28 de 36 casos.' },
 ];
-export const permission = 'Falta uma pergunta, a da permissão. Este agente entrou com o usuário de alguém do comercial. Então também podia mudar preço, dar desconto e excluir pedido, e esta tarefa não pede nada disso.';
+export const permission = 'Falta uma pergunta, a da permissão. Este agente entrou com o usuário de alguém do comercial. Então também podia mudar a tabela de preços, dar desconto e excluir pedido, e esta tarefa não pede nada disso.';

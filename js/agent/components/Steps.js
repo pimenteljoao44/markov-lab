@@ -9,10 +9,10 @@ const row = (k, movable) => {
 };
 const column = (from, to, movable) => `<ol start="${from}">${Array.from({ length: to - from + 1 }, (_, i) => row(from + i, movable)).join('')}</ol>`;
 
-/** movable: tocar num passo traz a conferência mais próxima; truck: mostra onde o caminhão sai; foot: o que vem embaixo dos últimos passos. */
+/** movable: tocar num passo traz a conferência mais próxima; truck: mostra onde o caminhão sai; foot: o aviso e os botões, embaixo dos últimos passos. */
 export const stepsHtml = ({ movable = false, truck = false, foot = '' } = {}) => `<div class="ag-steps ${movable ? 'movable' : ''}" data-steps>
   <div>${column(1, GATE, movable)}${truck ? '<p class="ag-gate">o caminhão sai</p>' : ''}</div>
-  <div>${column(GATE + 1, STEPS, movable)}${foot}</div></div>`;
+  <div>${column(GATE + 1, STEPS, movable)}</div>${foot}</div>`;
 
 /** Põe os números de um plano na lista que já está na tela. */
 export function paintSteps(box, plan) {

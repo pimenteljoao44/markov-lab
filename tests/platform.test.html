@@ -57,7 +57,7 @@ import { share, sharePair } from '../js/util.js';
 import { TIPS } from '../js/coach/tips.js';
 import { percentHints } from '../js/calc/hints.js';
 import { detour, edgeGeometry, bezierPoint, placeLabels, NODE_R } from '../js/components/geometry.js';
-import { GATE, STEPS, HIT, BETTER, TIRED, NOTICE, runPlan, solves, moveCheck, of100, wholeTask } from '../js/agent/engine.js';
+import { GATE, STEPS, runPlan, solves, moveCheck } from '../js/agent/engine.js';
 import * as AG from '../js/agent/story.js';
 import { AGENT_KEY, AGENT_PARTS, EVEN, LAST_STEP as AG_LAST, createAgentStore, story as agentStory } from '../js/agent/state.js';
 import { RULE, WORSE, STEADY, SHIFTED, LATE, LOST, risksAlong, chances, band as spanOf, chanceBetween, openEnvelope, openMany, pocketBand, countInside, BETWEEN } from '../js/envelopes/engine.js';
@@ -1346,11 +1346,14 @@ t('agente: a meta, o que a lista diz e o antes e depois valem em qualquer plano'
     const { right, out, late } = stepByStep(plan);
     same(solves(plan), Math.round(100 * out) <= 8 && Math.round(100 * right) >= 86, `${plan}: o que se lê é o que vale`);
     const says = AG.planSays(plan);
-    // "do 8 ao 12 ninguém confere": lido de volta, tem de ser verdade, e nenhum buraco pode ficar de fora.
-    const holes = [...says.matchAll(/(?:do (\d+) ao (\d+)|no passo (\d+)) ninguém confere/g)].map((m) => [Number(m[1] || m[3]), Number(m[2] || m[3])]);
-    for (const [a, b] of holes) assert(a <= b && !plan.some((c) => c >= a && c <= b), `${plan}: ${says}`);
-    same(holes.some(([, b]) => b === 20), !plan.includes(20), `${plan}: ${says}`);
-    same(/antes de o caminhão sair\.|Antes de o caminhão sair/.test(says), !plan.includes(12), `${plan}: ${says}`);
+    // "Ninguém confere do 8 ao 12": lido de volta, tem de ser verdade, e nenhum buraco pode ficar de fora.
+    const holes = [...says.matchAll(/do (\d+) ao (\d+)|o passo (\d+)/g)].map((m) => [Number(m[1] || m[3]), Number(m[2] || m[3])]);
+    const want = [];
+    if (!plan.includes(12)) want.push([Math.max(0, ...plan.filter((c) => c < 12)) + 1, 12]);
+    if (!plan.includes(20)) want.push([Math.max(12, plan[2]) + 1, 20]);
+    same(holes.join(' '), want.join(' '), `${plan}: ${says}`);
+    same(/^Conseguiu/.test(says), !want.length, `${plan}: ${says}`);
+    same(/antes de o caminhão sair, nem|antes de o caminhão sair\.$/.test(says), !plan.includes(12), `${plan}: ${says}`);
     if (solves(plan)) {
       const read = plain(AG.truckAfter(plan));
       same(read, `As mesmas três conferências. Caminhões errados: de 26 para ${Math.round(100 * out)}. Certos no sistema: 89 antes, ${Math.round(100 * right)} agora. E nenhum pedido certo na tela com o caminhão errado.`);
@@ -1371,7 +1374,7 @@ t('agente: cada frase fechada com a conta refeita por fora', () => {
   const [none, even, fixed] = [stepByStep([]), stepByStep([7, 14, 20]), stepByStep([7, 12, 20])];
   same([pc(none.right), pc(even.right), pc(even.out), pc(even.late), pc(fixed.out), pc(fixed.right)].join(), '36,89,26,18,7,89');
   assert(pc(0.95 ** 14) === 49 && /14 passos sobram 49 certos, e ainda faltam seis/.test(AG.ALONE[2].reply));
-  assert(/Em 18 deles/.test(plain(AG.truckLate)) && /mostra 89/.test(AG.truckLate) && /mais cinco passos/.test(AG.truckWhy) && 12 - EVEN[0] === 5 && EVEN[1] - 12 === 2);
+  assert(/Em 18 deles/.test(plain(AG.truckLate)) && /^No fim, 89 pedidos estão certos/.test(AG.truckLate) && /mais cinco passos/.test(AG.truckWhy) && 12 - EVEN[0] === 5 && EVEN[1] - 12 === 2);
   assert(/^11 é o que termina errado/.test(AG.TRUCK[1].reply) && 100 - pc(even.right) === 11);
   assert(Math.min(...PLANS.filter((p) => !p.includes(12)).map((p) => stepByStep(p).out)) > 0.1, '"perto de 5" só com alguém logo antes');
   same(pc(none.out), 46, '"45 seria sem ninguém"');
@@ -1380,10 +1383,16 @@ t('agente: cada frase fechada com a conta refeita por fora', () => {
   same(AG.OFFER_ROWS.map((r) => r.slice(1).join('/')).join(' '), '82/11/0 89/7/27 98/1/22');
   const tired = better([12, 20], 0.3);
   assert(tired.right < fixed.right && tired.out > fixed.out, 'o agente novo, mal conferido, perde nas duas contas');
-  assert(/3 de cada 10 vezes, o novo dá 87 certos e 8 caminhões errados.*com 89 e 7\./.test(AG.tiredSays) && pc(tired.right) === 87 && pc(tired.out) === 8, AG.tiredSays);
+  assert(/3 de cada 10 vezes, o novo dá 87 certos e 8 caminhões errados, e perde para o antigo bem conferido, com 89 e 7\./.test(AG.tiredSays) && pc(tired.right) === 87 && pc(tired.out) === 8, AG.tiredSays);
+  // A conclusão tem um ponto em que vira, e a tela diz de que lado está cada número.
+  const wins = (r) => r.right > fixed.right && r.out < fixed.out;
+  assert(wins(better([12, 20], AG.RECOVERS / 10)) && !wins(better([12, 20], (AG.RECOVERS - 1) / 10)), 'com 5 de cada 10 volta a ganhar; com 4, ainda não');
+  assert(/Percebendo 5 de cada 10, já volta a ganhar/.test(AG.tiredSays));
+  assert(/pedido de teste.*antes do caminhão/.test(AG.tiredTip), 'erro de propósito, só em pedido de teste e com quem o tire');
+  assert(/em 12 e 20, a pessoa ainda lê 22 passos.*Com o antigo eram 27/.test(AG.offerRead), AG.offerRead);
   assert(AG.nothingToFind.every((x) => x > 0.85 && x < 0.95), 'em cerca de 9 de cada 10 não há o que achar');
   same(AG.STEP_NAMES.length, STEPS);
-  assert(AG.STEP_NAMES.slice(0, GATE).includes('preparar a nota'), 'a nota vem antes do caminhão');
+  assert(AG.STEP_NAMES.slice(0, GATE).includes('emitir a nota') && AG.STEP_NAMES.indexOf('recalcular preço e imposto') < AG.STEP_NAMES.indexOf('ver o limite de crédito'), 'a nota sai antes do caminhão, e o crédito se vê depois do valor');
   for (const options of [AG.ALONE, AG.TRUCK, AG.OFFER]) assert(options.every((o) => o.reply.length > 5), 'toda resposta recebe um retorno');
   same([pocketAgent(20, 95), pocketAgent(1, 100), pocketAgent(20, 99.99), pocketAgent(50, 20), pocketAgent(88, 95)].join(' | '), 'cerca de 36 de cada 100 saem inteiras certas. | todas saem inteiras certas. | mais de 99 de cada 100 saem inteiras certas. | menos de 1 de cada 100 sai inteira certa. | cerca de 1 de cada 100 sai inteira certa.');
 });

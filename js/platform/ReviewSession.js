@@ -213,7 +213,7 @@ export class ReviewSession {
       ? next
         ? `Nada vence hoje. A próxima revisão é ${whenText(daysBetween(today, next))}.`
         : 'Nada vence hoje.'
-      : 'Os cartões aparecem quando você começa um módulo da trilha: um termo por conceito, e uma revisão das explicações que você escreveu.';
+      : 'Os cartões aparecem quando você marca um item ou escreve num módulo da trilha: um termo por conceito, e uma revisão das explicações que você escreveu.';
     return `
       <h2 class="rv-done" tabindex="-1">Nada para revisar agora</h2>
       <p class="rv-lead">${why}</p>

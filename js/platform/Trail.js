@@ -343,7 +343,7 @@ export class Trail {
     else if (newcomer) note = 'Um pouco por dia, em duas frentes. Raciocínio: conta e lógica, do papel até a cabeça. Profissão: da matemática ao agente em produção, para quem trabalha com sistemas e quer chegar a arquiteto, gestor ou cientista de IA.';
     else if (days.includes(today) && !cards) note = 'Você já estudou hoje. Pode parar aqui sem culpa ou seguir com o próximo passo.';
     let revision = '';
-    if (!deck.length) revision = 'Os cartões de revisão aparecem quando você começa um módulo.';
+    if (!deck.length) revision = 'Os cartões de revisão aparecem quando você marca um item ou escreve num módulo.';
     else if (!cards) {
       const next = nextDueDay(deck, review, today);
       const when = next ? `A próxima revisão é ${whenText(daysBetween(today, next))}.` : '';

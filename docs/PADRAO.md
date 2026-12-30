@@ -167,7 +167,9 @@ A conta (`js/agent/engine.js`) é fechada, e o teste a confere em todos os 1.140
 
 São sempre três conferências, e tocar num passo traz a mais próxima. Mexer nelas não passa pelo `render` da folha: ela rolaria, trocaria o foco e engoliria o toque seguinte. A meta cobra as duas contas, caminhão e sistema, e usa os números arredondados que a pessoa lê. A lista de passos só aparece depois da aposta, porque a barra do passo 12 entrega a resposta.
 
-A ordem dos passos é a de um ERP: a nota vem antes do caminhão, e nada que não tenha volta aparece antes dele. Quem mudar um nome confere isso.
+A ordem dos passos segue a de um ERP: a nota é emitida antes do caminhão, e nada que não tenha volta aparece antes dele. "Caminhão errado" é o que saiu com qualquer erro dos passos 1 a 12, e a tela define isso antes da aposta. Quem mudar um nome confere as duas coisas.
+
+Quem estende `StorySheet` e trata cliques próprios chama `tooSoon(e)` antes de tudo, e `settle()` quando troca o que está embaixo do ponteiro sem redesenhar a folha.
 
 ### Quando não criar um laboratório
 
