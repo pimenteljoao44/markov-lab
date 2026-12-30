@@ -1352,11 +1352,11 @@ t('agente: a meta, o que a lista diz e o antes e depois valem em qualquer plano'
     if (!plan.includes(12)) want.push([Math.max(0, ...plan.filter((c) => c < 12)) + 1, 12]);
     if (!plan.includes(20)) want.push([Math.max(12, plan[2]) + 1, 20]);
     same(holes.join(' '), want.join(' '), `${plan}: ${says}`);
-    same(/^Conseguiu/.test(says), !want.length, `${plan}: ${says}`);
+    same(/^Conseguiu\. Alguém confere logo antes do caminhão, e alguém confere o fim\.$/.test(says), !want.length, `${plan}: ${says}`);
     same(/antes de o caminhão sair, nem|antes de o caminhão sair\.$/.test(says), !plan.includes(12), `${plan}: ${says}`);
     if (solves(plan)) {
       const read = plain(AG.truckAfter(plan));
-      same(read, `As mesmas três conferências. Caminhões errados: de 26 para ${Math.round(100 * out)}. Certos no sistema: 89 antes, ${Math.round(100 * right)} agora. E nenhum pedido certo na tela com o caminhão errado.`);
+      same(read, `As mesmas três conferências, em ${plan[0]}, ${plan[1]} e 20. Caminhões errados: de 26 para ${Math.round(100 * out)}. Certos no sistema: 89 antes, ${Math.round(100 * right)} depois. E nenhum pedido certo na tela com o caminhão errado.`);
       assert(late < 1e-9, 'nenhum mesmo');
     } else same(AG.truckAfter(plan), AG.truckAfter(AG.FIXED), 'quem mexeu de novo ouve o plano que resolve');
     for (const step of [1, 12, 13, 20]) {
@@ -1389,10 +1389,11 @@ t('agente: cada frase fechada com a conta refeita por fora', () => {
   assert(wins(better([12, 20], AG.RECOVERS / 10)) && !wins(better([12, 20], (AG.RECOVERS - 1) / 10)), 'com 5 de cada 10 volta a ganhar; com 4, ainda não');
   assert(/Percebendo 5 de cada 10, já volta a ganhar/.test(AG.tiredSays));
   assert(/pedido de teste.*antes do caminhão/.test(AG.tiredTip), 'erro de propósito, só em pedido de teste e com quem o tire');
-  assert(/em 12 e 20, a pessoa ainda lê 22 passos.*Com o antigo eram 27/.test(AG.offerRead), AG.offerRead);
+  assert(/em 12 e 20, a pessoa ainda lê 22 passos.*Com o antigo, em 7, 12 e 20, eram 27/.test(AG.offerRead), AG.offerRead);
+  assert(/logo antes do caminhão/.test(AG.OFFER[0].label), 'sem o "logo", o plano do colega também caberia no rótulo, e a resposta se inverteria');
   assert(AG.nothingToFind.every((x) => x > 0.85 && x < 0.95), 'em cerca de 9 de cada 10 não há o que achar');
   same(AG.STEP_NAMES.length, STEPS);
-  assert(AG.STEP_NAMES.slice(0, GATE).includes('emitir a nota') && AG.STEP_NAMES.indexOf('recalcular preço e imposto') < AG.STEP_NAMES.indexOf('ver o limite de crédito'), 'a nota sai antes do caminhão, e o crédito se vê depois do valor');
+  assert(AG.STEP_NAMES.slice(0, GATE).includes('preparar a nota') && !AG.STEP_NAMES.some((n) => /emitir|liberar|enviar|pagar/.test(n)) && AG.STEP_NAMES.indexOf('recalcular preço e imposto') < AG.STEP_NAMES.indexOf('ver o limite de crédito'), 'o agente prepara e não emite, e o crédito se vê depois do valor');
   for (const options of [AG.ALONE, AG.TRUCK, AG.OFFER]) assert(options.every((o) => o.reply.length > 5), 'toda resposta recebe um retorno');
   same([pocketAgent(20, 95), pocketAgent(1, 100), pocketAgent(20, 99.99), pocketAgent(50, 20), pocketAgent(88, 95)].join(' | '), 'cerca de 36 de cada 100 saem inteiras certas. | todas saem inteiras certas. | mais de 99 de cada 100 saem inteiras certas. | menos de 1 de cada 100 sai inteira certa. | cerca de 1 de cada 100 sai inteira certa.');
 });

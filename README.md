@@ -59,7 +59,7 @@ Um limite honesto: [a pesquisa sobre treino cerebral](https://www.psychologicals
 
 ### Revisão espaçada
 
-Entender hoje não é lembrar daqui a um mês. Cada módulo em que você marca um item ou escreve libera cartões com os termos dele, e cada explicação que você escreve na trilha vira um cartão "explique de novo", que volta dois dias depois, mostra o que você tinha escrito e deixa você comparar.
+Entender hoje não é lembrar daqui a um mês. Cada módulo em que você marca um item, escreve a explicação ou faz um desafio libera cartões com os termos dele, e cada explicação que você escreve na trilha vira um cartão "explique de novo", que volta dois dias depois, mostra o que você tinha escrito e deixa você comparar.
 
 - Você responde de cabeça e diz o quanto lembrou: **Errei** (volta amanhã), **Difícil** (volta em metade do prazo), **Lembrei** (sobe uma caixa) ou **Fácil** (sobe duas). Os prazos são 1, 3, 7, 16, 35 e 80 dias.
 - No máximo 5 cartões novos por dia e 20 por rodada: revisar pouco e sempre vale mais que revisar muito de uma vez.

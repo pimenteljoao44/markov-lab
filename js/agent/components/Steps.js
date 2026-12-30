@@ -11,7 +11,7 @@ const column = (from, to, movable) => `<ol start="${from}">${Array.from({ length
 
 /** movable: tocar num passo traz a conferência mais próxima; truck: mostra onde o caminhão sai; foot: o aviso e os botões, embaixo dos últimos passos. */
 export const stepsHtml = ({ movable = false, truck = false, foot = '' } = {}) => `<div class="ag-steps ${movable ? 'movable' : ''}" data-steps>
-  <div>${column(1, GATE, movable)}${truck ? '<p class="ag-gate">o caminhão sai</p>' : ''}</div>
+  <div>${column(1, GATE, movable)}${truck ? '<p class="ag-gate">a nota é emitida e o caminhão sai</p>' : ''}</div>
   <div>${column(GATE + 1, STEPS, movable)}</div>${foot}</div>`;
 
 /** Põe os números de um plano na lista que já está na tela. */

@@ -41,6 +41,8 @@ export class StorySheet {
   constructor(el, store, { story, noun, done, onDone }) {
     Object.assign(this, { el, store, story, noun, doneWord: done, onDone });
     el.addEventListener('click', (e) => this.onClick(e));
+    // Ao trocar de parte a página volta ao alto, e o resto de um toque duplo cairia no menu do site.
+    document.addEventListener('click', (e) => !el.contains(e.target) && this.tooSoon(e) && (e.preventDefault(), e.stopPropagation()), true);
     store.subscribe((s, t) => this.render(s, t));
   }
 

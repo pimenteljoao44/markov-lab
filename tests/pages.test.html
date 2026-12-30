@@ -938,7 +938,7 @@ const TESTS = [
   ['Hoje: sem nada começado, a trilha explica de onde vêm os cartões e mostra a semana vazia', async () => {
     await boot('index.html');
     await ready();
-    assert(/aparecem quando você começa um módulo/.test(text('.session .rv-line')), text('.session'));
+    assert(/aparecem quando você marca um item, escreve a explicação ou faz um desafio/.test(text('.session .rv-line')), text('.session'));
     same($$('.week li').length, 7, 'sete dias na semana');
     assert(/^0 de 4 dias/.test(text('.today-week')), text('.today-week'));
     assert(!$('[data-review]'), 'sem botão de revisar quando não há cartão');
@@ -981,7 +981,7 @@ const TESTS = [
     await boot('revisar.html');
     await ready();
     same(text('h2'), 'Nada para revisar agora');
-    assert(/aparecem quando você começa um módulo/.test(text('#review')), text('#review'));
+    assert(/aparecem quando você marca um item, escreve a explicação ou faz um desafio/.test(text('#review')), text('#review'));
     same($('#review a.btn').getAttribute('href'), 'markov.html', 'e leva ao primeiro passo da trilha');
     await noExternalRequests('revisar.html');
     assert(!$('#boot-error'), 'sem mensagem de erro');
@@ -2576,6 +2576,13 @@ const TESTS = [
     assert(!$('[data-answer="w2"]').disabled, 'seguir: a aposta do segundo continua aberta');
     mouse($('.ev-tabs [data-part="0"]'));
     same(text('.rv-count'), 'Envelope 1 de 3', 'as abas do topo não esperam');
+    const link = $('.site-nav a[href="revisar.html"]');
+    const tap = () => link.dispatchEvent(new (win().MouseEvent)('click', { bubbles: true, cancelable: true, detail: 1 }));
+    assert(!tap(), 'a página voltou ao alto: o resto do toque duplo não leva para fora dela');
+    await sleep(660);
+    link.addEventListener('click', (e) => (link.dataset.went = String(!e.defaultPrevented), e.preventDefault()));
+    tap();
+    same(link.dataset.went, 'true', 'depois, o menu funciona');
     await boot('envelopes.html', { storage: { [ENV_KEY]: { at: 2, steps: [4, 4, 5], bets: { n1: 1, why1: 2, w2: 0, why2: 0, w3: 1, why3: 0, hidden3: 0 }, done: ENVELOPES, seed: 11 } } });
     await ready();
     mouse($('[data-restart]'));
@@ -2691,7 +2698,9 @@ const TESTS = [
     assert(/de 26 para 7/.test(text('[data-block="lesson"]')));
     press('[data-step="1"]'); // mexer depois da lição: o antes e o depois acompanha o placar
     same(score(), '8,88');
-    assert(/de 26 para 8\. Certos no sistema: 89 antes, 88 agora/.test(text('[data-after]')), text('[data-after]'));
+    assert(/em 1, 12 e 20\. Caminhões errados: de 26 para 8\. Certos no sistema: 89 antes, 88 depois/.test(text('[data-after]')), text('[data-after]'));
+    press('[data-step="14"]');
+    assert(Number($('[data-out]').textContent) > 40 && /para 8\./.test(text('[data-after]')), 'um plano pior não melhora o que a lição mostrou');
     press('.btn[data-part="2"]');
     press('[data-answer="offer"][data-choice="0"]');
     assert($('[data-answer="offer"].right')?.textContent.startsWith('O novo, sozinho'));
@@ -2786,6 +2795,16 @@ const TESTS = [
     for (const sel of ['.ag-score', '[data-step="1"]', '.ag-gate', '[data-says]', '[data-show]']) assert(inside(sel), `notebook: ${sel} fora da tela, em ${$(sel).getBoundingClientRect().bottom}`);
     const page = doc().scrollingElement;
     assert(page.scrollHeight <= page.clientHeight + 1, 'no notebook só a folha rola');
+    // Voltando da lição com Shift+Tab: o placar está preso no alto e não pode cobrir o passo com foco.
+    await boot('agente.html', { width: 1366, height: 633, storage: { [AGENT_KEY]: { ...all, steps: [1, 3, 0], plan: [7, 12, 20] } } });
+    await ready();
+    await sleep(100);
+    $('.review-main').scrollTop = 99999;
+    for (const k of [20, 19, 18, 12, 1]) {
+      $(`[data-step="${k}"]`).focus();
+      const [r, s] = [$(`[data-step="${k}"]`).getBoundingClientRect(), $('.ag-score').getBoundingClientRect()];
+      assert(r.top >= s.bottom - 1, `notebook: o passo ${k} com foco em ${Math.round(r.top)}, atrás do placar que vai até ${Math.round(s.bottom)}`);
+    }
     for (const [width, height] of [[375, 667], [360, 640]]) {
       await boot('agente.html', { width, height, storage: { [AGENT_KEY]: all } });
       await ready();

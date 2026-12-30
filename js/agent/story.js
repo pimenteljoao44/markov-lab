@@ -2,10 +2,10 @@
 import { BETTER, GATE, HIT, STEPS, TIRED, of100, runPlan, solves, wholeTask } from './engine.js';
 import { EVEN } from './state.js';
 
-/** Os passos, na ordem de um ERP: a nota é emitida antes do caminhão, e nada que não tenha volta aparece antes do portão. */
+/** Os passos, na ordem de um ERP. A nota é só preparada: ela é emitida no portão, junto com a saída, depois que alguém pôde olhar. */
 export const STEP_NAMES = [
   'abrir o e-mail', 'conferir quem mandou', 'achar o pedido', 'achar o item', 'ler a quantidade nova', 'acertar a unidade', 'ver o estoque',
-  'recalcular preço e imposto', 'ver o limite de crédito', 'gravar a alteração', 'emitir a nota', 'montar a carga',
+  'recalcular preço e imposto', 'ver o limite de crédito', 'gravar a alteração', 'preparar a nota', 'montar a carga',
   'registrar a saída', 'lançar o frete', 'calcular a comissão', 'somar na meta do mês', 'avisar o vendedor', 'anotar no histórico', 'anexar os documentos', 'fechar o chamado',
 ];
 
@@ -41,7 +41,7 @@ export const truckLate = `No fim, ${of100(even.right)} pedidos estão certos no 
 const span = (a, b) => (a === b ? `o passo ${a}` : `do ${a} ao ${b}`);
 /** O que o plano deixa sem ninguém olhando. Aparece embaixo da lista a cada mudança, sempre em até duas linhas no celular. */
 export function planSays(plan) {
-  if (solves(plan)) return 'Conseguiu. Alguém confere antes de o caminhão sair, e alguém confere o fim.';
+  if (solves(plan)) return 'Conseguiu. Alguém confere logo antes do caminhão, e alguém confere o fim.';
   const before = plan.filter((c) => c <= GATE).at(-1) ?? 0;
   const last = plan.at(-1);
   if (before === GATE) return `O caminhão está protegido. Mas ninguém confere ${span(last + 1, STEPS)}.`;
@@ -49,8 +49,9 @@ export function planSays(plan) {
 }
 /** O antes e o depois. Quem seguiu e depois mexeu de novo na lista ouve o plano que resolve, e não o que ficou lá. */
 export function truckAfter(plan) {
-  const now = runPlan(solves(plan) ? plan : FIXED);
-  return `As mesmas três conferências. Caminhões errados: de ${of100(even.out)} para <b>${of100(now.out)}</b>. Certos no sistema: ${of100(even.right)} antes, ${of100(now.right)} agora. E nenhum pedido certo na tela com o caminhão errado.`;
+  const good = solves(plan) ? plan : FIXED;
+  const now = runPlan(good);
+  return `As mesmas três conferências, em ${list(good)}. Caminhões errados: de ${of100(even.out)} para <b>${of100(now.out)}</b>. Certos no sistema: ${of100(even.right)} antes, ${of100(now.right)} depois. E nenhum pedido certo na tela com o caminhão errado.`;
 }
 export const lessonTruck = 'Entre a resposta de um assistente e o pedido ainda há uma pessoa, que pode perceber o erro. O agente age direto: a correção pode chegar depois do caminhão.';
 export const stopRule = 'Por isso, antes do que não tem volta, o agente prepara e o sistema para. Só segue quando uma pessoa aceita. E alguém confere o fim: o que vem depois da última conferência, ninguém olha.';
@@ -59,7 +60,7 @@ export const stopRule = 'Por isso, antes do que não tem volta, o agente prepara
 const pair = [GATE, STEPS];
 export const offer = { alone: runPlan([], { hit: BETTER }), old: runPlan(FIXED), both: runPlan(pair, { hit: BETTER }), tired: runPlan(pair, { hit: BETTER, notice: TIRED }) };
 export const OFFER = [
-  { label: 'O antigo, conferido antes do caminhão e no fim', reply: 'O antigo erra mais. Mas alguém olha logo antes de o caminhão sair.' },
+  { label: 'O antigo, conferido logo antes do caminhão e no fim', reply: 'O antigo erra mais. Mas alguém olha logo antes de o caminhão sair.' },
   { label: 'O novo, sozinho', right: true, reply: `Isso. ${of100(1 - BETTER)} de cada 100 por passo parece nada, mas são ${GATE} passos até o caminhão, sem ninguém olhando.` },
   { label: 'Dá na mesma', reply: `São ${of100(offer.alone.out)} contra ${of100(offer.old.out)}. O novo erra menos, e ninguém olha antes de o caminhão sair.` },
 ];
@@ -69,7 +70,7 @@ export const OFFER_ROWS = [
   [`O antigo, com conferência em ${list(FIXED)}`, offer.old],
   [`O novo, com conferência em ${list(pair)}`, offer.both],
 ].map(([name, r]) => [name, of100(r.right), of100(r.out), Math.round(r.read)]);
-export const offerRead = `O agente melhor não dispensou quem confere. Com as conferências em ${list(pair)}, a pessoa ainda lê ${Math.round(offer.both.read)} passos por pedido. Com o antigo eram ${Math.round(offer.old.read)}.`;
+export const offerRead = `O agente melhor não dispensou quem confere. Com as conferências em ${list(pair)}, a pessoa ainda lê ${Math.round(offer.both.read)} passos por pedido. Com o antigo, em ${list(FIXED)}, eram ${Math.round(offer.old.read)}.`;
 /** Em quantas conferências do agente novo não há erro nenhum para achar, contando as duas. */
 export const nothingToFind = [offer.both.first[GATE - 1], BETTER ** (STEPS - GATE)];
 /** Com quantas percebidas em 10 o agente novo volta a ganhar nas duas contas. O empate fica entre 4 e 5. */
