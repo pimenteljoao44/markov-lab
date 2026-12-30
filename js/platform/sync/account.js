@@ -31,24 +31,37 @@ export function accountState(storage = localStorage) {
 export const keptWhere = (storage = localStorage) =>
   ({ in: 'neste aparelho e na sua conta', out: 'só neste aparelho', again: 'só neste aparelho, até você entrar de novo', choose: 'só neste aparelho, até você terminar de entrar' })[accountState(storage)];
 
+/** O nome de uma página, sem a extensão: a Cloudflare serve conta.html no endereço /conta, e a inicial em "/". */
+export const pageName = (url = location.href) => new URL(url, location.href).pathname.split('/').pop().replace(/\.html$/, '') || 'index';
+
 /** Quantos textos têm outra versão esperando uma escolha (veja versions.js). */
 export const versionsWaiting = (storage = localStorage) => Object.keys(read(storage, 'trilha:outras')).length;
 
 const SAVE_NOW = 'caderno:gravar';
-const EVERY_TAB = 'conta:gravar';
-/** `save` grava o que ainda está só na tela: ao sair da página, e antes de cada conversa com a conta. */
+const tabs = 'BroadcastChannel' in window ? new BroadcastChannel('caderno') : null;
+/**
+ * `save` grava o que ainda está só na tela: ao sair da página, antes de cada conversa com a conta, e quando outra aba pede.
+ * Devolve `false` se o navegador recusou e o texto só existe nesta tela.
+ */
 export function whenLeaving(save) {
   window.addEventListener('pagehide', save);
   window.addEventListener(SAVE_NOW, save);
-  window.addEventListener('storage', (e) => e.key === EVERY_TAB && e.newValue && save());
+  tabs?.addEventListener('message', (e) => e.data === 'gravem' && save() === false && tabs.postMessage('não consegui'));
 }
 export const askToSave = () => window.dispatchEvent(new Event(SAVE_NOW));
-/** O mesmo, em todas as abas: antes de tirar o caderno do aparelho, o que se digitou em outra não pode ficar para trás. */
+/**
+ * O mesmo, em todas as abas, antes de tirar o caderno do aparelho: o que se digitou em outra não pode ficar para trás. Devolve
+ * `false` se em alguma há um texto que o navegador não deixou gravar.
+ */
 export async function askEveryTab() {
   askToSave();
-  localStorage.setItem(EVERY_TAB, String(Date.now()));
-  localStorage.removeItem(EVERY_TAB);
-  await new Promise((resolve) => setTimeout(resolve, 300)); // o aviso atravessa e cada uma grava
+  let stuck = false;
+  const listen = (e) => (stuck ||= e.data === 'não consegui');
+  tabs?.addEventListener('message', listen);
+  tabs?.postMessage('gravem');
+  await new Promise((resolve) => setTimeout(resolve, 300)); // o pedido atravessa e cada uma grava
+  tabs?.removeEventListener('message', listen);
+  return !stuck;
 }
 
 // ── quando o caderno sai do aparelho

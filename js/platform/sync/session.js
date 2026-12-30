@@ -51,7 +51,8 @@ async function ask(...args) {
 }
 
 let left = false; // saiu daqui: uma renovação que ainda estava a caminho não pode trazer a sessão de volta
-const storage = {
+/** Onde a biblioteca guarda a sessão. */
+export const vault = {
   getItem: (key) => localStorage.getItem(key),
   setItem: (key, value) => (left && localStorage.getItem(key) === null ? undefined : localStorage.setItem(key, value)),
   removeItem: (key) => localStorage.removeItem(key),
@@ -60,7 +61,7 @@ const storage = {
 let client = null;
 async function auth() {
   client ??= (await library()).createClient(PROJECT.url, PROJECT.key, {
-    auth: { storage, storageKey: SESSION_KEY, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+    auth: { storage: vault, storageKey: SESSION_KEY, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
     global: { fetch: ask },
   });
   return client.auth;

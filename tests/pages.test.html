@@ -28,7 +28,7 @@ import { RAG_KEY, RAG_PARTS } from '../js/retrieval/progress.js';
 import { GUARD_KEY, GUARD_PARTS } from '../js/guard/progress.js';
 import { encodeShare } from '../js/models/share.js';
 import { externalRequests } from './hooks/external.js';
-import { PROJECT } from '../js/platform/sync/session.js';
+import { PROJECT, dropSession, vault } from '../js/platform/sync/session.js';
 import { keptWhere } from '../js/platform/sync/account.js';
 import { TRAIL_KEY, TRAIL_UI_KEY, OTHERS_KEY, MIN_EXPLAIN } from '../js/platform/progress.js';
 import { LLM_KEY } from '../js/llm/state.js';
@@ -258,6 +258,13 @@ const guarded = async (what) => {
   await until(() => $('[data-status]')?.dataset.state === 'ok', what);
   await idle();
 };
+/** Toca num botão da tela da conta depois de ler a pergunta, como uma pessoa. */
+async function press(name) {
+  await until(() => $(`[data-do="${name}"]`), `o botão ${name}`);
+  await idle();
+  await sleep(720);
+  $(`[data-do="${name}"]`).click();
+}
 async function submit(form, value) {
   await idle();
   const el = $(`[data-form="${form}"]`);
@@ -1871,8 +1878,7 @@ const TESTS = [
     win().dispatchEvent(new (win().Event)('online'));
     await until(() => $('[data-do="detach"]'), 'oferecer ficar sem conta');
     same(keptWhere(), 'só neste aparelho, até você entrar de novo');
-    await idle();
-    $('[data-do="detach"]').click();
+    await press('detach');
     await until(() => /Caderno sem conta/.test(text('#account h2')), 'soltar');
     same(saved(TRAIL_KEY).notes['explica-processos'], NOTE);
     same(text('.nav-account'), 'Entrar');
@@ -1933,10 +1939,9 @@ const TESTS = [
     $('[data-do="days"]').click();
     await until(() => /Sem conexão/.test(text('[data-error]')), 'o erro');
     assert($('[data-error]').closest('.ac-part').contains($('[data-do="days"]')), 'na mesma parte do botão');
-    await idle();
-    $('[data-do="leave"]').click();
+    await press('leave');
     await until(() => /Você saiu/.test(text('#account h2')), 'sair sem baixar nada: a conta já tinha tudo');
-    assert(/continua na sua conta/.test(text('#account')));
+    assert(/última vez que deu para conferir/.test(text('#account')), 'sem rede, só afirma o que sabe');
   }],
   ['conta: um filtro de rede que responde 403 na renovação não tira ninguém da conta', async () => {
     await boot('conta.html', { storage: MINE, account: people() });
@@ -1949,6 +1954,182 @@ const TESTS = [
     await sleep(700);
     assert(saved('conta:sessao')?.user?.id === 'u1', 'a sessão continua aqui');
     same(text('.nav-account'), 'Conta');
+  }],
+  ['conta: excluída em outro aparelho, Sair não apaga o único caderno que restou', async () => {
+    await boot('conta.html', { storage: MINE, account: people() });
+    await logIn();
+    await guarded('entrar');
+    setAccount((s) => delete s.users[ME]);
+    await press('leave');
+    await until(() => $('[data-do="detach"]'), 'a pergunta certa');
+    same(saved(TRAIL_KEY).notes['explica-processos'], NOTE);
+    // Tirar daqui ainda dá, com o arquivo na mão, e a tela diz que ele pode ser o único.
+    const files = catchDownloads();
+    await press('remove');
+    let release;
+    const held = navigator.locks.request('conta:sync', () => new Promise((resolve) => (release = resolve)));
+    await press('sure');
+    await sleep(700);
+    assert(saved(TRAIL_KEY) && /Tirando o caderno daqui/.test(text('#account h2')), 'espera a vez, e diz o que está fazendo');
+    release();
+    await held;
+    await until(() => /Você saiu/.test(text('#account h2')), 'sair');
+    assert(/pode ser o único exemplar/.test(text('#account')) && !/continua na sua conta/.test(text('#account')), text('#account'));
+    assert((await files[0].text()).includes(NOTE));
+  }],
+  ['conta: Enter duas vezes, ou segurado, não responde a pergunta que ainda não foi lida', async () => {
+    const enter = (repeat = false) => {
+      const el = doc().activeElement;
+      const down = new (win().KeyboardEvent)('keydown', { key: 'Enter', repeat, bubbles: true, cancelable: true });
+      if (el.dispatchEvent(down) && el.tagName === 'BUTTON') el.click(); // é o que o navegador faz com Enter num botão
+    };
+    await boot('conta.html', { storage: { ...MINE, [LLM_KEY]: { corpus: 'proprio', custom: 'um texto colado só aqui' } }, account: people() });
+    await logIn();
+    await guarded('entrar');
+    $('[data-do="leave"]').focus();
+    for (let i = 0; i < 40; i++) {
+      enter(i > 0);
+      await sleep(40);
+    }
+    await until(() => /só existe aqui/.test(text('#account h2')), 'parar na pergunta');
+    same(doc().activeElement.tagName, 'H2', 'o foco está no que há para ler, e não na resposta');
+    assert(localStorage.getItem(LLM_KEY).includes('colado'));
+    const files = catchDownloads();
+    await sleep(720);
+    $('[data-do="leave-copy"]').focus();
+    enter();
+    await sleep(180);
+    enter();
+    await until(() => $('[data-do="sure"]'), 'perguntar do arquivo');
+    $('[data-do="sure"]').focus();
+    await idle();
+    enter();
+    await sleep(900);
+    assert($('[data-do="sure"]') && saved(TRAIL_KEY).notes['explica-processos'] === NOTE && files.length === 1, 'nada saiu');
+  }],
+  ['conta: o que muda entre a cópia e a resposta não é apagado, e outra aba ocupada segura tudo sem travar a tela', async () => {
+    const lab = (custom) => ({ corpus: 'proprio', custom });
+    await boot('conta.html', { storage: { ...MINE, [LLM_KEY]: lab('primeiro texto') }, account: people() });
+    await logIn();
+    await guarded('entrar');
+    catchDownloads();
+    await press('leave');
+    await press('leave-copy');
+    await until(() => $('[data-do="sure"]'), 'perguntar do arquivo');
+    localStorage.setItem(LLM_KEY, JSON.stringify(lab('colado depois da cópia')));
+    await press('sure');
+    await until(() => /Algo mudou aqui/.test(text('#account')), 'dizer por que voltou');
+    assert(localStorage.getItem(LLM_KEY).includes('depois da cópia'));
+    // Outra aba está no meio de uma rodada: espera a vez dela, dizendo o que faz.
+    localStorage.setItem(LLM_KEY, JSON.stringify(lab('')));
+    let release;
+    const busy = new Promise((resolve) => (release = resolve));
+    const held = navigator.locks.request('conta:sync', () => busy);
+    await until(() => text('[data-status]') !== undefined && $('[data-do="leave"]'), 'a tela da conta');
+    const page = win();
+    await sleep(100);
+    $('[data-do="leave"]').click();
+    await sleep(900);
+    same(saved(TRAIL_KEY).notes['explica-processos'], NOTE, 'com a tranca de outra aba, nada sai');
+    release();
+    await held;
+    await until(() => /Você saiu/.test(text('#account h2')), 'sair quando chega a vez', 9000);
+    same(localStorage.getItem(TRAIL_KEY), null);
+    same(page, win());
+  }],
+  ['conta: ao sair, o que se acabou de digitar em outra aba sobe antes, e o que não coube em lugar nenhum segura a saída', async () => {
+    await boot('conta.html', { storage: MINE, account: people() });
+    await logIn();
+    await guarded('entrar');
+    const tab = document.createElement('iframe');
+    tab.src = `${BASE}__with/account/index.html`;
+    const opened = new Promise((resolve) => tab.addEventListener('load', resolve, { once: true }));
+    document.getElementById('stage').appendChild(tab);
+    await opened;
+    await until(() => tab.contentDocument.documentElement.dataset.ready === '1', 'a outra aba');
+    await sleep(500);
+    const area = tab.contentDocument.querySelector('[data-note="explica-rag"]');
+    const real = tab.contentWindow.Storage.prototype.setItem;
+    // O navegador recusa gravar naquela aba: o texto só existe na tela dela.
+    tab.contentWindow.Storage.prototype.setItem = () => { throw new DOMException('cheio', 'QuotaExceededError'); };
+    area.value = 'digitado na outra aba';
+    area.dispatchEvent(new (tab.contentWindow.Event)('input', { bubbles: true }));
+    await press('leave');
+    await until(() => /Em outra aba há um texto/.test(text('#account')), 'avisar');
+    assert(saved(TRAIL_KEY), 'nada foi tirado');
+    tab.contentWindow.Storage.prototype.setItem = real;
+    area.value = 'digitado agora mesmo';
+    area.dispatchEvent(new (tab.contentWindow.Event)('input', { bubbles: true }));
+    await idle();
+    $('[data-do="leave"]').click();
+    await until(() => /Você saiu/.test(text('#account h2')), 'sair', 9000);
+    same(JSON.parse(account().users[ME].rows[TRAIL_KEY].text).notes['explica-rag'], 'digitado agora mesmo');
+    tab.remove();
+  }],
+  ['conta: Desfazer de quem saiu não sobra na tela, e quem fica com a sessão encerrada vai para a tela certa', async () => {
+    const other = { v: { path: `${TRAIL_KEY}/notes/explica-rag`, text: 'de quem saiu' } };
+    await boot('conta.html', { storage: { ...MINE, [OTHERS_KEY]: other }, account: people() });
+    await logIn();
+    await guarded('entrar');
+    $('[data-version-drop]').click();
+    await sleep(750);
+    $('[data-version-drop]').click();
+    assert($('.toast-action'));
+    await press('leave');
+    await until(() => /Você saiu/.test(text('#account h2')), 'sair');
+    same($$('.toast-action').length, 0);
+    // Algo por subir, e a sessão acaba com a pergunta aberta.
+    await boot('conta.html', { storage: MINE, account: people() });
+    await logIn();
+    await guarded('entrar');
+    setAccount((s) => (s.fail = 'offline'));
+    localStorage.setItem(TRAIL_KEY, JSON.stringify({ checks: [], notes: { 'explica-processos': 'por subir' } }));
+    await press('leave');
+    await until(() => $('[data-do="stay"]'), 'avisar');
+    await idle();
+    win().localStorage.removeItem('conta:sessao'); // na própria aba, que não recebe aviso do que ela mesma faz
+    $('[data-do="stay"]').click();
+    await until(() => /Entre de novo/.test(text('#account h2')), 'a tela certa');
+    // Uma renovação que ainda estava a caminho não traz a sessão de volta; a de quem entrou em outra aba continua valendo.
+    localStorage.setItem('conta:sessao', '{"access_token":"passe"}');
+    same(dropSession(), 'passe');
+    vault.setItem('conta:sessao', 'atrasada');
+    same(localStorage.getItem('conta:sessao'), null);
+    localStorage.setItem('conta:sessao', 'de outra aba');
+    vault.setItem('conta:sessao', 'renovada');
+    same(localStorage.getItem('conta:sessao'), 'renovada');
+  }],
+  ['conta: abrir uma cópia sem espaço para guardar o que sairia não muda nada; Desfazer não apaga o que chegou no meio', async () => {
+    const open = async (data) => {
+      const input = $('[data-import]');
+      const list = new (win().DataTransfer)();
+      list.items.add(new (win().File)([JSON.stringify({ format: 'caderno-ia', version: 1, data })], 'copia.json', { type: 'application/json' }));
+      input.files = list.files;
+      input.dispatchEvent(new (win().Event)('change', { bubbles: true }));
+    };
+    const copy = { [TRAIL_KEY]: JSON.stringify({ checks: ['entrega-ficha'], notes: { 'explica-processos': 'o da cópia' } }) };
+    await boot('index.html', { storage: MINE, account: people() });
+    await signIn('index.html');
+    const proto = win().Storage.prototype;
+    const real = proto.setItem;
+    proto.setItem = function (key, value) {
+      if (key === OTHERS_KEY) throw new DOMException('cheio', 'QuotaExceededError');
+      real.call(this, key, value);
+    };
+    await open(copy);
+    await until(() => /sem espaço para guardar ao lado/.test(text('#toasts')), 'avisar');
+    same(saved(TRAIL_KEY).notes['explica-processos'], NOTE, 'e nada mudou');
+    proto.setItem = real;
+    await open(copy);
+    await until(() => /Cópia aberta/.test(text('#toasts')), 'abrir');
+    elsewhere(TRAIL_KEY, (s) => (s.notes['explica-rag'] = 'veio do celular no meio'));
+    win().dispatchEvent(new (win().Event)('online'));
+    await until(() => saved(TRAIL_KEY).notes['explica-rag'], 'chegar', 6000);
+    [...$$('.toast-action')].at(-1).click();
+    same(saved(TRAIL_KEY).notes['explica-processos'], NOTE, 'voltou');
+    const kept = Object.values(saved(OTHERS_KEY)).map((v) => v.text);
+    assert(kept.includes('veio do celular no meio'), `o que chegou não some: ${kept}`);
+    assert(!kept.includes('o da cópia'), 'e o que era da cópia não vira novidade');
   }],
   ['conta: pedido de código vencido não prende a pessoa nem deixa o e-mail guardado', async () => {
     for (const at of [Date.now() - 11 * 60000, Date.now() + 36e5]) {
@@ -1982,6 +2163,10 @@ const TESTS = [
     same(saved(TRAIL_KEY).notes['explica-processos'], other, 'as duas trocam de lugar');
     same(Object.values(saved(OTHERS_KEY))[0].text, now, 'e nenhuma se perde');
     const drop = $('[data-version-drop]');
+    // Enter segurado repete o clique, e passaria pela espera.
+    const held = new (win().KeyboardEvent)('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true });
+    drop.dispatchEvent(held);
+    assert(held.defaultPrevented);
     const name = drop.getAttribute('aria-label');
     drop.click();
     drop.click();
@@ -2005,29 +2190,23 @@ const TESTS = [
     const files = catchDownloads();
     await logIn();
     await until(() => $('[data-do="take"]'), 'perguntar');
-    await idle();
-    $('[data-do="take"]').click();
+    await press('take');
     // O navegador não conta se o arquivo saiu. Enquanto a pessoa não disser que o tem, nada é tirado daqui.
     await until(() => $('[data-do="sure"]'), 'perguntar do arquivo');
     assert((await files[0].text()).includes(NOTE), 'o daqui saiu num arquivo');
     same(saved(TRAIL_KEY).notes['explica-processos'], NOTE, 'e ainda está aqui');
-    await idle();
-    $('[data-do="cancel"]').click();
+    await press('cancel');
     await until(() => $('[data-do="take"]'), 'desistir volta à pergunta');
-    await idle();
-    $('[data-do="take"]').click();
+    await press('take');
     await until(() => $('[data-do="sure"]'), 'perguntar de novo');
     // Outra aba escreve depois da cópia: o arquivo já não tem tudo, e a pergunta volta em vez de apagar.
     localStorage.setItem(TRAIL_KEY, JSON.stringify({ checks: [], notes: { 'explica-processos': NOTE, 'explica-rag': 'escrito depois' } }));
-    await idle();
-    $('[data-do="sure"]').click();
+    await press('sure');
     await until(() => $('[data-do="take"]'), 'perguntar outra vez');
     same(saved(TRAIL_KEY).notes['explica-rag'], 'escrito depois');
-    await idle();
-    $('[data-do="take"]').click();
+    await press('take');
     await until(() => $('[data-do="sure"]'), 'a terceira cópia');
-    await idle();
-    $('[data-do="sure"]').click();
+    await press('sure');
     await guarded('ficar com o da conta');
     same(JSON.stringify(saved(TRAIL_KEY).notes), '{}');
     same(saved(TRAIL_KEY).checks.join(), 'entrega-ficha');
@@ -2040,8 +2219,7 @@ const TESTS = [
     await until(() => /caderno de outra conta/.test(text('#account h2')), 'avisar');
     assert(/ainda não foi para a conta/.test(text('.ws-privacy')), 'e que há algo que só existe aqui');
     same(Object.keys(account().users['outra@exemplo.com'].rows).length, 0, 'nada foi para a conta errada');
-    await idle();
-    $('[data-do="back-out"]').click();
+    await press('back-out');
     await until(() => /Você saiu/.test(text('#account h2')), 'sair');
     same(saved(TRAIL_KEY).notes['explica-rag'], 'de quem estava aqui', 'como estava');
     same(text('.nav-account'), 'Entrar de novo', 'o caderno continua sendo da primeira pessoa');
@@ -2053,8 +2231,7 @@ const TESTS = [
     assert(!JSON.stringify(account().users[ME].rows).includes('colado só aqui'), 'o texto colado não sobe');
     setAccount((s) => (s.fail = 'offline'));
     localStorage.setItem(TRAIL_KEY, JSON.stringify({ checks: [], notes: { 'explica-processos': 'mudei sem rede' } }));
-    await idle();
-    $('[data-do="leave"]').click();
+    await press('leave');
     await until(() => /não foram para a conta/.test(text('#account h2')), 'avisar');
     assert(/marcas e explicações/.test(text('#account .rv-lead')), text('#account .rv-lead'));
     await idle();
@@ -2062,23 +2239,19 @@ const TESTS = [
     await until(() => $('[data-status]')?.dataset.state === 'offline', 'voltar');
     same(saved(TRAIL_KEY).notes['explica-processos'], 'mudei sem rede');
     setAccount((s) => (s.fail = ''));
-    await idle();
-    $('[data-do="leave"]').click();
+    await press('leave');
     await until(() => /só existe aqui/.test(text('#account h2')), 'avisar do texto que não vai para a conta');
     // Entre a pergunta e o toque, a rede cai e outra aba escreve: "sair sem ele" era sobre o texto colado, e não sobre isto.
     setAccount((s) => (s.fail = 'offline'));
     localStorage.setItem(TRAIL_KEY, JSON.stringify({ checks: [], notes: { 'explica-processos': 'mudei sem rede', 'explica-rag': 'escrito na outra aba' } }));
-    await idle();
-    $('[data-do="leave-anyway"]').click();
+    await press('leave-anyway');
     await until(() => /não foram para a conta/.test(text('#account h2')), 'não sair');
     same(saved(TRAIL_KEY).notes['explica-rag'], 'escrito na outra aba');
     const files = catchDownloads();
-    await idle();
-    $('[data-do="leave-copy"]').click();
+    await press('leave-copy');
     await until(() => $('[data-do="sure"]'), 'perguntar do arquivo');
     assert((await files[0].text()).includes('colado só aqui') && (await files[0].text()).includes('escrito na outra aba'));
-    await idle();
-    $('[data-do="sure"]').click();
+    await press('sure');
     await until(() => /Você saiu/.test(text('#account h2')), 'sair');
     assert(/está só no arquivo/.test(text('#account')) && !/continua na sua conta/.test(text('#account')), 'não promete o que não foi para lá');
     same(KEYS.filter((k) => localStorage.getItem(k) !== null).join(), 'conta:vez,teste:conta', 'não sobra nada no aparelho, só o número que avisa as outras abas');
@@ -2111,6 +2284,7 @@ const TESTS = [
     type($('#ac-code'), '11111111');
     await sleep(200);
     assert(account().users[ME] && !text('[data-error]'), 'digitar o último número não exclui: é preciso tocar no botão');
+    await sleep(720);
     await submit('erase-now', '11111111');
     await until(() => /não confere/.test(text('[data-error]')), 'código errado não apaga');
     assert(account().users[ME]);
@@ -2189,6 +2363,54 @@ const TESTS = [
     labs.open = true;
     doc().body.click();
     assert(!labs.open, 'clicar fora fecha');
+  }],
+  ['endereço sem .html, como a Cloudflare serve: o menu sabe onde está, e a conta também', async () => {
+    for (const [page, name] of [['', 'Hoje'], ['conta', 'Entrar'], ['revisar', 'Revisão'], ['vectors', 'Vetores e similaridade']]) {
+      await boot(page, { account: null });
+      await ready();
+      same($$('.site-nav [aria-current="page"]').map((a) => a.textContent).join(), name, `/${page}`);
+    }
+    // Um laboratório que não se redesenha sozinho abre de novo quando chega novidade da conta: ele se reconhece pelo nome.
+    await boot('index.html', { storage: MINE, account: people() });
+    await signIn('index.html');
+    elsewhere(CALC_KEY, (s) => Object.assign(s, { completed: ['ver'] }));
+    const twice = new Promise((resolve) => { let n = 0; frame.addEventListener('load', () => ++n === 2 && resolve()); });
+    win().location.href = `${BASE}__with/account/raciocinio`;
+    await Promise.race([twice, sleep(6000).then(() => { throw new Error('não se atualizou'); })]);
+    same(saved(CALC_KEY).completed.join(), 'ver');
+  }],
+  ['endereço antigo: #copia abre a ficha onde se abre a cópia, e depois some do endereço', async () => {
+    await boot('index.html', { hash: '#copia' });
+    await ready();
+    same(doc().activeElement, $('[data-backup] h2'), 'o foco está na ficha');
+    assert($('[data-backup] [data-import]'));
+    same(win().location.hash, '');
+  }],
+  ['casa nova: as proteções valem para tudo, a página de erro se basta, e o que vai ao ar tem tudo que as páginas pedem', async () => {
+    const raw = async (path) => (await fetch(`${BASE.replace(location.origin, `${location.origin}/__raw`)}${path}`)).text();
+    const lines = (await raw('_headers')).split(/\r?\n/).filter((l) => l.trim() && !l.trim().startsWith('#'));
+    same(lines.filter((l) => !/^\s/.test(l)).join(), '/*', 'uma regra só: duas para o mesmo arquivo juntariam os valores com vírgula');
+    const headers = Object.fromEntries(lines.filter((l) => /^\s+[A-Z]/.test(l)).map((l) => l.trim().split(/:\s(.*)/s).slice(0, 2)));
+    same(headers['Content-Security-Policy'], "frame-ancestors 'none'");
+    same(headers['X-Content-Type-Options'], 'nosniff');
+    assert(/max-age=\d{8}/.test(headers['Strict-Transport-Security']));
+    assert(lines.some((l) => l.trim() === '! Access-Control-Allow-Origin'), 'nenhum outro site lê os arquivos daqui');
+    assert(lines.every((l) => l.length < 2000));
+    const lost = new DOMParser().parseFromString(await raw('404.html'), 'text/html');
+    same([...lost.querySelectorAll('[src], link[href], script')].length, 0, 'aparece em qualquer endereço: não pode pedir arquivo nenhum');
+    same(lost.querySelector('a').getAttribute('href'), '/');
+    // A lista do que se publica é escrita à mão: uma pasta nova esquecida só quebraria no ar.
+    const flow = await raw('.github/workflows/tests.yml');
+    const sent = flow.match(/cp -r (.*) _site\//)[1].split(' ');
+    const asked = new Set(['_headers', '404.html']);
+    for (const page of PAGES) {
+      asked.add(page);
+      const doc_ = new DOMParser().parseFromString(await raw(page), 'text/html');
+      for (const el of doc_.querySelectorAll('[src], link[href]')) asked.add((el.getAttribute('src') ?? el.getAttribute('href')).split('/')[0]);
+    }
+    for (const path of asked) assert(sent.includes(path) || (path.endsWith('.html') && sent.includes('*.html')), `${path} não vai para o ar`);
+    for (const path of ['tests', 'supabase', 'docs', '.claude', 'CLAUDE.md']) assert(!sent.some((s) => s.startsWith(path)), `${path} não é do site`);
+    assert(/needs: \[testes, banco\]/.test(flow) && /refs\/heads\/main/.test(flow), 'só com as duas provas verdes, e só do ramo principal');
   }],
   ['sessão: um só botão cheio, na ordem aquecer, revisar, próximo passo, explicar', async () => {
     await boot('index.html', { storage: STARTED });

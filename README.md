@@ -142,9 +142,13 @@ Depois abra http://localhost:5173.
 
 Se o navegador mostrar uma versão antiga depois de você editar um arquivo, force a recarga com `Ctrl+Shift+R`.
 
-## Publicar no GitHub Pages
+## Publicar
 
-Não há etapa de build. No repositório, vá em **Settings → Pages**, escolha **Deploy from a branch**, a branch `main` e a pasta `/ (root)`. O site fica em `https://SEU-USUARIO.github.io/NOME-DO-REPOSITORIO/`.
+Não há etapa de build: o site é a cópia dos arquivos. Cada `push` no ramo `main` roda os testes e a prova do banco no GitHub Actions e, só se tudo passar, entrega os arquivos do site ao ramo `publicado` ([`.github/workflows/tests.yml`](.github/workflows/tests.yml)). Uma hospedagem de arquivos estáticos ligada a esse ramo o põe no ar.
+
+Na Cloudflare Pages: **Workers e Pages → Criar → Pages → Conectar ao Git**, escolha o repositório, o ramo de produção `publicado`, nenhum comando de build e a pasta de saída `/`. As proteções que uma página não consegue declarar sozinha estão em [`_headers`](_headers). A conta pede uma hospedagem que aceite isso: o GitHub Pages [não é para sites em que se envia algo sensível](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits) e não deixa configurar cabeçalhos.
+
+Quem publicar uma cópia deste projeto precisa do próprio banco: o endereço e a chave pública ficam em `js/platform/sync/session.js`, e o endereço também na política de cada página.
 
 ## Formato do arquivo de modelo
 

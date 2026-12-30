@@ -1,0 +1,15 @@
+# Lido pela Cloudflare Pages; os outros servidores ignoram. A política de conteúdo de cada página está na própria página: aqui
+# fica o que uma página não consegue dizer de si mesma.
+
+/*
+  # Ninguém põe o caderno dentro de outro site, para enganar quem digita o código.
+  Content-Security-Policy: frame-ancestors 'none'
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  # Só com cadeado, por um ano, mesmo se alguém digitar o endereço sem https.
+  Strict-Transport-Security: max-age=31536000
+  Referrer-Policy: strict-origin-when-cross-origin
+  Cross-Origin-Opener-Policy: same-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+  # A Cloudflare deixa qualquer site ler os arquivos daqui. Não há por quê.
+  ! Access-Control-Allow-Origin

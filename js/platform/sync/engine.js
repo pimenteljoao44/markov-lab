@@ -4,7 +4,7 @@
 import { SYNCED, FORMAT, agreed, outgoing, incoming, merge, isBlank } from './merge.js';
 import { OTHERS_KEY } from '../progress.js';
 import { SYNC_KEY } from './account.js';
-import { otherId, setAside } from './others.js';
+import { canon, otherId, setAside } from './others.js';
 import { dayKey } from '../review.js';
 
 export { SYNC_KEY };
@@ -57,7 +57,7 @@ export function createSync({ storage, remote, clock = Date.now, patience = PATIE
    * tudo parecer apagado de propósito. Sem base, os dois lados se juntam como no primeiro encontro, e nada se perde.
    */
   const forget = (key) => note(key, (s) => {
-    Object.assign(s, { rev: 0, base: null, sent: [], forgot: false });
+    Object.assign(s, { rev: 0, base: null, sent: [], forgot: null });
   });
   const answered = (promise) => {
     let timer;
@@ -80,10 +80,14 @@ export function createSync({ storage, remote, clock = Date.now, patience = PATIE
     const mine = next !== undefined && st.sent.find((push) => push.id === next);
     if (mine) return mine.text;
     if (next !== undefined && !st.forgot) return st.base;
-    return st.base === null ? null : agreed(key, [st.base, ...st.sent.map((push) => push.text)]);
+    return st.base === null ? null : agreed(key, [st.base, ...st.sent.map((push) => push.text), ...(st.forgot ? [st.forgot] : [])]);
   }
 
-  async function settle(key, rowOf, report) {
+  /**
+   * Deixa uma chave igual dos dois lados. `adding`, só para as versões guardadas: sobe as novas sem tirar da conta as que daqui
+   * já saíram. A que foi posta no campo só pode sair da conta depois que o campo subir.
+   */
+  async function settle(key, rowOf, report, adding = false) {
     let row = rowOf(key);
     for (let i = 0; i < TRIES; i++) {
       if (row?.format > FORMAT) throw new OldVersion();
@@ -107,25 +111,27 @@ export function createSync({ storage, remote, clock = Date.now, patience = PATIE
       report.aside.push(...result.others.map(otherId));
       // Só agora a base anda. Se a página fechar antes desta linha, a mesma junção acontece de novo e dá o mesmo.
       const rev = row?.rev ?? st.rev;
-      const done = result.text === theirs;
+      const text = adding && theirs ? canon({ ...JSON.parse(theirs), ...JSON.parse(result.text) }) : result.text;
+      // Os envios sem resposta só deixam de importar quando a conta anda. Antes disso, um deles ainda pode chegar. E a base anda
+      // antes de qualquer espera: se a rede cair agora, o que a pessoa fizer em seguida não pode parecer que veio de antes.
+      note(key, (s) => Object.assign(s, { base: theirs, rev, ...(row ? { sent: [], forgot: null } : { sent: s.sent ?? [] }) }));
+      if (text === theirs) return;
       // O texto que perdeu a vez sobe antes da chave que o tirou do campo. Ao contrário, quem parasse no meio deixaria a conta e
       // os outros aparelhos sem ele. Se ele não coube, segue: a tela já diz o que fazer, e segurar tudo não ajudaria.
-      if (!done && key !== OTHERS_KEY && !report.refused.some((x) => x.key === OTHERS_KEY)) await settle(OTHERS_KEY, rowOf, report);
+      if (key !== OTHERS_KEY && !report.refused.some((x) => x.key === OTHERS_KEY)) await settle(OTHERS_KEY, rowOf, report, true);
       let id;
       note(key, (s) => {
-        // Os envios sem resposta só deixam de importar quando a conta anda. Antes disso, um deles ainda pode chegar.
-        Object.assign(s, { base: theirs, rev, ...(row ? { sent: [], forgot: false } : { sent: s.sent ?? [] }) });
-        if (done) return;
-        id = s.sent.find((push) => push.text === result.text)?.id;
+        id = s.sent.find((push) => push.text === text)?.id;
         if (id) return;
-        s.sent = [...s.sent, { id: (id = tag()), text: result.text }];
-        if (s.sent.length > UNANSWERED) Object.assign(s, { sent: s.sent.slice(-UNANSWERED), forgot: true });
+        s.sent.push({ id: (id = tag()), text });
+        if (s.sent.length <= UNANSWERED) return;
+        const oldest = s.sent.shift().text; // dos que não cabem mais, fica o que têm em comum: esquecê-los viraria uma certeza falsa
+        s.forgot = s.forgot ? agreed(key, [s.forgot, oldest]) : oldest;
       });
-      if (done) return;
-      const reply = await answered(remote.push({ key, text: result.text, rev, format: FORMAT, id, epoch: read().epoch }));
+      const reply = await answered(remote.push({ key, text, rev, format: FORMAT, id, epoch: read().epoch }));
       if (reply.ok) {
         return note(key, (s) => {
-          if (reply.rev > s.rev) Object.assign(s, { base: result.text, rev: reply.rev, sent: [], forgot: false });
+          if (reply.rev > s.rev) Object.assign(s, { base: text, rev: reply.rev, sent: [], forgot: null });
         });
       }
       if (reply.reason === 'epoch') throw new Error('a conta foi esvaziada ou restaurada no meio da conversa');
@@ -177,7 +183,9 @@ export function createSync({ storage, remote, clock = Date.now, patience = PATIE
     const failures = [];
     for (const key of SYNCED) {
       try {
-        await settle(key, rowOf, report);
+        // As versões guardadas vêm por último. Se alguma parte não subiu, o que saiu delas espera: pode ser o texto que está lá.
+        const missing = failures.length || [...report.waiting, ...report.refused.map((x) => x.key)].some((x) => x !== OTHERS_KEY);
+        await settle(key, rowOf, report, key === OTHERS_KEY && Boolean(missing));
       } catch (error) {
         failures.push(error);
         // Uma parte que falha não segura as outras. Duas seguidas já são a rede, e insistir em vinte só gastaria tempo.
@@ -216,7 +224,7 @@ export function createSync({ storage, remote, clock = Date.now, patience = PATIE
         const local = storage.getItem(key);
         const mine = outgoing(key, local, { today: today() });
         const result = merge(key, { mine, theirs: row.text }, { newer: 'mine', today: today() });
-        setAside(result.others, storage); // antes de gravar por cima
+        setAside(result.others, storage, false); // antes de gravar por cima
         report.aside.push(...result.others.map(otherId));
         if (result.text === null || result.text === mine) continue;
         storage.setItem(key, incoming(key, result.text, local));

@@ -13,7 +13,7 @@ export function canon(v) {
 
 /** Só o que tem forma de versão guardada. `whole`: não é texto, é um modelo ou uma folha inteira, em JSON. */
 export const readOthers = (raw) =>
-  Object.fromEntries(Object.entries(isMap(raw) ? raw : {}).filter(([, x]) => isMap(x) && typeof x.path === 'string' && typeof x.text === 'string').map(([id, x]) => [id, { path: x.path, text: x.text, ...(x.whole === true && { whole: true }) }]));
+  Object.fromEntries(Object.entries(isMap(raw) ? raw : {}).filter(([, x]) => isMap(x) && typeof x.path === 'string' && typeof x.text === 'string').map(([id, x]) => [id, { path: x.path, text: x.text, ...(x.whole === true && { whole: true }), ...(Number.isInteger(x.again) && { again: x.again }) }]));
 
 export function loadOthers(storage = localStorage) {
   try {
@@ -30,11 +30,21 @@ export function otherId({ path, text }) {
   return `${path}#${h.toString(36)}${text.length.toString(36)}`;
 }
 
-/** Guarda as versões. Deixa a falha de gravação subir: quem chama não pode gravar por cima do que não conseguiu guardar. */
-export function setAside(others, storage = localStorage) {
+/**
+ * Guarda as versões. Deixa a falha de gravação subir: quem chama não pode gravar por cima do que não conseguiu guardar.
+ *
+ * A que já esperava e perdeu a vez de novo ganha uma marca (`again`). Sem ela, pareceria igual à de antes, e o aparelho que a
+ * tirou da lista, por tê-la posto no campo, a tiraria daqui também: do único lugar em que ainda está. Recuperar um dia não é
+ * perder a vez (`lost` falso): repetir não pode mudar nada.
+ */
+export function setAside(others, storage = localStorage, lost = true) {
   if (!others.length) return;
   const kept = loadOthers(storage);
-  for (const other of others) kept[otherId(other)] = other;
+  for (const other of others) {
+    const id = otherId(other);
+    if (!kept[id]) kept[id] = other;
+    else if (lost) kept[id] = { ...other, again: (kept[id].again ?? 0) + 1 };
+  }
   storage.setItem(OTHERS_KEY, JSON.stringify(kept));
 }
 

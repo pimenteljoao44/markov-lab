@@ -62,23 +62,25 @@ export function waiting(path, storage = localStorage) {
 
 /**
  * Abrir uma cópia, para quem tem conta, troca o caderno em todos os aparelhos. O texto e o modelo que a cópia tirou ou trocou
- * ficam esperando ao lado, em vez de sumir de um aparelho em que ninguém abriu nada. Devolve quantos foram.
+ * ficam esperando ao lado, em vez de sumir de um aparelho em que ninguém abriu nada. Devolve quantos foram. `except`: outro
+ * caderno, cujo conteúdo não é novidade para ninguém e não precisa ser guardado.
  */
-export function keepReplaced(before, storage = localStorage) {
+export function keepReplaced(before, storage = localStorage, except = {}) {
   const lost = [];
+  const known = { getItem: (key) => except[key] ?? null };
   const compare = (path, was, whole = false) => {
     const text = whole ? canon(was) : was;
     const now = current({ path, whole }, storage);
-    if (typeof text === 'string' && text.trim() && (whole ? now !== text : !(now ?? '').includes(text))) lost.push({ path, text, ...(whole && { whole }) });
+    if (typeof text === 'string' && text.trim() && (whole ? now !== text : !(now ?? '').includes(text)) && current({ path, whole }, known) !== text) lost.push({ path, text, ...(whole && { whole }) });
   };
   const was = (key) => parse(before[key] ?? null) ?? {};
   for (const [id, text] of Object.entries(was(TRAIL_KEY).notes ?? {})) compare(`${TRAIL_KEY}/notes/${id}`, text);
   for (const [id, doc] of Object.entries(was(WORK_KEY).docs ?? {})) for (const [field, text] of Object.entries(doc ?? {})) compare(`${WORK_KEY}/docs/${id}/${field}`, text);
   if (was(SHEET_KEY).touched) compare(`${SHEET_KEY}/folha`, was(SHEET_KEY), true);
   for (const [n, chain] of Object.entries(was(MARKOV_KEY).chains ?? {})) if (isMap(chain)) compare(`${MARKOV_KEY}/chains/${n}`, chain, true);
-  const known = lost.filter((v) => placeOf(v.path));
-  setAside(known, storage);
-  return known.length;
+  const ours = lost.filter((v) => placeOf(v.path));
+  setAside(ours, storage);
+  return ours.length;
 }
 
 function drop(id, storage) {
@@ -177,6 +179,7 @@ function confirmDrop(button) {
  * `after(o que se fez, caminho)`, depois, para ela devolver o foco ao campo.
  */
 export function onVersions(root, { before = () => {}, after = () => {} } = {}) {
+  root.addEventListener('keydown', (e) => e.repeat && e.key === 'Enter' && e.target.closest('[data-version-drop]') && e.preventDefault());
   root.addEventListener('click', (e) => {
     const id = e.target.closest('[data-version]')?.dataset.version;
     const version = id && loadOthers()[id];

@@ -1,6 +1,7 @@
 // A tela da conta: entrar com o código, saber se está tudo guardado, recuperar um dia, sair e excluir.
 // Uma coisa por vez: cada situação é uma vista inteira, que diz onde a pessoa está e o que fazer agora.
 import { escapeHtml } from '../../util.js';
+import { dismissActionToasts } from '../../components/Toast.js';
 import { saveFile, apart } from '../homeScreen.js';
 import { clearDevice, exportAll, OTHERS_KEY } from '../progress.js';
 import { dayKey, daysBetween } from '../review.js';
@@ -16,6 +17,9 @@ import { onVersions, versionHtml, waiting } from './versions.js';
 const CODE = 8; // algarismos
 const VALID = 10 * 60000; // quanto o código vale
 const AGAIN = 60000; // quanto o servidor faz esperar para mandar outro
+const READ = 700; // o segundo Enter de quem apertou duas vezes não é a resposta de uma pergunta que ainda nem foi lida
+/** O que não tem volta, ou começa algo sem volta. */
+const SERIOUS = ['sure', 'take', 'remove', 'leave', 'leave-copy', 'leave-anyway', 'erase', 'erase-now', 'detach'];
 
 const WHY = {
   email: ['Esse e-mail parece incompleto.', 'Confira se tem o @ e o final, como em nome@exemplo.com.'],
@@ -26,12 +30,13 @@ const WHY = {
   down: ['A conta não respondeu direito.', 'O problema é do outro lado. Tente daqui a pouco: o caderno continua funcionando.'],
   ended: ['A sua sessão acabou.', 'Entre de novo com o seu e-mail. O caderno deste aparelho não mudou.'],
   full: ['O navegador está sem espaço.', 'Nada se perdeu. Libere espaço neste aparelho e tente de novo.'],
+  elsewhere: ['Outra aba do caderno está ocupada.', 'Nada foi tirado daqui. Feche as outras abas do caderno e tente de novo.'],
   erasing: ['Não deu para saber se a conta foi excluída.', 'A conexão caiu bem na hora. Quando ela voltar, tente excluir de novo: se já foi, a tela vai pedir para entrar.'],
 };
 function reasonOf(error) {
   if (error instanceof AccountError) return error.reason;
   if (error instanceof SignedOut) return 'ended';
-  return error.name === 'QuotaExceededError' ? 'full' : 'offline';
+  return { QuotaExceededError: 'full', AbortError: 'elsewhere', TimeoutError: 'elsewhere' }[error.name] ?? 'offline';
 }
 const FILE = 'caderno-de-ia.json';
 
@@ -130,6 +135,9 @@ export class AccountPage {
     this.view = view;
     this.data = data;
     this.el.innerHTML = this[`${view}Html`](data);
+    this.shownAt = performance.now();
+    if (this.notice) this.el.querySelector('h2').insertAdjacentHTML('afterend', `<p class="ac-error" role="alert">${this.notice}</p>`);
+    this.notice = '';
     if (view === 'code' || view === 'erase') this.countdown();
     this.showStatus();
     this.renderVersions();
@@ -270,7 +278,7 @@ export class AccountPage {
       <h2 class="rv-done" tabindex="-1">Um texto só existe aqui</h2>
       <p class="rv-lead">Tudo que vai para a conta já está lá. O texto que você colou no laboratório de LLM não vai, e sai deste aparelho junto com o resto.</p>
       <div class="ac-choices">
-        <button type="button" class="btn btn-primary btn-flat" data-do="leave-anyway" data-first>Sair sem ele</button>
+        <button type="button" class="btn btn-primary btn-flat" data-do="leave-anyway">Sair sem ele</button>
         <button type="button" class="btn" data-do="leave-copy">Baixar uma cópia e sair</button>
         <button type="button" class="btn btn-quiet" data-do="stay">Continuar na conta</button>
       </div>
@@ -284,7 +292,7 @@ export class AccountPage {
       <p class="rv-lead">Procure por <b>${FILE}</b> na pasta de downloads, ou onde você escolheu guardar. No próximo passo o caderno sai deste aparelho, e não tem volta.</p>
       <p class="ac-note"><b>Computador emprestado?</b> O arquivo ficou nele: leve com você e apague daqui.</p>
       <div class="ac-choices">
-        <button type="button" class="btn btn-primary btn-flat" data-do="sure" data-first>Tenho o arquivo, pode tirar daqui</button>
+        <button type="button" class="btn btn-primary btn-flat" data-do="sure">Tenho o arquivo, pode tirar daqui</button>
         <button type="button" class="btn" data-do="download">Baixar de novo</button>
         <button type="button" class="btn btn-quiet" data-do="cancel">Desistir</button>
       </div>
@@ -414,6 +422,7 @@ export class AccountPage {
   }
 
   act(name, button) {
+    if (this.view !== 'in' && SERIOUS.includes(name) && performance.now() - this.shownAt < READ) return;
     const actions = {
       send: () => this.send(this.el.querySelector('[name="email"]').value.trim()),
       resend: () => this.send(this.email),
@@ -449,7 +458,7 @@ export class AccountPage {
       export: () => this.export((where) => (this.el.querySelector('[data-exported]').textContent = `Arquivo ${FILE}, ${where}.`)),
       leave: () => this.leave(),
       'leave-copy': () => this.download(() => this.finishLeave()),
-      'leave-anyway': () => this.finishLeave(),
+      'leave-anyway': () => this.finishLeave({ without: true }),
       sure: () => this.next(),
       download: () => this.download(this.next),
       cancel: () => {
@@ -458,7 +467,8 @@ export class AccountPage {
       },
       stay: () => {
         localStorage.removeItem(REQUEST_KEY);
-        this.show('in');
+        this.copied = null;
+        return this.open(); // a sessão pode ter acabado enquanto a pergunta estava na tela
       },
       erase: () => this.askErase(),
       'erase-now': () => this.eraseNow(),
@@ -556,29 +566,48 @@ export class AccountPage {
     });
   }
 
+  /** Tudo que está aqui está no arquivo que a pessoa disse ter? Vale para qualquer situação da conta. */
+  inFile() {
+    return Boolean(this.copied) && this.copied === JSON.stringify(exportAll().data);
+  }
+  /**
+   * Tudo que está aqui está na conta? Só quem está dentro pode dizer isso: se ela foi excluída em outro aparelho, estar igual à
+   * última conversa não quer dizer mais nada, e este pode ser o único caderno que restou.
+   */
+  inAccount(without) {
+    return accountState() === 'in' && this.left()?.length === 0 && (without || !pasted());
+  }
+
   /**
    * O único caminho que tira o caderno do aparelho. Confere na hora, com a tranca, que tudo está na conta ou no arquivo que a
    * pessoa disse ter: entre a pergunta e o toque, outra aba pode ter escrito mais. `clear` não espera nada, então fechar a
-   * página no meio não deixa metade para trás.
+   * página no meio não deixa metade para trás. Devolve se tirou; se não, a tela já diz por quê.
    */
-  async wipe(clear) {
+  async wipe(clear, { without = false } = {}) {
     stop();
-    await askEveryTab();
-    const done = await alone(() => {
-      if (this.copied !== JSON.stringify(exportAll().data) && this.left()?.length !== 0) return false;
-      const before = Object.keys(exportAll().data);
-      clear();
-      announce(before);
-      return true;
-    });
+    this.show('wait', { text: 'Tirando o caderno daqui' });
+    let done = false;
+    try {
+      if (await askEveryTab()) {
+        done = await alone(() => {
+          if (!this.inFile() && !this.inAccount(without)) return false;
+          const before = Object.keys(exportAll().data);
+          dismissActionToasts(); // um "Desfazer" esquecido na tela traria de volta um texto de quem já saiu
+          clear();
+          announce(before);
+          return true;
+        });
+        if (!done) this.notice = '<b>Algo mudou aqui depois da sua resposta.</b> Nada foi tirado. Confira e responda de novo.';
+      } else this.notice = '<b>Em outra aba há um texto que o navegador não conseguiu guardar.</b> Copie-o antes de tirar o caderno daqui.';
+    } catch (error) {
+      this.notice = `<b>${WHY[reasonOf(error)][0]}</b> ${WHY[reasonOf(error)][1]}`;
+    }
     this.copied = null;
     if (done) return true;
-    if (accountState() !== 'in') {
-      setTimeout(() => this.open()); // a pergunta de antes, com o que há agora
-      return false;
-    }
     start();
-    this.show('leaving', { parts: partsOf(this.left() ?? []) });
+    const left = this.left();
+    if (accountState() === 'in' && left?.length !== 0) this.show('leaving', { parts: partsOf(left ?? []) });
+    else setTimeout(() => this.open()); // depois que esta ação terminar
     return false;
   }
 
@@ -611,8 +640,12 @@ export class AccountPage {
   }
 
   async leave() {
-    await askEveryTab();
+    if (!(await askEveryTab())) {
+      this.notice = '<b>Em outra aba há um texto que o navegador não conseguiu guardar.</b> Copie-o antes de sair.';
+      return this.show('in');
+    }
     await round();
+    if (accountState() !== 'in') return this.open(); // a sessão acabou, ou a conta foi excluída em outro lugar: a pergunta é outra
     const left = this.left();
     // Sem internet, mas com tudo daqui já na conta, não há o que esperar.
     if (left?.length !== 0) return this.show('leaving', { parts: partsOf(left ?? []), again: this.view === 'leaving' });
@@ -620,19 +653,25 @@ export class AccountPage {
     await this.finishLeave();
   }
 
-  async finishLeave() {
-    const unsent = this.left()?.length !== 0;
-    const copied = Boolean(this.copied);
-    const sure = accountState() === 'in' && !unsent; // só então se sabe que a conta tem tudo
+  async finishLeave(options) {
+    const inside = accountState() === 'in';
+    const inAccount = this.inAccount(true);
+    const checked = this.status.state === 'ok';
+    const copied = this.inFile();
     let token;
     const done = await this.wipe(() => {
       token = dropSession();
       clearDevice();
       localStorage.removeItem(SYNC_KEY);
-    });
+    }, options);
     if (!done) return;
     tellServer(token);
-    this.gone('Você saiu', `O caderno não está mais neste aparelho. ${sure ? `Ele continua na sua conta, esperando por você.${copied ? ` O arquivo ${FILE} tem uma cópia.` : ''}` : `O que não tinha ido para a conta está só no arquivo ${FILE}: guarde-o.`}`);
+    const where = inAccount
+      ? `${checked ? 'Ele continua na sua conta, esperando por você.' : 'Estava tudo na sua conta na última vez que deu para conferir.'}${copied ? ` O arquivo ${FILE} tem uma cópia.` : ''}`
+      : inside
+      ? `O que não tinha ido para a conta está só no arquivo ${FILE}: guarde-o.`
+      : `Ele está no arquivo ${FILE}: guarde-o, porque pode ser o único exemplar.`;
+    this.gone('Você saiu', `O caderno não está mais neste aparelho. ${where}`);
   }
 
   gone(title, text) {
@@ -661,10 +700,8 @@ export class AccountPage {
       return this.error('erasing');
     }
     stop();
-    await alone(() => {
-      dropSession();
-      localStorage.removeItem(SYNC_KEY);
-    });
+    dropSession(); // sem esperar outra aba: a conta já não existe, e o caderno daqui não muda
+    localStorage.removeItem(SYNC_KEY);
     this.gone('Conta excluída', 'Nada seu ficou nela. O caderno deste aparelho continua aqui, como estava.');
   }
 }

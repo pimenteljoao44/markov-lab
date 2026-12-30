@@ -251,6 +251,9 @@ function act(storage, rand, today, words, justNotes = false) {
     () => { const s = JSON.parse(storage.getItem('markovlab:course')) ?? { done: [] }; const id = pickOf(rand, ['a1', 'a2']); storage.setItem('markovlab:course', JSON.stringify({ done: s.done.includes(id) ? s.done.filter((x) => x !== id) : [...s.done, id] })); },
     () => { const key = pickOf(rand, ['llmlab:caderno', 'vectorlab:caderno', 'gradlab:caderno']); const s = JSON.parse(storage.getItem(key)) ?? { seen: [] }; storage.setItem(key, JSON.stringify({ seen: [...new Set([...s.seen, pickOf(rand, ['c1', 'c2'])])] })); },
     () => { const [make, story] = pickOf(rand, [[(x) => desk.create(x), desk], [createRagStore, rag], [createGuardStore, guard]]); const s = make(storage); s.update((x) => (rand() < 0.1 ? story.restart(x) : story.advance(x))); s.save(); },
+    // Escolher a outra versão troca as duas de lugar. Descartar é tirar de propósito.
+    () => { const v = pickOf(rand, waiting(null, storage).concat(null)); if (v && swap(v.id, storage)) { words.touched?.add(v.path.split('/').pop()); for (const w of v.text.match(/p\d+\./g) ?? []) words.unlisted?.(w); } },
+    () => { const v = pickOf(rand, waiting(null, storage).concat(null)); if (v && !v.whole) { for (const w of v.text.split(' ')) if (w) words.removed.add(w); discard(v.id, storage); } },
     () => void createEnvelopeStore(storage, Math.floor(rand() * 1e9)).save(), // só abrir a página
     () => void createVectorStore(storage).save(),
     () => void createGradientStore(storage).save(),
@@ -434,7 +437,7 @@ async function crowd({ runs, steps, loss, late, justNotes }) {
     for (let i = 0; i < steps; i++) {
       now += 3e5 * (1 + Math.floor(rand() * 40));
       const d = pickOf(rand, devices);
-      act(d.storage, rand, dayKey(new Date(now)), { all: words.all, removed: { add: (w) => (words.removed.add(w), d.gone.add(w)) }, touched: d.touched }, justNotes);
+      act(d.storage, rand, dayKey(new Date(now)), { all: words.all, removed: { add: (w) => (words.removed.add(w), d.gone.add(w)) }, touched: d.touched, unlisted: (w) => d.gone.add(w) }, justNotes);
       if (rand() < (justNotes ? 0.6 : 0.15)) server.past.set(server.past.size, texts(server.rows.values()));
       if (rand() < (justNotes ? 0.3 : 0.16) && server.past.size) {
         // Quem apagou sem querer volta ao dia de logo antes: é o caso em que a conta torna a ser o que o outro aparelho lembra.
@@ -482,7 +485,7 @@ async function crowd({ runs, steps, loss, late, justNotes }) {
 t('três aparelhos em qualquer ordem terminam iguais, e nada escrito some sem ter sido trocado ou apagado', async () => {
   const n = await crowd({ runs: seeds(200, 5), steps: 70, loss: 0.2, late: 0.08 });
   // Contra o banco são poucas histórias, e um mínimo alto reprovaria por acaso: lá basta não ser vazio.
-  assert(real ? n.recovered > 0 : n.recovered > 200 && n.revived > 50 && n.conflicts > 150 && n.wholes > 150, `${JSON.stringify(n)}: o sorteio não está provando nada`);
+  assert(real ? n.recovered > 0 : n.recovered > 200 && n.revived > 50 && n.conflicts > 100 && n.wholes > 150, `${JSON.stringify(n)}: o sorteio não está provando nada`);
 });
 t('só escrevendo, apagando e recuperando, com a rede ruim: o que se recuperou continua lá', async () => {
   const n = await crowd({ runs: 300, steps: 40, loss: 0.15, late: 0.08, justNotes: true });
@@ -1125,6 +1128,21 @@ t('vários envios sem resposta: vale o que a pessoa vê, chegue qual chegar', as
   await late(['', '1', '2', '3', '4']);
   await late(['x', '1', '2', '3', '4', '5', ''], -1);
   await late(['', '1', '2', '3', '4', '5', '6']); // mais do que se guarda: esquecer um não pode virar certeza
+  // O mesmo, com o texto já refeito e os outros envios mexendo em outro campo: o que se esqueceu ainda conta.
+  const [y] = await pair({ [TRAIL_KEY]: { checks: [], notes: { x: GOOD } } });
+  const net = y.server.net(() => 1, 0);
+  const sent = [];
+  const slow = createSync({ storage: y.storage, remote: { ...net, push: async (row) => { sent.push(row); throw new TypeError('sem rede: demorou'); } }, clock: () => Date.parse(`${T}T12:00:00`) });
+  note(y, 'x', '');
+  await fails(slow.run());
+  note(y, 'x', GOOD);
+  for (let i = 0; i < 6; i++) {
+    note(y, 'z', `outra coisa ${i}`);
+    await fails(slow.run());
+  }
+  await net.push(sent[0]);
+  await y.sync.run();
+  same(read(y).x, GOOD);
   const repeated = await late(['', 'igual', 'igual', 'igual', 'igual', 'igual', 'igual']);
   same(new Set(repeated.filter((row) => row.key === TRAIL_KEY && row.text.includes('igual')).map((row) => row.id)).size, 1, 'o mesmo texto leva a mesma etiqueta');
   same(new Set(Array.from({ length: 20000 }, tag)).size, 20000, 'etiquetas que se repetissem trocariam um aparelho por outro');
@@ -1150,6 +1168,62 @@ t('um envio de antes de a conta ser esvaziada não entra na conta nova', async (
   assert(/esvaziada/.test((await fails(middle.run())).message));
   await x.sync.run();
   same(JSON.parse(x.server.rows.get(TRAIL_KEY).text).notes.x, 'mais um');
+});
+t('escolher a outra versão e sumir antes de o campo subir não tira o texto de lugar nenhum', async () => {
+  const [one, two] = await pair({ [TRAIL_KEY]: { checks: [], notes: { 'explica-rag': 'comum' } } });
+  note(two, 'explica-rag', 'UMA HORA NO NOTEBOOK');
+  await two.sync.run();
+  note(one, 'explica-rag', 'frase no celular');
+  for (const x of [one, two]) await x.sync.run();
+  // No celular, a pessoa escolhe a do notebook. O aparelho para depois de cada quantidade possível de envios.
+  const field = `${TRAIL_KEY}/notes/explica-rag`;
+  const [mine] = waiting(field, one.storage);
+  assert(mine, 'há uma versão esperando');
+  assert(swap(mine.id, one.storage));
+  const net = one.server.net(() => 1, 0);
+  for (let life = 0; life < 4; life++) {
+    let left = life;
+    const dying = createSync({ storage: one.storage, remote: { ...net, push: async (row) => { if (left-- <= 0) throw new TypeError('sem rede: sumiu'); return net.push(row); } }, clock: () => Date.parse(`${T}T12:00:00`) });
+    await tryRun(dying);
+    await two.sync.run();
+    for (const text of ['UMA HORA NO NOTEBOOK', 'frase no celular']) {
+      const there = `${read(two)['explica-rag']} | ${Object.values(loadOthers(two.storage)).map((v) => v.text)}`;
+      assert(there.includes(text), `depois de ${life} envios, no notebook: ${there}`);
+    }
+  }
+  // Só o campo não sobe, e o resto da rede funciona: a retirada também espera por ele.
+  const [three, four] = await pair({ [TRAIL_KEY]: { checks: [], notes: { 'explica-rag': 'no campo' } }, [OTHERS_KEY]: { v: { path: field, text: 'ao lado' } } });
+  assert(swap(waiting(field, three.storage)[0].id, three.storage));
+  const net3 = three.server.net(() => 1, 0);
+  await fails(createSync({ storage: three.storage, remote: { ...net3, push: async (row) => { if (row.key === TRAIL_KEY) throw new Error('só o campo'); return net3.push(row); } }, clock: () => Date.parse(`${T}T12:00:00`) }).run());
+  await four.sync.run();
+  assert(Object.values(loadOthers(four.storage)).some((v) => v.text === 'ao lado'), 'a escolhida continua na lista do outro');
+  for (const x of [one, two, three, four]) await x.sync.run();
+  for (const x of [one, four]) await x.sync.run();
+  same(read(two)['explica-rag'], read(one)['explica-rag']);
+  same(waiting(field, two.storage).length, 1, 'e no fim só a outra espera');
+  same(`${read(four)['explica-rag']}|${waiting(field, four.storage).map((v) => v.text)}`, 'ao lado|no campo');
+});
+t('com a busca passando e o envio falhando, o que se faz em seguida vale', async () => {
+  const [one, two] = await pair({ [TRAIL_KEY]: { checks: [], notes: { a: 'comum' } } });
+  const trail = loadTrail(two.storage);
+  trail.checks.add('m');
+  trail.notes = { a: 'de lá', b: 'chegou agora' };
+  saveTrail(trail, two.storage);
+  await two.sync.run();
+  note(one, 'a', 'daqui');
+  const deaf = createSync({ storage: one.storage, remote: { ...one.server.net(() => 1, 0), push: async () => { throw new TypeError('sem rede'); } }, clock: () => Date.parse(`${T}T12:00:00`) });
+  await fails(deaf.run());
+  // Chegaram uma marca, um texto e uma versão. A pessoa tira os três.
+  const now = loadTrail(one.storage);
+  same([...now.checks].join(), 'm');
+  now.checks.delete('m');
+  now.notes.b = '';
+  saveTrail(now, one.storage);
+  discard(Object.keys(loadOthers(one.storage))[0], one.storage);
+  await fails(deaf.run());
+  await one.sync.run();
+  same(`${[...loadTrail(one.storage).checks]}|${read(one).b || ''}|${Object.keys(loadOthers(one.storage)).length}`, '||0');
 });
 t('uma parte que falha não segura as outras', async () => {
   const x = setup({ [TRAIL_KEY]: { checks: ['a'], notes: {} }, [WORK_KEY]: { rubric: {}, docs: { f: { u: 'entrega' } } } });

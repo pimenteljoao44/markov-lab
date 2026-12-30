@@ -3,7 +3,7 @@
 import { SYNCED } from './merge.js';
 import { createSync, OldVersion } from './engine.js';
 import { createRemote, SignedOut } from './client.js';
-import { accountState, announce, askToSave, SESSION_KEY } from './account.js';
+import { accountState, announce, askToSave, pageName, SESSION_KEY } from './account.js';
 import { call } from './session.js';
 import { LABS } from '../labs.js';
 
@@ -15,8 +15,8 @@ const RETURN = 5000; // voltar à aba logo depois de sair não é motivo para pe
 
 /** Páginas que não redesenham sozinhas o que chega para estas chaves. As outras escutam o aviso de outra aba. */
 const STILL = ['raciocinio', 'llm', 'vetores', 'gradiente', 'markov'];
-const page = () => location.pathname.split('/').pop();
-const stillKeys = () => STILL.filter((id) => LABS[id].href === page()).flatMap((id) => LABS[id].storage).filter((key) => SYNCED.includes(key));
+const isOpen = (id) => pageName(LABS[id].href) === pageName();
+const stillKeys = () => STILL.filter(isOpen).flatMap((id) => LABS[id].storage).filter((key) => SYNCED.includes(key));
 
 export const remote = createRemote(call);
 
@@ -25,7 +25,7 @@ for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, () 
 /** Alguém já mexeu nesta página? O navegador lembra também do que veio antes de este arquivo chegar. */
 const used = () => touched || navigator.userActivation?.hasBeenActive || document.querySelector('dialog[open]') !== null;
 
-const oneAtATime = (fn) => (navigator.locks ? navigator.locks.request('conta:sync', fn) : fn());
+const oneAtATime = (fn, options = {}) => (navigator.locks ? navigator.locks.request('conta:sync', options, fn) : fn());
 
 export const sync = createSync({
   storage: localStorage,
@@ -36,15 +36,16 @@ export const sync = createSync({
     return fn();
   }),
   // O modelo em que a pessoa está mexendo não troca debaixo dela. Chega na próxima vez que a página abrir.
-  held: (key) => used() && key === 'markovlab:v3' && page() === LABS.markov.href,
+  held: (key) => used() && key === 'markovlab:v3' && isOpen('markov'),
   flush: askToSave,
   applied: (keys) => {
     if (!used() && stillKeys().some((key) => keys.includes(key))) return location.reload(); // acabou de abrir: abre de novo, já em dia
     announce(keys);
   },
 });
-/** Roda algo que mexe no caderno inteiro, como limpar o aparelho, sem uma rodada no meio. */
-export const alone = oneAtATime;
+const TURN = 25000; // um pouco mais do que uma rodada lenta de outra aba
+/** Roda algo que mexe no caderno inteiro, como limpar o aparelho, sem uma rodada no meio. Se a vez não chega, desiste. */
+export const alone = (fn) => oneAtATime(fn, AbortSignal.timeout ? { signal: AbortSignal.timeout(TURN) } : {});
 
 function stateFor(error) {
   if (error instanceof SignedOut) return 'out';

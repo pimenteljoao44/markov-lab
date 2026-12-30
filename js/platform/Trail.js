@@ -99,7 +99,10 @@ export class Trail {
       if (e.persisted) this.reload();
     });
     window.addEventListener('storage', (e) => isProgressKey(e.key) && this.reload());
-    whenLeaving(() => this.flush());
+    whenLeaving(() => {
+      this.flush();
+      return !(this.edits.checks.size || this.edits.notes.size || this.workEdits.length);
+    });
     onVersions(listEl, {
       before: () => this.flush(),
       after: (what, path) => this.listEl.querySelector(`[data-note="${CSS.escape(path.split('/').pop())}"]`)?.focus(),
@@ -751,10 +754,13 @@ export class Trail {
   }
 
   /** `held` é o que ainda não estava gravado quando a cópia foi aberta: volta para a memória e tenta gravar outra vez. */
-  undoImport(before, held) {
+  undoImport(before, held, copy) {
     clearTimeout(this.saveTimer);
     this.saveTimer = null;
+    const now = exportAll().data;
     rollback(before);
+    // Com a conta, algo de outro aparelho pode ter chegado depois de abrir a cópia. Voltar não o apaga: fica ao lado.
+    if (accountState() !== 'out') keepReplaced(now, localStorage, copy.data);
     Object.assign(this, held);
     if (this.edits.checks.size || this.edits.notes.size) this.persist();
     if (this.workEdits.length) this.saveWork(() => {});
@@ -772,7 +778,13 @@ export class Trail {
       const before = exportAll();
       const held = { trail: this.trail, edits: this.edits, workEdits: this.workEdits };
       importAll(copy);
-      const aside = accountState() === 'out' ? 0 : keepReplaced(before.data);
+      let aside = 0;
+      try {
+        if (accountState() !== 'out') aside = keepReplaced(before.data);
+      } catch {
+        rollback(before); // trocar o caderno sem conseguir guardar o que saiu seria perdê-lo em todos os aparelhos
+        throw new Error('O navegador está sem espaço para guardar ao lado o que sairia. Nada foi mudado.');
+      }
       this.edits = noEdits(); // o que estava pendente era do caderno que saiu: não pode entrar no que chegou
       this.workEdits = [];
       this.refused = false;
@@ -784,7 +796,7 @@ export class Trail {
           ? 'O que veio no arquivo substituiu o que estava aqui. Se você tinha feito aqui algo que não está nele, toque em Desfazer.'
           : `O que veio no arquivo vale também na conta e nos outros aparelhos. ${aside ? `${aside} ${aside === 1 ? 'texto que saiu espera' : 'textos que saíram esperam'} em Outras versões, na tela da conta.` : 'Nenhum texto saiu.'}`,
         timeout: 20000,
-        action: { label: 'Desfazer', run: () => this.undoImport(before, held) },
+        action: { label: 'Desfazer', run: () => this.undoImport(before, held, copy) },
       });
     } catch (e) {
       toast('Não foi possível abrir a cópia', { type: 'warn', sub: e instanceof SyntaxError ? 'Este arquivo não é um JSON válido.' : e.message });

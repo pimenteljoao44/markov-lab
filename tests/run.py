@@ -17,11 +17,13 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PAGES = ["tests/math.test.html", "tests/platform.test.html", "tests/sync.test.html", "tests/app.test.html", "tests/pages.test.html"]
 TIMEOUT_S = 300
+PROFILE = "markov-lab-tests-"
 NAMES = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome", "msedge"]
 WINDOWS_PATHS = [
     r"C:\Program Files\Google\Chrome\Application\chrome.exe",
@@ -44,6 +46,12 @@ def find_browser():
         if Path(path).exists():
             return path
     return None
+
+
+def with_extension(path):
+    """A Cloudflare serve conta.html em /conta. Aqui também, para os testes abrirem as páginas dos dois jeitos."""
+    name = path.split("?")[0].strip("/")
+    return f"/{name}.html" if name and "." not in name and (ROOT / f"{name}.html").is_file() else path
 
 
 def serve(reports, rpc=None):
@@ -73,7 +81,7 @@ def serve(reports, rpc=None):
             # conta sem falar com a conta de verdade. Os outros arquivos pedidos por ali chegam como estão.
             if self.path.startswith("/__with/"):
                 hook, _, self.path = self.path[len("/__with/"):].partition("/")
-                self.path = "/" + self.path
+                self.path = with_extension("/" + self.path)
                 name = self.path.split("?")[0]
                 if name.endswith(".html") and hook.isalnum():
                     page = (ROOT / name.lstrip("/")).read_text(encoding="utf-8").replace("<script", f'<script src="tests/hooks/{hook}.js"></script><script', 1).encode()
@@ -83,6 +91,7 @@ def serve(reports, rpc=None):
                     self.end_headers()
                     self.wfile.write(page)
                     return
+            self.path = with_extension(self.path)
             super().do_GET()
 
         def guess_type(self, path):
@@ -110,7 +119,7 @@ def serve(reports, rpc=None):
 
 def run_page(browser, base, page, reports):
     url = f"{base}/{page}{'&' if '?' in page else '?'}report=1"
-    profile = tempfile.mkdtemp(prefix="markov-lab-tests-")
+    profile = tempfile.mkdtemp(prefix=PROFILE)
     flags = [
         "--headless=new",
         "--disable-gpu",
@@ -132,7 +141,19 @@ def run_page(browser, base, page, reports):
             proc.wait(timeout=10)
         except subprocess.TimeoutExpired:
             proc.kill()
-        shutil.rmtree(profile, ignore_errors=True)
+        # O navegador ainda segura arquivos por um instante depois de fechar: sem insistir, a pasta ficaria para sempre.
+        for _ in range(20):
+            shutil.rmtree(profile, ignore_errors=True)
+            if not os.path.exists(profile):
+                break
+            time.sleep(0.25)
+
+
+def sweep():
+    """Apaga perfis de execuções antigas que morreram no meio. Só os deste programa, e só os de mais de uma hora."""
+    for old in Path(tempfile.gettempdir()).glob(f"{PROFILE}*"):
+        if time.time() - old.stat().st_mtime > 3600:
+            shutil.rmtree(old, ignore_errors=True)
 
 
 def main():
@@ -144,6 +165,7 @@ def main():
         return 1
     print(f"Navegador: {browser}")
 
+    sweep()
     reports = queue.Queue()
     server = serve(reports)
     base = f"http://127.0.0.1:{server.server_address[1]}"

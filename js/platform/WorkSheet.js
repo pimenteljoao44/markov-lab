@@ -35,7 +35,10 @@ export class WorkSheet {
       if (e.target.closest('[data-download]')) saveFile(`${itemId}.md`, this.markdown(), 'text/markdown');
       if (e.target.closest('[data-done]')) this.finish();
     });
-    whenLeaving(() => this.flush());
+    whenLeaving(() => {
+      this.flush();
+      return !this.edits.size;
+    });
     window.addEventListener('storage', (e) => {
       if ([WORK_KEY, OTHERS_KEY, null].includes(e.key)) this.onOtherTab();
     });

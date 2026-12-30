@@ -25,14 +25,16 @@ const palette = new Palette({
 });
 
 /**
- * Endereços que levam a um lugar da página: `#item=<id>` (vindo de um laboratório ou da revisão) e `#procurar`.
+ * Endereços que levam a um lugar da página: `#item=<id>` (vindo de um laboratório ou da revisão), `#procurar` e `#copia` (vindo
+ * do endereço antigo, com o arquivo na mão).
  * Depois de usado, o endereço volta ao normal: recarregar não pode pular de novo para o mesmo item.
  */
 function followHash() {
   const item = location.hash.match(/^#item=([\w-]+)$/)?.[1];
-  if (!item && location.hash !== '#procurar') return;
+  const place = { '#procurar': () => palette.open(), '#copia': () => trail.goToBackup() }[location.hash];
+  if (!item && !place) return;
   history.replaceState(null, '', location.pathname + location.search);
-  if (!item) palette.open();
+  if (place) place();
   else if (allItems().some((x) => x.item.id === item)) trail.goToItem(item);
 }
 window.addEventListener('hashchange', followHash);

@@ -13,3 +13,36 @@ jobs:
       # O Python e o Google Chrome já vêm na imagem ubuntu-latest: não há nada para instalar.
       - name: Rodar as páginas de teste
         run: python3 tests/run.py
+
+  banco:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      # O Docker também já vem. Ele busca a imagem postgres:15 na primeira vez.
+      - name: Provar o banco da conta num Postgres descartável
+        run: python3 supabase/tests/run.py
+
+  # Só chega ao ar o que passou nas duas provas. A Cloudflare publica o ramo `publicado`, que ninguém edita à mão: cada entrega
+  # é uma cópia dos arquivos do site, sem os testes, o banco e os documentos. Nada é transformado: não é uma etapa de build.
+  publicar:
+    needs: [testes, banco]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency: publicar
+    steps:
+      - uses: actions/checkout@v4
+      - name: Entregar o site ao ramo publicado
+        run: |
+          mkdir _site
+          cp -r *.html _headers favicon.svg manifest.webmanifest css icons js vendor _site/
+          cd _site
+          git init -q -b publicado
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Site em ${GITHUB_SHA}"
+          git push -q --force "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" publicado

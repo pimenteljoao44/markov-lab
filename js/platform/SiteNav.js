@@ -1,17 +1,15 @@
 // O menu do caderno, igual em todas as páginas. O HTML é o mesmo em cada uma (há teste para isso);
 // aqui só se marca a página atual e se fecha a lista de laboratórios como um menu costuma fechar.
 
-import { accountState, versionsWaiting, watchCleared } from './sync/account.js';
-
-const pageOf = (href) => new URL(href, location.href).pathname.replace(/\/$/, '/index.html');
+import { accountState, pageName, versionsWaiting, watchCleared } from './sync/account.js';
 
 export function initSiteNav(nav = document.querySelector('.site-nav')) {
   if (!nav) return;
-  const here = pageOf(location.href);
+  const here = pageName();
   const labs = nav.querySelector('details');
   for (const a of nav.querySelectorAll('a')) {
     // "Trilha" e "Procurar" são lugares da página Hoje: só um link por página diz "você está aqui".
-    if (a.hash || pageOf(a.href) !== here) continue;
+    if (a.hash || pageName(a.href) !== here) continue;
     a.setAttribute('aria-current', 'page');
     if (labs.contains(a)) labs.classList.add('current');
   }
